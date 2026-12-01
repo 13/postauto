@@ -95,4 +95,10 @@
         <item quantity="one">%d service notice</item>
         <item quantity="other">%d service notices</item>
     </plurals>
+    <string name="reminder_channel">Departure reminders</string>
+    <string name="reminder_text">Departs at %1$s from %2$s</string>
+    <string name="reminder_cancelled">The %1$s from %2$s is cancelled</string>
+    <string name="remind_me">Remind me %d min before</string>
+    <string name="reminder_set">Reminder set – tap to remove</string>
+    <string name="reminder_no_permission">Notifications are turned off for postauto.</string>
 </resources>

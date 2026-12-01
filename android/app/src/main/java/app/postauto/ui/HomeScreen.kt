@@ -243,7 +243,16 @@ fun HomeScreen(vm: MainViewModel) {
             onDismiss = { showTime = false },
         )
     }
-    details?.let { DetailsSheet(it, now, live, vm::hideDetails) }
+    val reminders by vm.reminders.collectAsStateWithLifecycle()
+    details?.let { d ->
+        val reminder = remember(d) { vm.reminderFor(d) }
+        DetailsSheet(
+            d, now, live, vm::hideDetails,
+            reminder = reminder,
+            reminderActive = reminder != null && reminder.key in reminders,
+            onToggleReminder = vm::toggleReminder,
+        )
+    }
 }
 
 @Composable

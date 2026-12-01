@@ -94,4 +94,10 @@
         <item quantity="one">%d Hinweis</item>
         <item quantity="other">%d Hinweise</item>
     </plurals>
+    <string name="reminder_channel">Abfahrts-Erinnerungen</string>
+    <string name="reminder_text">Abfahrt um %1$s ab %2$s</string>
+    <string name="reminder_cancelled">Die Fahrt um %1$s ab %2$s fällt aus</string>
+    <string name="remind_me">%d Min. vorher erinnern</string>
+    <string name="reminder_set">Erinnerung aktiv – tippen zum Entfernen</string>
+    <string name="reminder_no_permission">Benachrichtigungen sind für postauto ausgeschaltet.</string>
 </resources>

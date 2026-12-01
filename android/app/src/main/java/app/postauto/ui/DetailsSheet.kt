@@ -1,5 +1,21 @@
 package app.postauto.ui
 
+import app.postauto.data.Reminder
+import androidx.core.content.ContextCompat
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.Icons
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
+import android.os.Build
+import android.content.pm.PackageManager
+import android.Manifest
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,9 +55,20 @@ import java.time.LocalDateTime
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DetailsSheet(d: Details, now: LocalDateTime, live: Boolean, onDismiss: () -> Unit) {
+fun DetailsSheet(
+    d: Details,
+    now: LocalDateTime,
+    live: Boolean,
+    onDismiss: () -> Unit,
+    reminder: Reminder? = null,
+    reminderActive: Boolean = false,
+    onToggleReminder: (Reminder) -> Unit = {},
+) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
+            if (reminder != null) {
+                item(key = "reminder") { ReminderButton(reminder, reminderActive, onToggleReminder) }
+            }
             val legs = if (d.legs.isEmpty()) listOfNotNull(d.title?.let { it to emptyList<StopTime>() }) else d.legs
             legs.forEachIndexed { li, (leg, stops) ->
                 if (li > 0) {
@@ -81,6 +108,44 @@ fun DetailsSheet(d: Details, now: LocalDateTime, live: Boolean, onDismiss: () ->
                     Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp)) }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ReminderButton(r: Reminder, active: Boolean, onToggle: (Reminder) -> Unit) {
+    var denied by remember { mutableStateOf(false) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        denied = !granted
+        if (granted) onToggle(r)
+    }
+    val context = LocalContext.current
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+        val click = {
+            val needsAsk = !active && Build.VERSION.SDK_INT >= 33 &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            if (needsAsk) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else onToggle(r)
+        }
+        if (active) {
+            FilledTonalButton(onClick = click, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Notifications, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.reminder_set))
+            }
+        } else {
+            OutlinedButton(onClick = click, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.Notifications, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.remind_me, r.leadMinutes))
+            }
+        }
+        if (denied) {
+            Text(
+                stringResource(R.string.reminder_no_permission),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(top = 4.dp),
+            )
         }
     }
 }

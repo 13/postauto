@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import app.postauto.core.Connection
 import app.postauto.core.Departure
 import app.postauto.core.Leg
+import app.postauto.core.Mode
 import app.postauto.core.Notice
 import app.postauto.core.Source
 import app.postauto.core.Station
@@ -16,6 +17,7 @@ import app.postauto.data.Board
 import app.postauto.widget.updateAllWidgets
 import app.postauto.data.Favorite
 import app.postauto.data.Locator
+import app.postauto.data.Reminder
 import app.postauto.data.NoDataException
 import app.postauto.data.UpdateWorker
 import kotlinx.coroutines.CancellationException
@@ -66,6 +68,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val pa = app as PostautoApp
     val repo = pa.repository
     val prefs = pa.prefs
+    private val reminderStore = pa.reminders
+    val reminders = reminderStore.active
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -336,6 +340,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val legs = c.legs.map { it to repo.stopsOf(it) }
             _details.value = Details(null, null, legs, loading = false)
         }
+    }
+
+    /** What a reminder for the opened details would be (first ride of a journey), if it is far enough away. */
+    fun reminderFor(d: Details): Reminder? {
+        val now = nowLocal()
+        val r = d.departure?.let { dep ->
+            if (dep.effective < now.plusMinutes(Reminder.LEAD_MINUTES + 1L)) return null
+            val name = repo.station(dep.stationId)?.name ?: _state.value.from?.name ?: return null
+            Reminder(dep.stationId, name, dep.line, dep.mode, dep.destination, dep.planned)
+        } ?: run {
+            val leg = d.legs.map { it.first }.firstOrNull { it.mode != Mode.WALK } ?: return null
+            val id = leg.from.stationId ?: return null
+            val planned = leg.from.depPlanned ?: return null
+            if ((leg.from.depEstimated ?: planned) < now.plusMinutes(Reminder.LEAD_MINUTES + 1L)) return null
+            Reminder(id, leg.from.name, leg.line.orEmpty(), leg.mode, leg.direction.ifBlank { leg.to.name }, planned)
+        }
+        return r
+    }
+
+    fun toggleReminder(r: Reminder) {
+        if (r.key in reminders.value) reminderStore.remove(r.key) else reminderStore.add(r)
     }
 
     fun hideDetails() {
