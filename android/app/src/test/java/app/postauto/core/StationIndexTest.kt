@@ -27,4 +27,15 @@ class StationIndexTest {
     }
 
     @Test fun noMatch() = assertTrue(index.search("xyzzy qwerty").isEmpty())
+
+    @Test fun italianFirst() {
+        val tsv = "station\tname_de\tname_it\tlocality_de\nit:22021:2401\tDorf Tirol, Busbahnhof\tTirolo, Autostazione\tDorf Tirol\n"
+        val de = StationIndex.readTsv(tsv.byteInputStream()).single()
+        val it = StationIndex.readTsv(tsv.byteInputStream(), italianFirst = true).single()
+        assertEquals("Dorf Tirol, Busbahnhof", de.name)
+        assertEquals("Tirolo, Autostazione", it.name)
+        assertEquals("Dorf Tirol, Busbahnhof", it.altName)
+        // both languages stay searchable
+        assertEquals("it:22021:2401", StationIndex(listOf(it)).search("dorf tirol").single().id)
+    }
 }

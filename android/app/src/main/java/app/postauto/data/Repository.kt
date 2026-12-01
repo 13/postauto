@@ -47,9 +47,14 @@ class Repository(private val context: Context, val store: TimetableStore) {
 
     private val efa get() = EfaClient(language = if (Locale.getDefault().language == "it") "it" else "de")
 
-    private val bundled: List<Station> by lazy {
-        context.assets.open("stations.tsv").use { StationIndex.readTsv(it) }
-    }
+    private fun italian() = Locale.getDefault().language == "it"
+
+    /** Language the current index was built for; the bundled names are read Italian-first for an Italian UI. */
+    @Volatile
+    private var indexItalian = italian()
+
+    private fun bundled(italianFirst: Boolean): List<Station> =
+        context.assets.open("stations.tsv").use { StationIndex.readTsv(it, italianFirst) }
 
     private val _index = MutableStateFlow<StationIndex?>(null)
     val index: StateFlow<StationIndex?> = _index.asStateFlow()
@@ -75,15 +80,29 @@ class Repository(private val context: Context, val store: TimetableStore) {
     }
 
     private fun rebuildIndex(tt: OfflineTimetable?) {
-        val stations = if (tt != null) StationIndex.merge(bundled, tt.stations()) else bundled
+        val lang = italian()
+        indexItalian = lang
+        val names = bundled(lang)
+        val stations = if (tt != null) StationIndex.merge(names, tt.stations()) else names
         val idx = StationIndex(stations)
         _index.value = idx
         tt?.displayName = { idx[it]?.name }
     }
 
-    fun station(id: String): Station? = _index.value?.get(id)
+    /** The phone language changed while the app was running: rebuild names in the new language. */
+    private fun ensureLanguage() {
+        if (indexItalian != italian()) {
+            if (store.read { rebuildIndex(it) } == null) rebuildIndex(null)
+        }
+    }
+
+    fun station(id: String): Station? {
+        ensureLanguage()
+        return _index.value?.get(id)
+    }
 
     suspend fun search(q: String): List<Station> = withContext(Dispatchers.Default) {
+        ensureLanguage()
         _index.value?.search(q).orEmpty()
     }
 

@@ -65,7 +65,8 @@ class StationIndex(stations: Collection<Station>) {
                 .trim()
 
         /** Reads the bundled `stations.tsv` (station, name_de, name_it, locality_de). */
-        fun readTsv(input: InputStream): List<Station> =
+        /** [italianFirst]: show the Italian name, with the German one as the alternative (Italian UI). */
+        fun readTsv(input: InputStream, italianFirst: Boolean = false): List<Station> =
             input.bufferedReader(Charsets.UTF_8).useLines { lines ->
                 lines.drop(1).mapNotNull { line ->
                     val p = line.split('\t')
@@ -73,7 +74,11 @@ class StationIndex(stations: Collection<Station>) {
                     val de = p.getOrNull(1).orEmpty()
                     val it = p.getOrNull(2).orEmpty()
                     if (de.isBlank() && it.isBlank()) return@mapNotNull null
-                    Station(id, de.ifBlank { it }, it, p.getOrNull(3).orEmpty())
+                    if (italianFirst) {
+                        Station(id, it.ifBlank { de }, de, p.getOrNull(3).orEmpty())
+                    } else {
+                        Station(id, de.ifBlank { it }, it, p.getOrNull(3).orEmpty())
+                    }
                 }.toList()
             }
 
