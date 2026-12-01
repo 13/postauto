@@ -1,18 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="live_updated">Live · %s</string>
-    <string name="offline_timetable">Offline-Fahrplan</string>
-    <string name="no_departures">Keine Abfahrten gefunden.</string>
     <string name="widget_name">Abfahrten</string>
     <string name="widget_description">Nächste Abfahrten für eine Haltestelle deiner Wahl</string>
-    <string name="widget_tap_to_setup">Such eine Haltestelle in postauto (oder markiere sie mit Stern), um sie hier zu sehen</string>
-    <string name="widget_refresh">Aktualisieren</string>
-    <string name="widget_no_data">Noch keine Daten – tippen zum Öffnen</string>
-    <string name="reminder_channel">Abfahrts-Erinnerungen</string>
-    <string name="reminder_text">Abfahrt um %1$s ab %2$s</string>
-    <string name="reminder_cancelled">Die Fahrt um %1$s ab %2$s fällt aus</string>
     <string name="widget_config_title">Was soll das Widget zeigen?</string>
-    <string name="widget_auto">Automatisch</string>
-    <string name="widget_auto_hint">Dein erster Favorit oder die letzte Suche</string>
-    <string name="widget_config_empty">Markiere zuerst eine Haltestelle in postauto mit Stern oder wähle „Automatisch“.</string>
 </resources>

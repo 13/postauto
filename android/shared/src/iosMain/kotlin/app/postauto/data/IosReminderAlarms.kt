@@ -48,7 +48,7 @@ class IosReminderAlarms(private val scope: CoroutineScope) : ReminderAlarms {
 
     override fun cancel(key: String) = center.removePendingNotificationRequestsWithIdentifiers(listOf(key))
 
-    override fun notify(r: Reminder, departure: LocalDateTime, cancelled: Boolean) = post(r, null, departure, cancelled)
+    override suspend fun notify(r: Reminder, departure: LocalDateTime, cancelled: Boolean) = post(r, null, departure, cancelled)
 
     override fun withdraw(key: String) {
         cancel(key)

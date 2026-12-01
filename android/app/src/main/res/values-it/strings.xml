@@ -1,18 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="live_updated">Live · %s</string>
-    <string name="offline_timetable">Orario offline</string>
-    <string name="no_departures">Nessuna partenza trovata.</string>
     <string name="widget_name">Partenze</string>
     <string name="widget_description">Prossime partenze da una fermata a tua scelta</string>
-    <string name="widget_tap_to_setup">Cerca una fermata in postauto (o aggiungila ai preferiti) per vederla qui</string>
-    <string name="widget_refresh">Aggiorna</string>
-    <string name="widget_no_data">Ancora nessun dato – tocca per aprire</string>
-    <string name="reminder_channel">Promemoria partenze</string>
-    <string name="reminder_text">Parte alle %1$s da %2$s</string>
-    <string name="reminder_cancelled">La corsa delle %1$s da %2$s è soppressa</string>
     <string name="widget_config_title">Cosa deve mostrare il widget?</string>
-    <string name="widget_auto">Automatico</string>
-    <string name="widget_auto_hint">Il tuo primo preferito o l’ultima ricerca</string>
-    <string name="widget_config_empty">Prima aggiungi una fermata ai preferiti in postauto, oppure scegli “Automatico”.</string>
 </resources>

@@ -75,8 +75,6 @@
     <string name="wifi_only_body">Controllo settimanale. Circa 70 MB per aggiornamento.</string>
     <string name="about">Informazioni</string>
     <string name="about_body">Dati in tempo reale: südtirolmobil (EFA). Orario offline: STA tramite Open Data Hub, licenza CC0. postauto è un’app indipendente e non un prodotto ufficiale di STA.</string>
-    <string name="widget_name">Partenze</string>
-    <string name="widget_description">Prossime partenze da una fermata a tua scelta</string>
     <string name="widget_tap_to_setup">Cerca una fermata in postauto (o aggiungila ai preferiti) per vederla qui</string>
     <string name="widget_refresh">Aggiorna</string>
     <string name="widget_no_data">Ancora nessun dato – tocca per aprire</string>

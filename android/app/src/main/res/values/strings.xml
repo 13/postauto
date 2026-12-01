@@ -1,19 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">postauto</string>
-    <string name="live_updated">Live · %s</string>
-    <string name="offline_timetable">Offline timetable</string>
-    <string name="no_departures">No departures found.</string>
     <string name="widget_name">Departures</string>
     <string name="widget_description">Next departures for a stop of your choice</string>
-    <string name="widget_tap_to_setup">Search a stop in postauto (or star one) to show it here</string>
-    <string name="widget_refresh">Refresh</string>
-    <string name="widget_no_data">No data yet – tap to open</string>
-    <string name="reminder_channel">Departure reminders</string>
-    <string name="reminder_text">Departs at %1$s from %2$s</string>
-    <string name="reminder_cancelled">The %1$s from %2$s is cancelled</string>
     <string name="widget_config_title">What should the widget show?</string>
-    <string name="widget_auto">Automatic</string>
-    <string name="widget_auto_hint">Your first favourite, or the last search</string>
-    <string name="widget_config_empty">Star a stop in postauto first, or use “Automatic”.</string>
 </resources>

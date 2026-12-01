@@ -25,6 +25,14 @@ import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
+import app.postauto.resources.Res
+import app.postauto.resources.live_updated
+import app.postauto.resources.no_departures
+import app.postauto.resources.offline_timetable
+import app.postauto.resources.widget_no_data
+import app.postauto.resources.widget_refresh
+import app.postauto.resources.widget_tap_to_setup
+import org.jetbrains.compose.resources.getString
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.currentState
@@ -122,6 +130,31 @@ private object WidgetCache {
 
 private val STAMP = longPreferencesKey("stamp")
 
+/** The widget's texts, from the shared Compose resources (loaded before Glance composes; it cannot suspend there). */
+private class WidgetTexts(
+    val tapToSetup: String,
+    val refresh: String,
+    val noData: String,
+    val noDepartures: String,
+    private val livePattern: String,
+    val offline: String,
+) {
+    fun live(time: String) = livePattern.replace(TIME, time)
+
+    companion object {
+        private const val TIME = "\u0000"
+
+        suspend fun load() = WidgetTexts(
+            getString(Res.string.widget_tap_to_setup),
+            getString(Res.string.widget_refresh),
+            getString(Res.string.widget_no_data),
+            getString(Res.string.no_departures),
+            getString(Res.string.live_updated, TIME),
+            getString(Res.string.offline_timetable),
+        )
+    }
+}
+
 class DeparturesWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
     override val stateDefinition = PreferencesGlanceStateDefinition
@@ -129,10 +162,11 @@ class DeparturesWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val first = WidgetTarget.resolve(context, getAppWidgetState(context, PreferencesGlanceStateDefinition, id))
         if (first != null && !WidgetCache.data.containsKey(first)) WidgetCache.data[first] = load(context, first)
+        val texts = WidgetTexts.load()
         provideContent {
             val state = currentState<Preferences>() // a new stamp or target recomposes
             val target = WidgetTarget.resolve(context, state)
-            GlanceTheme { WidgetContent(target, target?.let { WidgetCache.data[it] }) }
+            GlanceTheme { WidgetContent(target, target?.let { WidgetCache.data[it] }, texts) }
         }
     }
 
@@ -237,7 +271,7 @@ suspend fun updateAllWidgets(context: Context) = DeparturesWidget.refreshAll(con
 private fun fixed(c: Color) = ColorProvider(day = c, night = c)
 
 @Composable
-private fun WidgetContent(target: WidgetTarget?, data: WidgetData?) {
+private fun WidgetContent(target: WidgetTarget?, data: WidgetData?, texts: WidgetTexts) {
     val context = LocalContext.current
     val open = Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -258,7 +292,7 @@ private fun WidgetContent(target: WidgetTarget?, data: WidgetData?) {
             .clickable(actionStartActivity(open)),
     ) {
         if (target == null) {
-            Text(context.getString(R.string.widget_tap_to_setup), style = TextStyle(color = colors.onSurface, fontSize = 14.sp))
+            Text(texts.tapToSetup, style = TextStyle(color = colors.onSurface, fontSize = 14.sp))
             return@Column
         }
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -274,7 +308,7 @@ private fun WidgetContent(target: WidgetTarget?, data: WidgetData?) {
             }
             Image(
                 provider = ImageProvider(R.drawable.ic_widget_refresh),
-                contentDescription = context.getString(R.string.widget_refresh),
+                contentDescription = texts.refresh,
                 colorFilter = ColorFilter.tint(colors.onSurfaceVariant),
                 modifier = GlanceModifier.size(28.dp).padding(2.dp).clickable(actionRunCallback<RefreshWidgetAction>()),
             )
@@ -287,7 +321,7 @@ private fun WidgetContent(target: WidgetTarget?, data: WidgetData?) {
         val maxRows = ((heightDp - reserved) / 24f).toInt().coerceIn(1, 6)
         if (rows.isEmpty()) {
             Text(
-                context.getString(if (data?.source == null) R.string.widget_no_data else R.string.no_departures),
+                if (data?.source == null) texts.noData else texts.noDepartures,
                 style = TextStyle(color = colors.onSurfaceVariant, fontSize = 13.sp),
             )
         }
@@ -295,8 +329,8 @@ private fun WidgetContent(target: WidgetTarget?, data: WidgetData?) {
 
         Spacer(GlanceModifier.defaultWeight())
         val footer = when (data?.source) {
-            Source.LIVE -> context.getString(R.string.live_updated, data.fetchedAt?.hm().orEmpty())
-            Source.OFFLINE -> context.getString(R.string.offline_timetable) + " · " + data.fetchedAt?.hm().orEmpty()
+            Source.LIVE -> texts.live(data.fetchedAt?.hm().orEmpty())
+            Source.OFFLINE -> texts.offline + " · " + data.fetchedAt?.hm().orEmpty()
             null -> ""
         }
         if (footer.isNotEmpty()) {

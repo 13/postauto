@@ -33,7 +33,7 @@ kotlin {
             api(libs.cmp.material3)
             implementation(libs.cmp.ui.backhandler)
             implementation(libs.cmp.material.icons)
-            implementation(libs.cmp.resources)
+            api(libs.cmp.resources) // Res is public: the Android app reads the shared strings too
             api(libs.cmp.lifecycle.viewmodel)
             api(libs.cmp.lifecycle.runtime)
             api(libs.kotlinx.datetime)

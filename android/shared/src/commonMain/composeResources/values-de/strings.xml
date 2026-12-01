@@ -74,8 +74,6 @@
     <string name="wifi_only_body">Wöchentliche Prüfung, ca. 70 MB pro Aktualisierung.</string>
     <string name="about">Über</string>
     <string name="about_body">Echtzeitdaten: südtirolmobil (EFA). Offline-Fahrplan: STA über Open Data Hub, Lizenz CC0. postauto ist eine unabhängige App und kein offizielles Produkt der STA.</string>
-    <string name="widget_name">Abfahrten</string>
-    <string name="widget_description">Nächste Abfahrten für eine Haltestelle deiner Wahl</string>
     <string name="widget_tap_to_setup">Such eine Haltestelle in postauto (oder markiere sie mit Stern), um sie hier zu sehen</string>
     <string name="widget_refresh">Aktualisieren</string>
     <string name="widget_no_data">Noch keine Daten – tippen zum Öffnen</string>

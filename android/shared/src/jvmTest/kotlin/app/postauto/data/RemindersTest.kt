@@ -23,7 +23,7 @@ class RemindersTest {
         override val available = true
         override fun schedule(key: String, at: LocalDateTime) { scheduled[key] = at }
         override fun cancel(key: String) { scheduled.remove(key) }
-        override fun notify(r: Reminder, departure: LocalDateTime, cancelled: Boolean) { notified += r.key to cancelled }
+        override suspend fun notify(r: Reminder, departure: LocalDateTime, cancelled: Boolean) { notified += r.key to cancelled }
         override fun withdraw(key: String) { withdrawn += key }
         override fun canNotify() = true
     }

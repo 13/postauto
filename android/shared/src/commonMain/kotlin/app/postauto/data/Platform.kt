@@ -33,7 +33,7 @@ interface ReminderAlarms {
     fun cancel(key: String)
 
     /** Show the reminder; [cancelled] = the trip was cancelled. */
-    fun notify(r: Reminder, departure: LocalDateTime, cancelled: Boolean)
+    suspend fun notify(r: Reminder, departure: LocalDateTime, cancelled: Boolean)
 
     /** Withdraw a notification that is still showing. */
     fun withdraw(key: String)
@@ -44,7 +44,7 @@ interface ReminderAlarms {
         override val available = false
         override fun schedule(key: String, at: LocalDateTime) = Unit
         override fun cancel(key: String) = Unit
-        override fun notify(r: Reminder, departure: LocalDateTime, cancelled: Boolean) = Unit
+        override suspend fun notify(r: Reminder, departure: LocalDateTime, cancelled: Boolean) = Unit
         override fun withdraw(key: String) = Unit
         override fun canNotify() = false
     }
