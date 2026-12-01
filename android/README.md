@@ -17,6 +17,14 @@ Live data with delays when online, and the on-device timetable when offline.
 - **Home-screen widget** ("Departures"): shows the first favourite, or the last search if there are no favourites. It is live when possible and falls back to the timetable, refreshes every 15 min and via its ↻ button, and opens the app on that search when tapped.
 - The app reopens on your last search. You can star stops or From→To pairs and reach them with one tap.
 
+- **Stops near me**: "Nearest stop" on the start screen and a "Nearby" list in the stop picker. One-shot location while the app is open; only stops with a departure in the next 24 h.
+- **Service notices** from the live data (diversions, closed stops, strikes) as a collapsible card; affected departures get a ⚠.
+- **Departure reminders**: "Remind me 5 min before" in the details sheet. Re-checks the live time, follows delays, announces cancellations, survives reboots. Uses `USE_EXACT_ALARM`; review this against the Play Store exact-alarm policy before publishing there.
+- **Widget**: each widget shows a stop or route chosen when it is placed (or "automatic"); long-press → reconfigure.
+- **Languages**: German, Italian (stop names Italian-first), English.
+- **Backups** contain only settings and favourites; the timetable is re-downloaded. Scheduled updates skip the 70 MB download when the feed size is unchanged.
+- **Release signing**: `keystore.properties` (gitignored) points to `~/.config/postauto/release.jks`; without it the release build falls back to the debug key.
+
 ## Build
 
 ```sh
