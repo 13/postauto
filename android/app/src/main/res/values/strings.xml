@@ -76,7 +76,7 @@
     <string name="about">About</string>
     <string name="about_body">Live data: südtirolmobil (EFA). Offline timetable: STA via Open Data Hub, licence CC0. postauto is an independent app and not an official STA product.</string>
     <string name="widget_name">Departures</string>
-    <string name="widget_description">Next departures for your first favourite</string>
+    <string name="widget_description">Next departures for a stop of your choice</string>
     <string name="widget_tap_to_setup">Search a stop in Postauto (or star one) to show it here</string>
     <string name="widget_refresh">Refresh</string>
     <string name="widget_no_data">No data yet – tap to open</string>
@@ -101,4 +101,8 @@
     <string name="remind_me">Remind me %d min before</string>
     <string name="reminder_set">Reminder set – tap to remove</string>
     <string name="reminder_no_permission">Notifications are turned off for postauto.</string>
+    <string name="widget_config_title">What should the widget show?</string>
+    <string name="widget_auto">Automatic</string>
+    <string name="widget_auto_hint">Your first favourite, or the last search</string>
+    <string name="widget_config_empty">Star a stop in postauto first, or use "Automatic".</string>
 </resources>

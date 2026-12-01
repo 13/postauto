@@ -28,7 +28,11 @@ import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.currentState
 import androidx.glance.state.PreferencesGlanceStateDefinition
+import androidx.datastore.preferences.core.MutablePreferences
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.background
 import androidx.glance.color.ColorProvider
 import androidx.glance.layout.Alignment
@@ -60,14 +64,36 @@ import java.time.LocalDateTime
 
 /** What the widget shows: departures from a stop, or connections from → to. */
 data class WidgetTarget(val fromId: String, val fromName: String, val toId: String?, val toName: String?) {
+    fun write(p: MutablePreferences) {
+        p[FROM_ID] = fromId
+        p[FROM_NAME] = fromName
+        if (toId != null) p[TO_ID] = toId else p.remove(TO_ID)
+        if (toName != null) p[TO_NAME] = toName else p.remove(TO_NAME)
+    }
+
     companion object {
+        private val FROM_ID = stringPreferencesKey("from_id")
+        private val FROM_NAME = stringPreferencesKey("from_name")
+        private val TO_ID = stringPreferencesKey("to_id")
+        private val TO_NAME = stringPreferencesKey("to_name")
+
         fun of(f: Favorite) = WidgetTarget(f.from.id, f.from.name, f.to?.id, f.to?.name)
 
-        /** The first favourite, or else the last search. */
-        fun current(context: Context): WidgetTarget? {
+        /** The stop chosen for this widget, or null for "automatic". */
+        fun chosen(p: Preferences): WidgetTarget? =
+            p[FROM_ID]?.let { WidgetTarget(it, p[FROM_NAME].orEmpty(), p[TO_ID], p[TO_NAME]) }
+
+        fun clear(p: MutablePreferences) {
+            p.remove(FROM_ID); p.remove(FROM_NAME); p.remove(TO_ID); p.remove(TO_NAME)
+        }
+
+        /** Automatic: the first favourite, or else the last search. */
+        fun automatic(context: Context): WidgetTarget? {
             val prefs = (context.applicationContext as PostautoApp).prefs
             return (prefs.favorites.value.firstOrNull() ?: prefs.lastSearch)?.let(::of)
         }
+
+        fun resolve(context: Context, p: Preferences): WidgetTarget? = chosen(p) ?: automatic(context)
     }
 }
 
@@ -87,12 +113,11 @@ data class WidgetRow(
 data class WidgetData(val rows: List<WidgetRow>, val source: Source?, val fetchedAt: LocalDateTime?)
 
 /**
- * Last loaded content. A running Glance session does not re-run [DeparturesWidget.provideGlance] on update(),
- * so refreshes put new data here and bump [STAMP] in the widget state, which recomposes the session.
+ * Last loaded data per target. A running Glance session does not re-run [DeparturesWidget.provideGlance] on
+ * update(), so refreshes put new data here and bump [STAMP] in the widget state, which recomposes the session.
  */
 private object WidgetCache {
-    @Volatile
-    var content: Pair<WidgetTarget?, WidgetData?>? = null
+    val data = java.util.concurrent.ConcurrentHashMap<WidgetTarget, WidgetData>()
 }
 
 private val STAMP = longPreferencesKey("stamp")
@@ -102,31 +127,39 @@ class DeparturesWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        if (WidgetCache.content == null) WidgetCache.content = loadContent(context)
+        val first = WidgetTarget.resolve(context, getAppWidgetState(context, PreferencesGlanceStateDefinition, id))
+        if (first != null && !WidgetCache.data.containsKey(first)) WidgetCache.data[first] = load(context, first)
         provideContent {
-            currentState(STAMP) // read so that a new stamp recomposes
-            val (target, data) = WidgetCache.content ?: (null to null)
-            GlanceTheme { WidgetContent(target, data) }
+            val state = currentState<Preferences>() // a new stamp or target recomposes
+            val target = WidgetTarget.resolve(context, state)
+            GlanceTheme { WidgetContent(target, target?.let { WidgetCache.data[it] }) }
         }
     }
 
     companion object {
-        private suspend fun loadContent(context: Context): Pair<WidgetTarget?, WidgetData?> {
-            val target = WidgetTarget.current(context)
-            return target to target?.let { load(context, it) }
-        }
-
-        /** Loads fresh data once and pushes it to every placed widget. */
+        /** Loads fresh data (once per distinct target) and pushes it to every placed widget. */
         suspend fun refreshAll(context: Context) {
             val ids = GlanceAppWidgetManager(context).getGlanceIds(DeparturesWidget::class.java)
             if (ids.isEmpty()) return
-            WidgetCache.content = loadContent(context)
+            val targets = ids.associateWith { WidgetTarget.resolve(context, getAppWidgetState(context, PreferencesGlanceStateDefinition, it)) }
+            targets.values.filterNotNull().distinct().forEach { WidgetCache.data[it] = load(context, it) }
             val stamp = System.nanoTime()
             val widget = DeparturesWidget()
             ids.forEach { id ->
                 updateAppWidgetState(context, id) { it[STAMP] = stamp }
                 widget.update(context, id)
             }
+        }
+
+        /** Sets what one widget shows (null = automatic) and redraws it. */
+        suspend fun configure(context: Context, id: GlanceId, target: WidgetTarget?) {
+            updateAppWidgetState(context, id) { p ->
+                if (target != null) target.write(p) else WidgetTarget.clear(p)
+                p[STAMP] = System.nanoTime()
+            }
+            val shown = target ?: WidgetTarget.automatic(context)
+            if (shown != null) WidgetCache.data[shown] = load(context, shown)
+            DeparturesWidget().update(context, id)
         }
 
         /** Live data if reachable (with delays), otherwise the offline timetable. Never throws. */
