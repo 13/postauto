@@ -22,23 +22,25 @@ class EfaClient(
     private val language: String = "de",
     private val timeoutMs: Int = 8000,
 ) {
-    fun departures(stationId: String, at: LocalDateTime?, limit: Int = 30): List<Departure> {
+    fun departures(stationId: String, at: LocalDateTime?, limit: Int = 30): Live<Departure> {
         val p = mutableMapOf(
             "outputFormat" to "rapidJSON", "type_dm" to "any", "name_dm" to stationId, "mode" to "direct",
             "useRealtime" to "1", "limit" to limit.toString(), "language" to language,
         )
         at?.let { p += dateParams(it) }
-        return EfaParser.departures(get("XML_DM_REQUEST", p), stationId)
+        val body = get("XML_DM_REQUEST", p)
+        return Live(EfaParser.departures(body, stationId), EfaParser.notices(body))
     }
 
-    fun connections(fromId: String, toId: String, at: LocalDateTime?, count: Int = 6): List<Connection> {
+    fun connections(fromId: String, toId: String, at: LocalDateTime?, count: Int = 6): Live<Connection> {
         val p = mutableMapOf(
             "outputFormat" to "rapidJSON", "type_origin" to "any", "name_origin" to fromId,
             "type_destination" to "any", "name_destination" to toId, "itdTripDateTimeDepArr" to "dep",
             "useRealtime" to "1", "calcNumberOfTrips" to count.toString(), "language" to language,
         )
         at?.let { p += dateParams(it) }
-        return EfaParser.connections(get("XML_TRIP_REQUEST2", p))
+        val body = get("XML_TRIP_REQUEST2", p)
+        return Live(EfaParser.connections(body), EfaParser.notices(body))
     }
 
     private fun dateParams(t: LocalDateTime) = mapOf(
@@ -120,6 +122,29 @@ object EfaParser {
                 stationId = stationId,
             )
         }
+    }
+
+    /**
+     * Notices attached to departures (stopEvents) or journey legs. EFA repeats the same text once per departure
+     * with different ids, so they are merged by title and text, collecting the affected lines.
+     */
+    fun notices(body: String): List<Notice> {
+        val root = json.parseToJsonElement(body)
+        val holders = root.arr("stopEvents").orEmpty() +
+            root.arr("journeys").orEmpty().flatMap { it.arr("legs").orEmpty() }
+        val merged = LinkedHashMap<Pair<String, String>, MutableSet<String>>()
+        for (h in holders) {
+            val line = lineLabel(h.obj("transportation")).ifBlank { null }
+            for (info in h.arr("infos").orEmpty()) {
+                val link = info.arr("infoLinks")?.firstOrNull()
+                val title = (link.str("title") ?: link.str("urlText")).orEmpty().trim()
+                val text = link.str("content").orEmpty().trim()
+                if (title.isEmpty() && text.isEmpty()) continue
+                val lines = merged.getOrPut(title to text) { LinkedHashSet() }
+                if (line != null) lines += line
+            }
+        }
+        return merged.map { (k, lines) -> Notice(k.first.ifEmpty { k.second.lineSequence().first() }, k.second, lines.toList()) }
     }
 
     private fun stopTime(o: JsonElement?): StopTime {

@@ -76,3 +76,9 @@ data class Connection(val legs: List<Leg>) {
             return Duration.between(d, a)
         }
 }
+
+/** A service notice (diversion, strike, closed stop …) and the lines it was attached to. */
+data class Notice(val title: String, val text: String, val lines: List<String>)
+
+/** Live result plus the notices that came with it. */
+data class Live<T>(val items: List<T>, val notices: List<Notice>)

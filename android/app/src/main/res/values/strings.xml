@@ -88,4 +88,11 @@
     <string name="nearby_none">No stop within 2 km.</string>
     <string name="nearby_denied">Location access not allowed. Tap to ask again.</string>
     <string name="nearest_stop">Nearest stop</string>
+    <string name="notice">service notice</string>
+    <string name="expand">Show more</string>
+    <string name="collapse">Show less</string>
+    <plurals name="notices">
+        <item quantity="one">%d service notice</item>
+        <item quantity="other">%d service notices</item>
+    </plurals>
 </resources>

@@ -1,5 +1,15 @@
 package app.postauto.ui
 
+import app.postauto.core.Notice
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.animation.animateContentSize
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -151,11 +161,13 @@ fun DelayText(minutes: Long?, live: Boolean) {
 }
 
 @Composable
-fun DepartureRow(d: Departure, now: LocalDateTime, live: Boolean, onClick: () -> Unit) {
+fun DepartureRow(d: Departure, now: LocalDateTime, live: Boolean, notice: Boolean = false, onClick: () -> Unit) {
     val cd = countdown(now, d.effective)
+    val noticeLabel = stringResource(R.string.notice)
     val desc = buildString {
         append(d.line).append(" → ").append(d.destination).append(", ").append(d.planned.hm())
         if (cd != null) append(", ").append(cd)
+        if (notice) append(", ").append(noticeLabel)
     }
     Row(
         Modifier
@@ -178,6 +190,7 @@ fun DepartureRow(d: Departure, now: LocalDateTime, live: Boolean, onClick: () ->
                 textDecoration = if (d.cancelled) TextDecoration.LineThrough else null,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (notice) NoticeMark()
                 if (d.cancelled) {
                     Text(stringResource(R.string.cancelled), color = StatusColors.late(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 } else {
@@ -204,7 +217,7 @@ fun DepartureRow(d: Departure, now: LocalDateTime, live: Boolean, onClick: () ->
 }
 
 @Composable
-fun ConnectionRow(c: Connection, now: LocalDateTime, live: Boolean, onClick: () -> Unit) {
+fun ConnectionRow(c: Connection, now: LocalDateTime, live: Boolean, notice: Boolean = false, onClick: () -> Unit) {
     val dep = c.departure
     val arr = c.arrival
     val depPlanned = dep.planned ?: return
@@ -242,6 +255,7 @@ fun ConnectionRow(c: Connection, now: LocalDateTime, live: Boolean, onClick: () 
             Spacer(Modifier.size(6.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 c.legs.filter { it.mode != Mode.WALK || c.legs.size == 1 }.forEach { LineBadge(it.line, it.mode) }
+                if (notice) NoticeMark(Modifier.align(Alignment.CenterVertically))
                 if (c.cancelled) {
                     Text(stringResource(R.string.cancelled), color = StatusColors.late(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 } else {
@@ -260,6 +274,71 @@ fun ConnectionRow(c: Connection, now: LocalDateTime, live: Boolean, onClick: () 
         }
         if (cd != null && !c.cancelled) {
             Text(cd, style = MaterialTheme.typography.titleMedium.merge(Tabular), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+@Composable
+fun NoticeMark(modifier: Modifier = Modifier) {
+    Icon(Icons.Default.Warning, stringResource(R.string.notice), modifier.size(16.dp), tint = StatusColors.late())
+}
+
+/** Service notices from the live data: first title visible, everything on tap. */
+@Composable
+fun NoticesCard(notices: List<Notice>, modifier: Modifier = Modifier) {
+    if (notices.isEmpty()) return
+    var open by rememberSaveable { mutableStateOf(false) }
+    Surface(
+        modifier = modifier.fillMaxWidth().animateContentSize(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        onClick = { open = !open },
+    ) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Warning, null, tint = MaterialTheme.colorScheme.onTertiaryContainer)
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    if (open || notices.size == 1) {
+                        pluralStringResource(R.plurals.notices, notices.size, notices.size)
+                    } else {
+                        notices.first().title
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    maxLines = if (open) 3 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    stringResource(if (open) R.string.collapse else R.string.expand),
+                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+            }
+            if (!open && notices.size == 1) {
+                Text(
+                    notices.first().title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 36.dp, top = 2.dp),
+                )
+            }
+            if (open) {
+                notices.forEach { n ->
+                    Spacer(Modifier.size(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        n.lines.take(6).forEach { LineBadge(it, Mode.BUS) }
+                    }
+                    Spacer(Modifier.size(4.dp))
+                    Text(n.title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                    if (n.text.isNotBlank() && n.text != n.title) {
+                        Text(n.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onTertiaryContainer)
+                    }
+                }
+            }
         }
     }
 }

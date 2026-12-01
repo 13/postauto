@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import app.postauto.core.Connection
 import app.postauto.core.Departure
 import app.postauto.core.Leg
+import app.postauto.core.Notice
 import app.postauto.core.Source
 import app.postauto.core.Station
 import app.postauto.core.StopTime
@@ -54,6 +55,8 @@ data class UiState(
     val liveLoading: Boolean = false,
     /** The live data on screen could not be refreshed. */
     val stale: Boolean = false,
+    /** Service notices that came with the live data. */
+    val notices: List<Notice> = emptyList(),
 )
 
 /** What the details sheet shows. */
@@ -200,7 +203,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val s = _state.value
         prefs.lastSearch = s.from?.let { Favorite(it, s.to) }
         if (prefs.favorites.value.isEmpty()) refreshWidgets()
-        _state.update { it.copy(departures = emptyList(), connections = emptyList(), source = null, problem = null, stale = false) }
+        _state.update { it.copy(departures = emptyList(), connections = emptyList(), source = null, problem = null, stale = false, notices = emptyList()) }
         load()
     }
 
@@ -216,11 +219,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun publishDepartures(b: Board<Departure>) = _state.update {
-        it.copy(departures = b.items, connections = emptyList(), source = b.source, fetchedAt = b.fetchedAt, problem = null, stale = false)
+        it.copy(departures = b.items, connections = emptyList(), source = b.source, fetchedAt = b.fetchedAt, problem = null, stale = false, notices = b.notices)
     }
 
     private fun publishConnections(b: Board<Connection>) = _state.update {
-        it.copy(connections = b.items, departures = emptyList(), source = b.source, fetchedAt = b.fetchedAt, problem = null, stale = false)
+        it.copy(connections = b.items, departures = emptyList(), source = b.source, fetchedAt = b.fetchedAt, problem = null, stale = false, notices = b.notices)
     }
 
     /**

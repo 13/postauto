@@ -41,4 +41,20 @@ class EfaParserTest {
 
     @Test fun timeConversionHandlesSummerTime() =
         assertEquals(LocalDateTime.of(2027, 7, 1, 10, 0), EfaParser.time("2027-07-01T08:00:00Z"))
+
+    @Test fun noticesAreMergedPerText() {
+        val body = javaClass.getResource("/efa/dm_bozen_notices.json")!!.readText()
+        val n = EfaParser.notices(body)
+        // 28 info entries on two departures, but only two different texts
+        assertEquals(2, n.size, n.map { it.title }.toString())
+        assertTrue(n.any { it.title.startsWith("Bozen: Strecken wegen Fußballspiel") })
+        assertTrue(n.all { it.lines == listOf("7B") })
+        assertTrue(n.all { it.text.isNotBlank() })
+        assertEquals(4, EfaParser.departures(body, "it:22021:468").size)
+    }
+
+    @Test fun noNoticesInPlainBoard() {
+        val body = javaClass.getResource("/efa/dm_dorf_tirol.json")!!.readText()
+        assertTrue(EfaParser.notices(body).isEmpty())
+    }
 }

@@ -8,6 +8,7 @@ import app.postauto.core.Departure
 import app.postauto.core.EfaClient
 import app.postauto.core.Leg
 import app.postauto.core.Mode
+import app.postauto.core.Notice
 import app.postauto.core.OfflineTimetable
 import app.postauto.core.Source
 import app.postauto.core.Station
@@ -29,7 +30,7 @@ import java.time.Duration
 import java.time.LocalDateTime
 import java.util.Locale
 
-data class Board<T>(val items: List<T>, val source: Source, val fetchedAt: LocalDateTime)
+data class Board<T>(val items: List<T>, val source: Source, val fetchedAt: LocalDateTime, val notices: List<Notice> = emptyList())
 
 /** Why nothing could be shown. */
 sealed class NoDataException(msg: String) : Exception(msg) {
@@ -141,8 +142,9 @@ class Repository(private val context: Context, val store: TimetableStore) {
         live {
             val now = nowLocal()
             val cutoff = now.minusMinutes(1)
-            val items = efa.departures(stationId, at ?: cutoff, limit).filter { at != null || it.effective >= cutoff }
-            Board(items, Source.LIVE, now)
+            val live = efa.departures(stationId, at ?: cutoff, limit)
+            val items = live.items.filter { at != null || it.effective >= cutoff }
+            Board(items, Source.LIVE, now, live.notices)
         }
 
     suspend fun liveConnections(fromId: String, toId: String, at: LocalDateTime?): Board<Connection> =
@@ -151,10 +153,11 @@ class Repository(private val context: Context, val store: TimetableStore) {
             // EFA also returns a few journeys *before* the requested time; when showing "now", drop the ones
             // that have already left (taking delays into account).
             val cutoff = now.minusMinutes(1)
-            val items = efa.connections(fromId, toId, at ?: now, count = 8)
+            val live = efa.connections(fromId, toId, at ?: now, count = 8)
+            val items = live.items
                 .filter { at != null || (it.departure.estimated ?: it.departure.planned ?: cutoff) >= cutoff }
                 .map(::rename)
-            Board(items, Source.LIVE, now)
+            Board(items, Source.LIVE, now, live.notices)
         }
 
     private companion object {

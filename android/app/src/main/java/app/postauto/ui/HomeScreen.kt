@@ -178,19 +178,23 @@ fun HomeScreen(vm: MainViewModel) {
                 s.problem?.let { p ->
                     item { ProblemCard(p, vm::refresh) }
                 }
+                if (s.notices.isNotEmpty()) {
+                    item { NoticesCard(s.notices, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+                }
                 if (s.loading && s.departures.isEmpty() && s.connections.isEmpty()) {
                     item {
                         Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     }
                 }
+                val noticeLines = s.notices.flatMap { it.lines }.toSet()
                 if (s.to == null) {
                     items(s.departures) { d ->
-                        DepartureRow(d, now, live) { vm.showDetails(d) }
+                        DepartureRow(d, now, live, notice = d.line in noticeLines) { vm.showDetails(d) }
                         HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     }
                 } else {
                     items(s.connections) { c ->
-                        ConnectionRow(c, now, live) { vm.showDetails(c) }
+                        ConnectionRow(c, now, live, notice = c.legs.any { it.line in noticeLines }) { vm.showDetails(c) }
                         HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     }
                 }
