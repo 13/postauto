@@ -10,7 +10,9 @@ kotlin {
 
     android {
         namespace = "app.postauto.shared"
-        compileSdk = 37
+        compileSdk {
+            version = release(37) { minorApiLevel = 2 }
+        }
         minSdk = 26
         androidResources { enable = true }
     }
@@ -25,7 +27,15 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(libs.kotlinx.coroutines.core)
-            implementation(libs.cmp.runtime)
+            api(libs.cmp.runtime)
+            api(libs.cmp.foundation)
+            api(libs.cmp.ui)
+            api(libs.cmp.material3)
+            implementation(libs.cmp.ui.backhandler)
+            implementation(libs.cmp.material.icons)
+            implementation(libs.cmp.resources)
+            api(libs.cmp.lifecycle.viewmodel)
+            api(libs.cmp.lifecycle.runtime)
             api(libs.kotlinx.datetime)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.androidx.sqlite)
@@ -37,6 +47,8 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.androidx.sqlite.framework)
             implementation(libs.ktor.client.okhttp)
+            implementation(libs.androidx.activity.compose)
+            implementation(libs.androidx.core.ktx)
         }
         jvmMain.dependencies {
             implementation(libs.androidx.sqlite.bundled)
@@ -58,6 +70,11 @@ kotlin {
             implementation(kotlin("test"))
         }
     }
+}
+
+compose.resources {
+    packageOfResClass = "app.postauto.resources"
+    publicResClass = true
 }
 
 tasks.named<Test>("jvmTest") {

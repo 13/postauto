@@ -1,5 +1,6 @@
 package app.postauto.ui
 
+import app.postauto.resources.*
 import app.postauto.core.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -42,16 +43,13 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.postauto.R
 import app.postauto.core.Station
-import app.postauto.data.Locator
 import kotlinx.coroutines.delay
 
 @Composable
@@ -62,13 +60,13 @@ fun StationPickerScreen(vm: MainViewModel, target: PickTarget) {
     val recents by vm.recents.collectAsStateWithLifecycle()
     val nearby by vm.nearby.collectAsStateWithLifecycle()
     val focus = remember { FocusRequester() }
-    val context = LocalContext.current
-    val locate = rememberLocationAction(onGranted = { vm.locate() }, onDenied = vm::locationDenied)
+    val locator = rememberLocator()
+    val locate = rememberLocationAction(onLocate = { vm.locate(it) }, onDenied = vm::locationDenied)
 
     LaunchedEffect(Unit) {
         focus.requestFocus()
         // Permission already given earlier: show nearby stops right away (last known position is instant).
-        if (Locator.hasPermission(context)) vm.locate()
+        if (locator?.hasPermission() == true) vm.locate(locator)
     }
     LaunchedEffect(q) {
         if (q.isBlank()) {
@@ -83,18 +81,18 @@ fun StationPickerScreen(vm: MainViewModel, target: PickTarget) {
         topBar = {
             Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
                 Row(Modifier.statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) }
+                    IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(Res.string.back)) }
                     TextField(
                         value = q,
                         onValueChange = { q = it },
                         placeholder = {
-                            Text(stringResource(if (target == PickTarget.FROM) R.string.search_from else R.string.search_to))
+                            Text(stringResource(if (target == PickTarget.FROM) Res.string.search_from else Res.string.search_to))
                         },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { results.firstOrNull()?.let { vm.pick(target, it) } }),
                         trailingIcon = {
-                            if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Default.Clear, stringResource(R.string.clear)) }
+                            if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Default.Clear, stringResource(Res.string.clear)) }
                         },
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = Color.Transparent,
@@ -113,17 +111,17 @@ fun StationPickerScreen(vm: MainViewModel, target: PickTarget) {
                 nearbyItems(nearby, locate) { vm.pick(target, it) }
                 val favStations = favorites.flatMap { listOfNotNull(it.from, it.to) }.distinctBy { it.id }
                 if (favStations.isNotEmpty()) {
-                    item { SectionTitle(stringResource(R.string.favorites)) }
+                    item { SectionTitle(stringResource(Res.string.favorites)) }
                     items(favStations, key = { "f" + it.id }) { StationRow(it, Icons.Default.Star) { vm.pick(target, it) } }
                 }
                 if (recents.isNotEmpty()) {
-                    item { SectionTitle(stringResource(R.string.recent)) }
+                    item { SectionTitle(stringResource(Res.string.recent)) }
                     items(recents, key = { "r" + it.id }) { StationRow(it, AppIcons.History) { vm.pick(target, it) } }
                 }
                 if (favStations.isEmpty() && recents.isEmpty()) {
                     item {
                         Text(
-                            stringResource(R.string.search_hint),
+                            stringResource(Res.string.search_hint),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(24.dp),
                         )
@@ -133,7 +131,7 @@ fun StationPickerScreen(vm: MainViewModel, target: PickTarget) {
                 items(results, key = { it.id }) { StationRow(it, Icons.Default.Place) { vm.pick(target, it) } }
                 if (results.isEmpty()) {
                     item {
-                        Text(stringResource(R.string.no_stop_found), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
+                        Text(stringResource(Res.string.no_stop_found), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
                     }
                 }
             }

@@ -1,8 +1,7 @@
 package app.postauto.ui
 
+import app.postauto.resources.*
 import app.postauto.core.*
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -20,59 +19,57 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.dp
-import app.postauto.R
 import app.postauto.core.Station
-import app.postauto.data.Locator
-import java.util.Locale
 
-/** Returns an action that asks for location permission if needed and then runs [onGranted]. */
+/**
+ * "Locate me": asks for location permission if needed, then runs [onLocate] with the platform locator.
+ * Null where the platform cannot locate (the UI then hides the feature).
+ */
 @Composable
-fun rememberLocationAction(onGranted: () -> Unit, onDenied: () -> Unit): () -> Unit {
-    val context = LocalContext.current
-    val granted by rememberUpdatedState(onGranted)
-    val denied by rememberUpdatedState(onDenied)
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        if (result.values.any { it }) granted() else denied()
-    }
-    return { if (Locator.hasPermission(context)) granted() else launcher.launch(Locator.PERMISSIONS) }
+fun rememberLocationAction(onLocate: (Locator) -> Unit, onDenied: () -> Unit): (() -> Unit)? {
+    val locator = rememberLocator() ?: return null
+    val ask = rememberLocationPermission { granted -> if (granted) onLocate(locator) else onDenied() }
+    return ask
 }
 
-fun formatDistance(m: Int): String =
-    if (m < 1000) "$m m" else String.format(Locale.getDefault(), "%.1f km", m / 1000.0)
+/** "1,4 km" / "1.4 km": [separator] is the UI language's decimal separator. */
+fun formatDistance(m: Int, separator: String): String {
+    if (m < 1000) return "$m m"
+    val tenths = (m + 50) / 100
+    return "${tenths / 10}$separator${tenths % 10} km"
+}
 
 @Composable
 fun nearbyProblemText(reason: NearbyState.Reason): String = stringResource(
     when (reason) {
-        NearbyState.Reason.NO_LOCATION -> R.string.nearby_no_location
-        NearbyState.Reason.NO_TIMETABLE -> R.string.nearby_no_timetable
-        NearbyState.Reason.NONE_CLOSE -> R.string.nearby_none
-        NearbyState.Reason.DENIED -> R.string.nearby_denied
+        NearbyState.Reason.NO_LOCATION -> Res.string.nearby_no_location
+        NearbyState.Reason.NO_TIMETABLE -> Res.string.nearby_no_timetable
+        NearbyState.Reason.NONE_CLOSE -> Res.string.nearby_none
+        NearbyState.Reason.DENIED -> Res.string.nearby_denied
     },
 )
 
 /** "Nearby" section of the stop picker. */
-fun LazyListScope.nearbyItems(state: NearbyState, onLocate: () -> Unit, onPick: (Station) -> Unit) {
+fun LazyListScope.nearbyItems(state: NearbyState, onLocate: (() -> Unit)?, onPick: (Station) -> Unit) {
+    if (onLocate == null) return
     item {
         Text(
-            stringResource(R.string.nearby),
+            stringResource(Res.string.nearby),
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
         )
     }
     when (state) {
-        NearbyState.Idle -> item { ActionRow(stringResource(R.string.nearby_show), onClick = onLocate) }
-        NearbyState.Locating -> item { ActionRow(stringResource(R.string.nearby_locating), busy = true) }
+        NearbyState.Idle -> item { ActionRow(stringResource(Res.string.nearby_show), onClick = onLocate) }
+        NearbyState.Locating -> item { ActionRow(stringResource(Res.string.nearby_locating), busy = true) }
         is NearbyState.Failed -> item { ActionRow(nearbyProblemText(state.reason), onClick = onLocate) }
         is NearbyState.Found -> items(state.stops.take(5), key = { "n" + it.first.id }) { (st, m) ->
-            StationRow(st, Icons.Default.Place, trailing = formatDistance(m)) { onPick(st) }
+            StationRow(st, Icons.Default.Place, trailing = formatDistance(m, stringResource(Res.string.decimal_separator))) { onPick(st) }
         }
     }
 }

@@ -1,5 +1,6 @@
 package app.postauto.ui
 
+import app.postauto.resources.*
 import app.postauto.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -65,7 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,7 +75,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import app.postauto.R
 import app.postauto.core.Source
 import app.postauto.core.Station
 import app.postauto.data.Favorite
@@ -118,10 +118,10 @@ fun HomeScreen(vm: MainViewModel) {
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.app_name), fontWeight = FontWeight.Bold) },
+                title = { Text(stringResource(Res.string.app_name), fontWeight = FontWeight.Bold) },
                 actions = {
                     IconButton(onClick = { vm.open(Screen.Settings) }) {
-                        Icon(Icons.Default.Settings, stringResource(R.string.settings))
+                        Icon(Icons.Default.Settings, stringResource(Res.string.settings))
                     }
                 },
                 scrollBehavior = scroll,
@@ -139,7 +139,7 @@ fun HomeScreen(vm: MainViewModel) {
                         from = s.from,
                         to = s.to,
                         timeLabel = s.time?.let { dayLabel(it.toLocalDate(), now.toLocalDate()) + ", " + it.hm() }
-                            ?: stringResource(R.string.now),
+                            ?: stringResource(Res.string.now),
                         isFavorite = s.from != null && favorites.any { it.from.id == s.from?.id && it.to?.id == s.to?.id },
                         onFrom = { vm.open(Screen.Picker(PickTarget.FROM)) },
                         onTo = { vm.open(Screen.Picker(PickTarget.TO)) },
@@ -158,7 +158,7 @@ fun HomeScreen(vm: MainViewModel) {
                 if (s.from == null) {
                     item {
                         val nearby by vm.nearby.collectAsStateWithLifecycle()
-                        val locate = rememberLocationAction(onGranted = { vm.locate(PickTarget.FROM) }, onDenied = vm::locationDenied)
+                        val locate = rememberLocationAction(onLocate = { vm.locate(it, PickTarget.FROM) }, onDenied = vm::locationDenied)
                         EmptyState(recents, nearby, locate) { vm.pick(PickTarget.FROM, it) }
                     }
                     return@LazyColumn
@@ -169,7 +169,7 @@ fun HomeScreen(vm: MainViewModel) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            stringResource(if (s.to == null) R.string.departures else R.string.connections),
+                            stringResource(if (s.to == null) Res.string.departures else Res.string.connections),
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.weight(1f),
                         )
@@ -205,8 +205,8 @@ fun HomeScreen(vm: MainViewModel) {
                         Text(
                             stringResource(
                                 when {
-                                    s.to == null -> R.string.no_departures
-                                    else -> R.string.no_connections
+                                    s.to == null -> Res.string.no_departures
+                                    else -> Res.string.no_connections
                                 },
                             ),
                             textAlign = TextAlign.Center,
@@ -221,7 +221,7 @@ fun HomeScreen(vm: MainViewModel) {
                             if (s.loadingMore) {
                                 CircularProgressIndicator(Modifier.size(28.dp))
                             } else {
-                                OutlinedButton(onClick = vm::loadMore) { Text(stringResource(R.string.later)) }
+                                OutlinedButton(onClick = vm::loadMore) { Text(stringResource(Res.string.later)) }
                             }
                         }
                     }
@@ -246,7 +246,7 @@ fun HomeScreen(vm: MainViewModel) {
     }
     val reminders by vm.reminders.collectAsStateWithLifecycle()
     details?.let { d ->
-        val reminder = remember(d) { vm.reminderFor(d) }
+        val reminder = remember(d) { if (vm.remindersAvailable) vm.reminderFor(d) else null }
         DetailsSheet(
             d, now, live, vm::hideDetails,
             reminder = reminder,
@@ -276,9 +276,9 @@ private fun SearchCard(
         Row(Modifier.padding(start = 8.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 StationField(
-                    label = stringResource(R.string.from),
+                    label = stringResource(Res.string.from),
                     value = from?.name,
-                    placeholder = stringResource(R.string.from_placeholder),
+                    placeholder = stringResource(Res.string.from_placeholder),
                     leading = {
                         Box(Modifier.size(12.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
                     },
@@ -286,20 +286,20 @@ private fun SearchCard(
                 )
                 HorizontalDivider(Modifier.padding(start = 44.dp, end = 8.dp))
                 StationField(
-                    label = stringResource(R.string.to),
+                    label = stringResource(Res.string.to),
                     value = to?.name,
-                    placeholder = stringResource(R.string.to_placeholder),
+                    placeholder = stringResource(Res.string.to_placeholder),
                     leading = { Icon(Icons.Default.LocationOn, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp)) },
                     onClick = onTo,
                     trailing = if (to != null) {
-                        { IconButton(onClick = onClearTo) { Icon(Icons.Default.Clear, stringResource(R.string.clear_destination)) } }
+                        { IconButton(onClick = onClearTo) { Icon(Icons.Default.Clear, stringResource(Res.string.clear_destination)) } }
                     } else {
                         null
                     },
                 )
             }
             IconButton(onClick = onSwap, enabled = from != null && to != null) {
-                Icon(AppIcons.SwapVert, stringResource(R.string.swap))
+                Icon(AppIcons.SwapVert, stringResource(Res.string.swap))
             }
         }
         Row(Modifier.padding(start = 16.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -312,7 +312,7 @@ private fun SearchCard(
             IconButton(onClick = onFavorite, enabled = from != null) {
                 Icon(
                     if (isFavorite) Icons.Default.Star else AppIcons.StarBorder,
-                    stringResource(if (isFavorite) R.string.unsave else R.string.save),
+                    stringResource(if (isFavorite) Res.string.unsave else Res.string.save),
                     tint = if (isFavorite) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -387,9 +387,9 @@ private fun OfflineDataBanner(progress: TimetableStore.Progress?, onDownload: ()
         val pct = progress.fraction?.let { " ${(it * 100).toInt()} %" } ?: ""
         InfoCard(
             AppIcons.Download,
-            stringResource(R.string.offline_loading_title),
+            stringResource(Res.string.offline_loading_title),
             stringResource(
-                if (progress.phase == TimetableStore.Phase.DOWNLOADING) R.string.offline_downloading else R.string.offline_importing,
+                if (progress.phase == TimetableStore.Phase.DOWNLOADING) Res.string.offline_downloading else Res.string.offline_importing,
             ) + pct,
             m,
         ) {
@@ -401,11 +401,11 @@ private fun OfflineDataBanner(progress: TimetableStore.Progress?, onDownload: ()
             }
         }
     } else {
-        InfoCard(AppIcons.CloudOff, stringResource(R.string.offline_missing_title), stringResource(R.string.offline_missing_body), m) {
+        InfoCard(AppIcons.CloudOff, stringResource(Res.string.offline_missing_title), stringResource(Res.string.offline_missing_body), m) {
             FilledTonalButton(onClick = onDownload) {
                 Icon(AppIcons.Download, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.download_now))
+                Text(stringResource(Res.string.download_now))
             }
         }
     }
@@ -415,22 +415,22 @@ private fun OfflineDataBanner(progress: TimetableStore.Progress?, onDownload: ()
 private fun ProblemCard(p: Problem, onRetry: () -> Unit) {
     val m = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
     when (p) {
-        Problem.NO_DATA_OFFLINE -> InfoCard(AppIcons.CloudOff, stringResource(R.string.problem_offline_title), stringResource(R.string.problem_offline_body), m) {
-            TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+        Problem.NO_DATA_OFFLINE -> InfoCard(AppIcons.CloudOff, stringResource(Res.string.problem_offline_title), stringResource(Res.string.problem_offline_body), m) {
+            TextButton(onClick = onRetry) { Text(stringResource(Res.string.retry)) }
         }
-        Problem.OUT_OF_RANGE -> InfoCard(Icons.Default.Warning, stringResource(R.string.problem_range_title), stringResource(R.string.problem_range_body), m)
-        Problem.FAILED -> InfoCard(Icons.Default.Warning, stringResource(R.string.problem_failed_title), null, m) {
+        Problem.OUT_OF_RANGE -> InfoCard(Icons.Default.Warning, stringResource(Res.string.problem_range_title), stringResource(Res.string.problem_range_body), m)
+        Problem.FAILED -> InfoCard(Icons.Default.Warning, stringResource(Res.string.problem_failed_title), null, m) {
             TextButton(onClick = onRetry) {
                 Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.retry))
+                Text(stringResource(Res.string.retry))
             }
         }
     }
 }
 
 @Composable
-private fun EmptyState(recents: List<Station>, nearby: NearbyState, onNearest: () -> Unit, onPick: (Station) -> Unit) {
+private fun EmptyState(recents: List<Station>, nearby: NearbyState, onNearest: (() -> Unit)?, onPick: (Station) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(88.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
@@ -439,14 +439,15 @@ private fun EmptyState(recents: List<Station>, nearby: NearbyState, onNearest: (
             Icon(AppIcons.Bus, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
         }
         Spacer(Modifier.height(16.dp))
-        Text(stringResource(R.string.empty_title), style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(Res.string.empty_title), style = MaterialTheme.typography.headlineSmall)
         Spacer(Modifier.height(6.dp))
         Text(
-            stringResource(R.string.empty_body),
+            stringResource(Res.string.empty_body),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+        if (onNearest != null) {
         Spacer(Modifier.height(20.dp))
         FilledTonalButton(onClick = onNearest, enabled = nearby != NearbyState.Locating) {
             if (nearby == NearbyState.Locating) {
@@ -455,7 +456,7 @@ private fun EmptyState(recents: List<Station>, nearby: NearbyState, onNearest: (
                 Icon(Icons.Default.Place, null, Modifier.size(18.dp))
             }
             Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.nearest_stop))
+            Text(stringResource(Res.string.nearest_stop))
         }
         if (nearby is NearbyState.Failed) {
             Spacer(Modifier.height(8.dp))
@@ -466,10 +467,11 @@ private fun EmptyState(recents: List<Station>, nearby: NearbyState, onNearest: (
                 textAlign = TextAlign.Center,
             )
         }
+        }
     }
     if (recents.isNotEmpty()) {
         Text(
-            stringResource(R.string.recent),
+            stringResource(Res.string.recent),
             style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
@@ -492,17 +494,17 @@ private fun TimeSheet(
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
-            Text(stringResource(R.string.departure_time), style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(Res.string.departure_time), style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = false, onClick = onNow, label = { Text(stringResource(R.string.now)) })
-                FilterChip(selected = date == today, onClick = { date = today }, label = { Text(stringResource(R.string.today)) })
-                FilterChip(selected = date == today.plusDays(1), onClick = { date = today.plusDays(1) }, label = { Text(stringResource(R.string.tomorrow)) })
+                FilterChip(selected = false, onClick = onNow, label = { Text(stringResource(Res.string.now)) })
+                FilterChip(selected = date == today, onClick = { date = today }, label = { Text(stringResource(Res.string.today)) })
+                FilterChip(selected = date == today.plusDays(1), onClick = { date = today.plusDays(1) }, label = { Text(stringResource(Res.string.tomorrow)) })
                 FilterChip(
                     selected = date != today && date != today.plusDays(1),
                     onClick = { showDate = true },
                     label = {
-                        Text(if (date != today && date != today.plusDays(1)) dayLabel(date, today) else stringResource(R.string.pick_date))
+                        Text(if (date != today && date != today.plusDays(1)) dayLabel(date, today) else stringResource(Res.string.pick_date))
                     },
                 )
             }
@@ -512,7 +514,7 @@ private fun TimeSheet(
             Button(
                 onClick = { onPick(date.atTime(timeState.hour, timeState.minute)) },
                 modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.apply)) }
+            ) { Text(stringResource(Res.string.apply)) }
         }
     }
 
@@ -526,9 +528,9 @@ private fun TimeSheet(
                 TextButton(onClick = {
                     dps.selectedDateMillis?.let { date = Instant.fromEpochMilliseconds(it).toLocalDateTime(TimeZone.UTC).date }
                     showDate = false
-                }) { Text(stringResource(R.string.ok)) }
+                }) { Text(stringResource(Res.string.ok)) }
             },
-            dismissButton = { TextButton(onClick = { showDate = false }) { Text(stringResource(R.string.cancel)) } },
+            dismissButton = { TextButton(onClick = { showDate = false }) { Text(stringResource(Res.string.cancel)) } },
         ) { DatePicker(dps) }
     }
 }

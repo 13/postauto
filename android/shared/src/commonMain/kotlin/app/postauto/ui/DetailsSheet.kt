@@ -1,9 +1,8 @@
 package app.postauto.ui
 
+import app.postauto.resources.*
 import app.postauto.core.*
 import app.postauto.data.Reminder
-import androidx.core.content.ContextCompat
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -12,11 +11,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.Icons
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.compose.rememberLauncherForActivityResult
-import android.os.Build
-import android.content.pm.PackageManager
-import android.Manifest
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,10 +38,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import app.postauto.R
 import app.postauto.core.Leg
 import app.postauto.core.Mode
 import app.postauto.core.StopTime
@@ -77,7 +70,7 @@ fun DetailsSheet(
                     if (leg.mode != Mode.WALK && prev.mode != Mode.WALK) {
                         item(key = "t$li") {
                             Text(
-                                stringResource(R.string.transfer) + (wait?.let { " · " + it.inWholeMinutes + " min" } ?: ""),
+                                stringResource(Res.string.transfer) + (wait?.let { " · " + it.inWholeMinutes + " min" } ?: ""),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(start = 88.dp, top = 4.dp, bottom = 4.dp),
@@ -95,7 +88,7 @@ fun DetailsSheet(
                 if (stops.isEmpty() && !d.loading && leg.stops.isEmpty() && shown.size < 2) {
                     item(key = "n$li") {
                         Text(
-                            stringResource(R.string.no_stop_list),
+                            stringResource(Res.string.no_stop_list),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
@@ -115,33 +108,30 @@ fun DetailsSheet(
 @Composable
 private fun ReminderButton(r: Reminder, active: Boolean, onToggle: (Reminder) -> Unit) {
     var denied by remember { mutableStateOf(false) }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    val ask = rememberNotificationPermission { granted ->
         denied = !granted
         if (granted) onToggle(r)
     }
-    val context = LocalContext.current
     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
         val click = {
-            val needsAsk = !active && Build.VERSION.SDK_INT >= 33 &&
-                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-            if (needsAsk) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else onToggle(r)
+            if (!active && ask != null) ask() else onToggle(r)
         }
         if (active) {
             FilledTonalButton(onClick = click, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.Notifications, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.reminder_set))
+                Text(stringResource(Res.string.reminder_set))
             }
         } else {
             OutlinedButton(onClick = click, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.Notifications, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.remind_me, r.leadMinutes))
+                Text(stringResource(Res.string.remind_me, r.leadMinutes))
             }
         }
         if (denied) {
             Text(
-                stringResource(R.string.reminder_no_permission),
+                stringResource(Res.string.reminder_no_permission),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.padding(top = 4.dp),
@@ -158,7 +148,7 @@ private fun LegHeader(leg: Leg) {
             Spacer(Modifier.width(12.dp))
             val mins = leg.from.planned?.let { a -> leg.to.planned?.let { between(a, it).inWholeMinutes } }
             Text(
-                stringResource(R.string.walk) + (mins?.let { " · $it min" } ?: "") + " → " + leg.to.name,
+                stringResource(Res.string.walk) + (mins?.let { " · $it min" } ?: "") + " → " + leg.to.name,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -168,7 +158,7 @@ private fun LegHeader(leg: Leg) {
             Text(leg.direction, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             if (leg.cancelled) {
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.cancelled), color = StatusColors.late(), style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(Res.string.cancelled), color = StatusColors.late(), style = MaterialTheme.typography.labelLarge)
             }
         }
     }
@@ -201,7 +191,7 @@ private fun StopRow(st: StopTime, first: Boolean, last: Boolean, color: Color, l
                 fontWeight = if (endpoint) FontWeight.SemiBold else FontWeight.Normal,
             )
             st.platform?.takeIf { endpoint }?.let {
-                Text(stringResource(R.string.platform, it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(Res.string.platform, it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

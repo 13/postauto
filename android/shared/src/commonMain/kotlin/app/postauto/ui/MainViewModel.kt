@@ -1,8 +1,8 @@
 package app.postauto.ui
 
 import app.postauto.core.*
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import app.postauto.data.AppGraph
 import androidx.lifecycle.viewModelScope
 import app.postauto.core.Connection
 import app.postauto.core.Departure
@@ -15,14 +15,10 @@ import app.postauto.core.Source
 import app.postauto.core.Station
 import app.postauto.core.StopTime
 import app.postauto.core.nowLocal
-import app.postauto.PostautoApp
 import app.postauto.data.Board
-import app.postauto.widget.updateAllWidgets
 import app.postauto.data.Favorite
-import app.postauto.data.Locator
 import app.postauto.data.Reminder
 import app.postauto.data.NoDataException
-import app.postauto.data.UpdateWorker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -67,12 +63,12 @@ data class UiState(
 /** What the details sheet shows. */
 data class Details(val title: Leg?, val departure: Departure?, val legs: List<Pair<Leg, List<StopTime>>>, val loading: Boolean)
 
-class MainViewModel(app: Application) : AndroidViewModel(app) {
-    private val pa = app as PostautoApp
-    val repo = pa.repository
-    val prefs = pa.prefs
-    private val reminderStore = pa.reminders
+class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewModel() {
+    val repo = graph.repository
+    val prefs = graph.prefs
+    private val reminderStore = graph.reminders
     val reminders = reminderStore.active
+    val remindersAvailable: Boolean get() = reminderStore.available
 
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -133,15 +129,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val nearby: StateFlow<NearbyState> = _nearby.asStateFlow()
 
     /** Finds stops near the current position; with [pickFor], directly uses the nearest one. */
-    fun locate(pickFor: PickTarget? = null) {
+    fun locate(locator: Locator, pickFor: PickTarget? = null) {
         if (_nearby.value == NearbyState.Locating) return
         viewModelScope.launch {
             _nearby.value = NearbyState.Locating
-            val loc = Locator.current(getApplication())
+            val loc = locator.current()
             val result = if (loc == null) {
                 NearbyState.Failed(NearbyState.Reason.NO_LOCATION)
             } else {
-                val stops = repo.nearby(loc.latitude, loc.longitude)
+                val stops = repo.nearby(loc.lat, loc.lon)
                 when {
                     stops == null -> NearbyState.Failed(NearbyState.Reason.NO_TIMETABLE)
                     stops.isEmpty() -> NearbyState.Failed(NearbyState.Reason.NONE_CLOSE)
@@ -201,10 +197,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** The widget shows the first favourite (or the last search), so it follows these changes. */
-    private fun refreshWidgets() {
-        val ctx = getApplication<PostautoApp>()
-        ctx.appScope.launch { updateAllWidgets(ctx) }
-    }
+    private fun refreshWidgets() = actions.favoritesChanged()
 
     private fun searchChanged() {
         val s = _state.value
@@ -363,11 +356,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------------------------------------------------------------- offline data
-    fun downloadTimetable() = UpdateWorker.runNow(getApplication(), anyNetwork = true)
+    fun downloadTimetable() = actions.downloadTimetable()
 
     fun setWifiOnly(v: Boolean) {
         prefs.setWifiOnly(v)
-        UpdateWorker.schedulePeriodic(getApplication(), v)
+        actions.wifiOnlyChanged(v)
     }
 }
 

@@ -1,5 +1,6 @@
 package app.postauto.ui
 
+import app.postauto.resources.*
 import app.postauto.core.*
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -31,10 +32,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.postauto.R
 import app.postauto.data.TimetableStore
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -48,27 +48,27 @@ fun SettingsScreen(vm: MainViewModel) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.settings)) },
-                navigationIcon = { IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back)) } },
+                title = { Text(stringResource(Res.string.settings)) },
+                navigationIcon = { IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(Res.string.back)) } },
             )
         },
     ) { padding ->
         Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
             Card {
-                Text(stringResource(R.string.offline_timetable), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(Res.string.offline_timetable), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 when (val s = status) {
-                    is TimetableStore.Status.Missing -> Text(stringResource(R.string.offline_not_downloaded), style = MaterialTheme.typography.bodyMedium)
+                    is TimetableStore.Status.Missing -> Text(stringResource(Res.string.offline_not_downloaded), style = MaterialTheme.typography.bodyMedium)
                     is TimetableStore.Status.Ready -> {
-                        s.validTo?.let { KeyValue(stringResource(R.string.valid_until_label), it.mediumDate()) }
-                        s.importedAt?.let { KeyValue(stringResource(R.string.updated_label), it.mediumDateShortTime()) }
-                        KeyValue(stringResource(R.string.size_label), "${s.sizeBytes / 1_000_000} MB")
+                        s.validTo?.let { KeyValue(stringResource(Res.string.valid_until_label), it.mediumDate()) }
+                        s.importedAt?.let { KeyValue(stringResource(Res.string.updated_label), it.mediumDateShortTime()) }
+                        KeyValue(stringResource(Res.string.size_label), "${s.sizeBytes / 1_000_000} MB")
                     }
                 }
                 progress?.let { p ->
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        stringResource(if (p.phase == TimetableStore.Phase.DOWNLOADING) R.string.offline_downloading else R.string.offline_importing) +
+                        stringResource(if (p.phase == TimetableStore.Phase.DOWNLOADING) Res.string.offline_downloading else Res.string.offline_importing) +
                             (p.fraction?.let { " ${(it * 100).toInt()} %" } ?: ""),
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -81,28 +81,28 @@ fun SettingsScreen(vm: MainViewModel) {
                 }
                 error?.let {
                     Spacer(Modifier.height(8.dp))
-                    Text(stringResource(R.string.update_failed, it), color = StatusColors.late(), style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(Res.string.update_failed, it), color = StatusColors.late(), style = MaterialTheme.typography.bodySmall)
                 }
                 Spacer(Modifier.height(12.dp))
                 FilledTonalButton(onClick = vm::downloadTimetable, enabled = progress == null) {
                     Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.update_now))
+                    Text(stringResource(Res.string.update_now))
                 }
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(stringResource(R.string.wifi_only), style = MaterialTheme.typography.bodyLarge)
-                        Text(stringResource(R.string.wifi_only_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(Res.string.wifi_only), style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(Res.string.wifi_only_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(checked = wifiOnly, onCheckedChange = vm::setWifiOnly)
                 }
             }
             Spacer(Modifier.height(16.dp))
             Card {
-                Text(stringResource(R.string.about), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(Res.string.about), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
-                Text(stringResource(R.string.about_body), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(Res.string.about_body), style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

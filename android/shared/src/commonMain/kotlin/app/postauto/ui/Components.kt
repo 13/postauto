@@ -1,8 +1,9 @@
 package app.postauto.ui
 
+import app.postauto.resources.*
 import app.postauto.core.*
 import app.postauto.core.Notice
-import androidx.compose.ui.res.pluralStringResource
+import org.jetbrains.compose.resources.pluralStringResource
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,7 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.res.stringResource
+import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -47,7 +48,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.postauto.R
 import app.postauto.core.Connection
 import app.postauto.core.Departure
 import app.postauto.core.Mode
@@ -115,11 +115,11 @@ fun SourceBadge(
         }
         Spacer(Modifier.width(6.dp))
         val text = if (live) {
-            stringResource(R.string.live_updated, fetchedAt?.hm() ?: "") + if (stale) " · " + stringResource(R.string.live_stale) else ""
+            stringResource(Res.string.live_updated, fetchedAt?.hm() ?: "") + if (stale) " · " + stringResource(Res.string.live_stale) else ""
         } else if (liveLoading) {
-            stringResource(R.string.offline_timetable) + " · " + stringResource(R.string.live_loading)
+            stringResource(Res.string.offline_timetable) + " · " + stringResource(Res.string.live_loading)
         } else {
-            stringResource(R.string.offline_timetable) + (validTo?.let { " · " + stringResource(R.string.valid_until, it) } ?: "")
+            stringResource(Res.string.offline_timetable) + (validTo?.let { " · " + stringResource(Res.string.valid_until, it) } ?: "")
         }
         Text(text, style = MaterialTheme.typography.labelMedium, color = color)
     }
@@ -157,14 +157,14 @@ fun DelayText(minutes: Long?, live: Boolean) {
         minutes == null || !live -> {}
         minutes > 0 -> Text("+$minutes", color = StatusColors.late(), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
         minutes < 0 -> Text("$minutes", color = StatusColors.onTime(), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-        else -> Text(stringResource(R.string.on_time), color = StatusColors.onTime(), style = MaterialTheme.typography.labelMedium)
+        else -> Text(stringResource(Res.string.on_time), color = StatusColors.onTime(), style = MaterialTheme.typography.labelMedium)
     }
 }
 
 @Composable
 fun DepartureRow(d: Departure, now: LocalDateTime, live: Boolean, notice: Boolean = false, onClick: () -> Unit) {
     val cd = countdown(now, d.effective)
-    val noticeLabel = stringResource(R.string.notice)
+    val noticeLabel = stringResource(Res.string.notice)
     val desc = buildString {
         append(d.line).append(" → ").append(d.destination).append(", ").append(d.planned.hm())
         if (cd != null) append(", ").append(cd)
@@ -193,13 +193,13 @@ fun DepartureRow(d: Departure, now: LocalDateTime, live: Boolean, notice: Boolea
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (notice) NoticeMark()
                 if (d.cancelled) {
-                    Text(stringResource(R.string.cancelled), color = StatusColors.late(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text(stringResource(Res.string.cancelled), color = StatusColors.late(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 } else {
                     DelayText(d.delayMinutes, live)
                 }
                 d.platform?.let {
                     Text(
-                        stringResource(if (d.mode == Mode.TRAIN) R.string.track else R.string.platform, it),
+                        stringResource(if (d.mode == Mode.TRAIN) Res.string.track else Res.string.platform, it),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -258,7 +258,7 @@ fun ConnectionRow(c: Connection, now: LocalDateTime, live: Boolean, notice: Bool
                 c.legs.filter { it.mode != Mode.WALK || c.legs.size == 1 }.forEach { LineBadge(it.line, it.mode) }
                 if (notice) NoticeMark(Modifier.align(Alignment.CenterVertically))
                 if (c.cancelled) {
-                    Text(stringResource(R.string.cancelled), color = StatusColors.late(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    Text(stringResource(Res.string.cancelled), color = StatusColors.late(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 } else {
                     val delay = dep.estimated?.let { between(depPlanned, it).inWholeMinutes }
                     DelayText(delay, live)
@@ -267,7 +267,7 @@ fun ConnectionRow(c: Connection, now: LocalDateTime, live: Boolean, notice: Bool
             c.legs.firstOrNull { it.mode != Mode.WALK }?.from?.platform?.let {
                 val mode = c.legs.first { l -> l.mode != Mode.WALK }.mode
                 Text(
-                    stringResource(if (mode == Mode.TRAIN) R.string.track else R.string.platform, it),
+                    stringResource(if (mode == Mode.TRAIN) Res.string.track else Res.string.platform, it),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -281,7 +281,7 @@ fun ConnectionRow(c: Connection, now: LocalDateTime, live: Boolean, notice: Bool
 
 @Composable
 fun NoticeMark(modifier: Modifier = Modifier) {
-    Icon(Icons.Default.Warning, stringResource(R.string.notice), modifier.size(16.dp), tint = StatusColors.late())
+    Icon(Icons.Default.Warning, stringResource(Res.string.notice), modifier.size(16.dp), tint = StatusColors.late())
 }
 
 /** Service notices from the live data: first title visible, everything on tap. */
@@ -301,7 +301,7 @@ fun NoticesCard(notices: List<Notice>, modifier: Modifier = Modifier) {
                 Spacer(Modifier.width(12.dp))
                 Text(
                     if (open || notices.size == 1) {
-                        pluralStringResource(R.plurals.notices, notices.size, notices.size)
+                        pluralStringResource(Res.plurals.notices, notices.size, notices.size)
                     } else {
                         notices.first().title
                     },
@@ -313,7 +313,7 @@ fun NoticesCard(notices: List<Notice>, modifier: Modifier = Modifier) {
                 )
                 Icon(
                     if (open) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    stringResource(if (open) R.string.collapse else R.string.expand),
+                    stringResource(if (open) Res.string.collapse else Res.string.expand),
                     tint = MaterialTheme.colorScheme.onTertiaryContainer,
                 )
             }
