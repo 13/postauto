@@ -35,6 +35,22 @@ class GtfsIntegrationTest {
             c.forEach { println("${it.departure.planned} → ${it.arrival.planned} ${it.legs[0].line}") }
             assertEquals("11:17", c[0].departure.planned!!.toLocalTime().toString())
             assertTrue(c[0].arrival.planned!!.isAfter(c[0].departure.planned))
+            // With a change: Dorf Tirol → Brixen Bahnhof. EFA (live) gave 17:17 → 18:56 with one change.
+            var t1 = System.nanoTime()
+            val j = tt.connections("it:22021:2401", "it:22021:998", LocalDateTime.of(2026, 12, 1, 17, 0), 6)
+            println("journeys (first, incl. loading): ${(System.nanoTime() - t1) / 1_000_000} ms")
+            j.forEach { c -> println("${c.departure.planned} → ${c.arrival.planned} " + c.legs.joinToString(" | ") { "${it.line ?: "walk"} ${it.from.name} → ${it.to.name}" }) }
+            assertEquals("17:17", j[0].departure.planned!!.toLocalTime().toString())
+            assertTrue(j[0].arrival.planned!! <= LocalDateTime.of(2026, 12, 1, 19, 0), j[0].arrival.planned.toString())
+            assertTrue(j.all { it.transfers in 1..3 })
+            t1 = System.nanoTime()
+            val j2 = tt.connections("it:22021:468", "it:22021:2401", LocalDateTime.of(2026, 12, 1, 8, 0), 6)
+            println("journeys (new window): ${(System.nanoTime() - t1) / 1_000_000} ms")
+            t1 = System.nanoTime()
+            tt.connections("it:22021:468", "it:22021:998", LocalDateTime.of(2026, 12, 1, 8, 30), 6)
+            println("journeys (cached window): ${(System.nanoTime() - t1) / 1_000_000} ms")
+            j2.forEach { c -> println("${c.departure.planned} → ${c.arrival.planned} " + c.legs.joinToString(" | ") { "${it.line ?: "walk"} ${it.from.name} → ${it.to.name}" }) }
+            assertTrue(j2.isNotEmpty())
             // Late evening at Bozen Bahnhof crosses midnight
             val late = tt.departures("it:22021:468", LocalDateTime.of(2026, 12, 1, 23, 50), 8)
             late.forEach { println("${it.planned} ${it.line} → ${it.destination}") }

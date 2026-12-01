@@ -13,6 +13,9 @@ fun LocalDate.toYmd(): Int = year * 10000 + monthValue * 100 + dayOfMonth
  */
 private fun serviceDayBase(day: LocalDate): ZonedDateTime = day.atTime(12, 0).atZone(ZONE).minusHours(12)
 
+/** Epoch second at which the GTFS clock of [day] starts (00:00:00 in GTFS time). */
+fun gtfsBaseEpochSecond(day: LocalDate): Long = serviceDayBase(day).toEpochSecond()
+
 /** GTFS seconds of a service day → local wall-clock time. */
 fun gtfsTime(day: LocalDate, seconds: Int): LocalDateTime =
     serviceDayBase(day).plusSeconds(seconds.toLong()).withZoneSameInstant(ZONE).toLocalDateTime()

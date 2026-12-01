@@ -1,0 +1,361 @@
+package app.postauto.core
+
+import java.time.LocalDate
+import java.time.LocalDateTime
+import kotlin.math.cos
+import kotlin.math.sqrt
+
+/**
+ * Offline journeys with changes, using the Connection Scan Algorithm (Dibbelt et al.) over the imported timetable.
+ *
+ * A "connection" is one vehicle hop between two consecutive stops of a trip. All hops of a time window are loaded
+ * once into flat arrays sorted by departure; each query is then a single linear scan (a few ms).
+ * Times are seconds relative to the GTFS service-day base of the query date, so trips from the previous and next
+ * service day (after midnight, DST days) fit on the same axis.
+ */
+internal class JourneyPlanner(
+    private val sql: Sql,
+    private val calendar: ServiceCalendar,
+    private val stationCount: Int,
+    private val gidOf: (Int) -> String,
+    private val nameOf: (Int) -> String,
+) {
+    // ------------------------------------------------------------------ walking between nearby stops
+
+    private class Walks(val to: Array<IntArray>, val secs: Array<IntArray>)
+
+    /** Stops within [MAX_WALK_M] of each other, with a walking time (straight line × detour, slow pace, + buffer). */
+    private val walks: Walks by lazy {
+        val lat = DoubleArray(stationCount) { Double.NaN }
+        val lon = DoubleArray(stationCount) { Double.NaN }
+        sql.query("SELECT id, lat, lon FROM station WHERE lat IS NOT NULL AND lon IS NOT NULL") {
+            Triple(it.int(0), it.double(1), it.double(2))
+        }.forEach { (id, la, lo) ->
+            if (id < stationCount && la != 0.0) {
+                lat[id] = la
+                lon[id] = lo
+            }
+        }
+        val cell = 0.005 // ≈ 550 m in latitude, ≈ 380 m in longitude here: neighbours are in adjacent cells
+        val grid = HashMap<Long, MutableList<Int>>()
+        fun key(a: Int, b: Int) = (a.toLong() shl 32) xor (b.toLong() and 0xffffffffL)
+        for (i in 0 until stationCount) {
+            if (lat[i].isNaN()) continue
+            grid.getOrPut(key((lat[i] / cell).toInt(), (lon[i] / cell).toInt())) { ArrayList() }.add(i)
+        }
+        val to = Array(stationCount) { IntArray(0) }
+        val secs = Array(stationCount) { IntArray(0) }
+        val mPerDegLat = 111_195.0
+        for (i in 0 until stationCount) {
+            if (lat[i].isNaN()) continue
+            val gy = (lat[i] / cell).toInt()
+            val gx = (lon[i] / cell).toInt()
+            val mPerDegLon = mPerDegLat * cos(Math.toRadians(lat[i]))
+            val ns = ArrayList<Int>()
+            val ts = ArrayList<Int>()
+            for (dy in -1..1) for (dx in -2..2) {
+                grid[key(gy + dy, gx + dx)]?.forEach { j ->
+                    if (j == i) return@forEach
+                    val dyM = (lat[j] - lat[i]) * mPerDegLat
+                    val dxM = (lon[j] - lon[i]) * mPerDegLon
+                    val d = sqrt(dyM * dyM + dxM * dxM)
+                    if (d <= MAX_WALK_M) {
+                        ns += j
+                        ts += (WALK_BUFFER_S + d * WALK_DETOUR / WALK_SPEED_MPS).toInt()
+                    }
+                }
+            }
+            to[i] = ns.toIntArray()
+            secs[i] = ts.toIntArray()
+        }
+        Walks(to, secs)
+    }
+
+    // ------------------------------------------------------------------ connections of a time window
+
+    private class Timeline(
+        val day: LocalDate,
+        val lo: Int,
+        val hi: Int,
+        val from: IntArray,
+        val to: IntArray,
+        val dep: IntArray,
+        val arr: IntArray,
+        val trip: IntArray, // index into tripId/tripDay
+        val seqFrom: IntArray,
+        val seqTo: IntArray,
+        val flags: ByteArray, // bit 0: no boarding at `from`, bit 1: no alighting at `to`
+        val tripId: IntArray,
+        val tripDay: Array<LocalDate>,
+    ) {
+        val size get() = dep.size
+
+        /** First connection departing at or after [t]. */
+        fun firstAtOrAfter(t: Int): Int {
+            var a = 0
+            var b = size
+            while (a < b) {
+                val m = (a + b) ushr 1
+                if (dep[m] < t) a = m + 1 else b = m
+            }
+            return a
+        }
+    }
+
+    @Volatile
+    private var cached: Timeline? = null
+
+    private fun timeline(day: LocalDate, t: Int): Timeline {
+        cached?.let { if (it.day == day && t >= it.lo && t + REUSE_HORIZON_S <= it.hi) return it }
+        val lo = t - t.mod(3600)
+        return load(day, lo, lo + WINDOW_S).also { cached = it }
+    }
+
+    private class IntList(cap: Int = 1 shl 16) {
+        var a = IntArray(cap)
+        var n = 0
+        fun add(v: Int) {
+            if (n == a.size) a = a.copyOf(n * 2)
+            a[n++] = v
+        }
+        operator fun get(i: Int) = a[i]
+    }
+
+    private fun load(day: LocalDate, lo: Int, hi: Int): Timeline {
+        val base = gtfsBaseEpochSecond(day)
+        val from = IntList(); val to = IntList(); val dep = IntList(); val arr = IntList()
+        val trip = IntList(); val seqFrom = IntList(); val seqTo = IntList(); val flags = IntList()
+        val tripId = IntList()
+        val tripDay = ArrayList<LocalDate>()
+        for (d in listOf(day.minusDays(1), day, day.plusDays(1))) {
+            val svc = calendar.active(d)
+            if (svc.isEmpty()) continue
+            val off = (gtfsBaseEpochSecond(d) - base).toInt()
+            // Rows of one trip inside a time range are contiguous (times only increase along a trip), so pairs of
+            // consecutive returned rows are real hops even where the window cuts a trip.
+            var prevTrip = -1
+            var prevStation = 0
+            var prevTime = 0
+            var prevSeq = 0
+            var prevNoPickup = false
+            var inst = -1
+            sql.query(
+                """SELECT st.trip, st.seq, st.station, st.arr, st.dep, st.flags
+                   FROM st JOIN trip t ON t.id = st.trip
+                   WHERE t.service IN (${svc.joinToString(",")})
+                     AND COALESCE(st.dep, st.arr) BETWEEN ${lo - off - 3600} AND ${hi - off}
+                   ORDER BY st.trip, st.seq""",
+            ) { r ->
+                val tr = r.int(0)
+                val seq = r.int(1)
+                val station = r.int(2)
+                val a = r.intOrNull(3) ?: r.intOrNull(4) ?: return@query
+                val dp = r.intOrNull(4) ?: a
+                val fl = r.int(5)
+                if (tr == prevTrip) {
+                    from.add(prevStation); to.add(station)
+                    dep.add(prevTime + off); arr.add(a + off)
+                    trip.add(inst); seqFrom.add(prevSeq); seqTo.add(seq)
+                    flags.add((if (prevNoPickup) 1 else 0) or (if (fl and 2 != 0) 2 else 0))
+                } else {
+                    inst = tripId.n
+                    tripId.add(tr)
+                    tripDay.add(d)
+                }
+                prevTrip = tr; prevStation = station; prevTime = dp; prevSeq = seq; prevNoPickup = fl and 1 != 0
+            }
+        }
+        // Sort by departure; ties by arrival, then by position in the trip so a trip's hops stay in order.
+        val n = dep.n
+        val order = (0 until n).sortedWith(
+            compareBy<Int>({ dep[it] }, { arr[it] }, { trip[it] }, { seqFrom[it] }),
+        )
+        fun IntList.sorted() = IntArray(n) { this[order[it]] }
+        return Timeline(
+            day, lo, hi,
+            from.sorted(), to.sorted(), dep.sorted(), arr.sorted(), trip.sorted(), seqFrom.sorted(), seqTo.sorted(),
+            ByteArray(n) { flags[order[it]].toByte() },
+            tripId.a.copyOf(tripId.n), tripDay.toTypedArray(),
+        )
+    }
+
+    // ------------------------------------------------------------------ the scan
+
+    /** A ride from connection [board] to connection [exit] (same trip), or a walk between two stops. */
+    private sealed interface RawLeg {
+        data class Ride(val board: Int, val exit: Int) : RawLeg
+        data class Walk(val from: Int, val to: Int, val start: Int, val end: Int) : RawLeg
+    }
+
+    private class RawJourney(val legs: List<RawLeg>, val dep: Int, val arr: Int)
+
+    private fun scan(tl: Timeline, src: Int, dst: Int, t: Int): RawJourney? {
+        val inf = Int.MAX_VALUE
+        val arrival = IntArray(stationCount) { inf }
+        val ready = IntArray(stationCount) { inf } // earliest time one can board here (incl. change time)
+        val enter = IntArray(stationCount) { -1 }
+        val exit = IntArray(stationCount) { -1 }
+        val walkFrom = IntArray(stationCount) { -1 }
+        val boarded = IntArray(tl.tripId.size) { -1 }
+        val w = walks
+
+        arrival[src] = t
+        ready[src] = t
+        for (k in w.to[src].indices) {
+            val n = w.to[src][k]
+            arrival[n] = t + w.secs[src][k]
+            ready[n] = arrival[n]
+            walkFrom[n] = src
+        }
+
+        var i = tl.firstAtOrAfter(t)
+        while (i < tl.size) {
+            val dp = tl.dep[i]
+            if (dp >= arrival[dst]) break
+            val tr = tl.trip[i]
+            val fl = tl.flags[i].toInt()
+            if (boarded[tr] == -1 && fl and 1 == 0 && ready[tl.from[i]] <= dp) boarded[tr] = i
+            if (boarded[tr] != -1 && fl and 2 == 0) {
+                val s = tl.to[i]
+                val a = tl.arr[i]
+                if (a < arrival[s]) {
+                    arrival[s] = a
+                    ready[s] = a + CHANGE_S
+                    enter[s] = boarded[tr]
+                    exit[s] = i
+                    walkFrom[s] = -1
+                    val ws = w.to[s]
+                    for (k in ws.indices) {
+                        val n = ws[k]
+                        val an = a + w.secs[s][k]
+                        if (an < arrival[n]) {
+                            arrival[n] = an
+                            ready[n] = an
+                            exit[n] = -1
+                            walkFrom[n] = s
+                        }
+                    }
+                }
+            }
+            i++
+        }
+        if (arrival[dst] == inf) return null
+
+        val legs = ArrayList<RawLeg>()
+        var s = dst
+        var guard = 0
+        while (s != src && guard++ < 64) {
+            val wf = walkFrom[s]
+            if (wf != -1) {
+                legs += RawLeg.Walk(wf, s, arrival[wf], arrival[s])
+                s = wf
+            } else {
+                val e = exit[s]
+                if (e == -1) return null
+                val b = enter[s]
+                legs += RawLeg.Ride(b, e)
+                s = tl.from[b]
+            }
+        }
+        if (s != src) return null
+        legs.reverse()
+        // An initial walk starts just in time for the first ride, not at the query time.
+        val first = legs.first()
+        if (first is RawLeg.Walk && legs.size > 1) {
+            val next = legs[1] as? RawLeg.Ride
+            if (next != null) {
+                val start = tl.dep[next.board] - (first.end - first.start)
+                legs[0] = first.copy(start = start, end = tl.dep[next.board])
+            }
+        }
+        val dep = when (val l = legs.first()) {
+            is RawLeg.Ride -> tl.dep[l.board]
+            is RawLeg.Walk -> l.start
+        }
+        return RawJourney(legs, dep, arrival[dst])
+    }
+
+    /**
+     * Up to [limit] journeys from [from]. For each arrival time the latest possible departure is chosen, so
+     * nobody leaves early just to wait at a change.
+     */
+    fun journeys(src: Int, dst: Int, from: LocalDateTime, limit: Int): List<Connection> {
+        if (src == dst || src !in 0 until stationCount || dst !in 0 until stationCount) return emptyList()
+        val day = from.toLocalDate()
+        val t0 = gtfsSeconds(day, from)
+        val tl = timeline(day, t0)
+        val out = ArrayList<RawJourney>()
+        var cur = scan(tl, src, dst, t0) ?: return emptyList()
+        while (out.size < limit) {
+            if (cur.legs.none { it is RawLeg.Ride }) { // walking is enough: one answer
+                out += cur
+                break
+            }
+            var next: RawJourney? = null
+            while (true) {
+                val later = scan(tl, src, dst, cur.dep + 1)
+                if (later != null && later.arr <= cur.arr) cur = later else { next = later; break }
+            }
+            out += cur
+            cur = next ?: break
+        }
+        return toConnections(tl, out)
+    }
+
+    // ------------------------------------------------------------------ to the app model
+
+    private data class TripInfo(val line: String, val mode: Mode, val headsign: String, val dest: Int)
+
+    private fun toConnections(tl: Timeline, js: List<RawJourney>): List<Connection> {
+        val trips = js.flatMap { j -> j.legs.filterIsInstance<RawLeg.Ride>().map { tl.tripId[tl.trip[it.board]] } }.toSet()
+        val info = if (trips.isEmpty()) emptyMap() else sql.query(
+            """SELECT t.id, r.short, r.type, t.headsign, t.dest FROM trip t JOIN route r ON r.id = t.route
+               WHERE t.id IN (${trips.joinToString(",")})""",
+        ) { it.int(0) to TripInfo(it.str(1).orEmpty(), modeOfRouteType(it.int(2)), it.str(3).orEmpty(), it.int(4)) }.toMap()
+
+        fun time(s: Int) = gtfsTime(tl.day, s)
+        return js.map { j ->
+            Connection(
+                j.legs.map { l ->
+                    when (l) {
+                        is RawLeg.Walk -> Leg(
+                            line = null,
+                            mode = Mode.WALK,
+                            direction = "",
+                            from = StopTime(gidOf(l.from), nameOf(l.from), null, null, time(l.start), null),
+                            to = StopTime(gidOf(l.to), nameOf(l.to), time(l.end), null, null, null),
+                        )
+                        is RawLeg.Ride -> {
+                            val inst = tl.trip[l.board]
+                            val ti = info[tl.tripId[inst]]
+                            val a = tl.from[l.board]
+                            val b = tl.to[l.exit]
+                            Leg(
+                                line = ti?.line,
+                                mode = ti?.mode ?: Mode.OTHER,
+                                direction = when {
+                                    ti == null -> ""
+                                    ti.dest == a -> ti.headsign
+                                    else -> nameOf(ti.dest)
+                                },
+                                from = StopTime(gidOf(a), nameOf(a), null, null, time(tl.dep[l.board]), null),
+                                to = StopTime(gidOf(b), nameOf(b), time(tl.arr[l.exit]), null, null, null),
+                                offlineRef = OfflineTripRef(tl.tripId[inst], tl.tripDay[inst], tl.seqFrom[l.board], tl.seqTo[l.exit]),
+                            )
+                        }
+                    }
+                },
+            )
+        }
+    }
+
+    private companion object {
+        const val CHANGE_S = 120
+        const val MAX_WALK_M = 400.0
+        const val WALK_SPEED_MPS = 1.1
+        const val WALK_DETOUR = 1.3
+        const val WALK_BUFFER_S = 60.0
+        const val WINDOW_S = 10 * 3600
+        const val REUSE_HORIZON_S = 5 * 3600
+    }
+}

@@ -91,8 +91,33 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
         return out.sortedBy { it.planned }.take(limit)
     }
 
-    /** Direct connections (same vehicle) from A to B. Transfers come with the full offline planner later. */
+    private val planner by lazy {
+        JourneyPlanner(sql, calendar, stationGids.size, { stationGids.getOrElse(it) { "" } }, ::nameOf)
+    }
+
+    /**
+     * Connections from A to B: journeys with changes (and short walks) from the planner, plus every direct trip,
+     * so a direct bus is never hidden behind a change that arrives a minute earlier. Results that are worse in
+     * every respect than another one (leaves earlier, arrives later, more changes) are dropped.
+     */
     fun connections(fromGid: String, toGid: String, from: LocalDateTime, limit: Int = 20): List<Connection> {
+        val a = stationIds[fromGid] ?: return emptyList()
+        val b = stationIds[toGid] ?: return emptyList()
+        if (a == b) return emptyList()
+        val all = (directConnections(fromGid, toGid, from, limit) + planner.journeys(a, b, from, limit))
+            .filter { it.departure.planned != null && it.arrival.planned != null }
+            .distinctBy { c -> c.legs.map { Triple(it.line, it.from.planned, it.to.planned) } }
+        fun dominates(x: Connection, y: Connection) =
+            x.departure.planned!! >= y.departure.planned!! && x.arrival.planned!! <= y.arrival.planned!! &&
+                x.transfers <= y.transfers &&
+                (x.departure.planned!! > y.departure.planned!! || x.arrival.planned!! < y.arrival.planned!! || x.transfers < y.transfers)
+        return all.filter { y -> all.none { x -> x !== y && dominates(x, y) } }
+            .sortedWith(compareBy({ it.departure.planned }, { it.arrival.planned }))
+            .take(limit)
+    }
+
+    /** Direct connections (same vehicle) from A to B. */
+    private fun directConnections(fromGid: String, toGid: String, from: LocalDateTime, limit: Int): List<Connection> {
         val a = stationIds[fromGid] ?: return emptyList()
         val b = stationIds[toGid] ?: return emptyList()
         if (a == b) return emptyList()

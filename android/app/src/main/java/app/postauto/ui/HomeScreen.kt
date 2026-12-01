@@ -169,14 +169,6 @@ fun HomeScreen(vm: MainViewModel) {
                         )
                         SourceBadge(s.source, s.fetchedAt, validTo, liveLoading = s.liveLoading, stale = s.stale)
                     }
-                    if (s.source == Source.OFFLINE && s.to != null) {
-                        Text(
-                            stringResource(R.string.offline_direct_only),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        )
-                    }
                 }
                 s.problem?.let { p ->
                     item { ProblemCard(p, vm::refresh) }
@@ -204,7 +196,6 @@ fun HomeScreen(vm: MainViewModel) {
                             stringResource(
                                 when {
                                     s.to == null -> R.string.no_departures
-                                    s.source == Source.OFFLINE -> R.string.no_direct_connection
                                     else -> R.string.no_connections
                                 },
                             ),

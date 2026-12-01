@@ -8,7 +8,7 @@ Live data with delays when online, and the on-device timetable when offline.
 | | Online | Offline |
 |---|---|---|
 | Departures from a stop | EFA live data (südtirolmobil backend), incl. delays and cancellations | GTFS timetable on the device |
-| From → To | EFA trip planner, incl. changes | Direct connections (same vehicle) |
+| From → To | EFA trip planner, incl. changes | On-device planner, incl. changes and short walks between nearby stops |
 | Stop list of a trip | EFA (for journeys) / timetable | Timetable |
 | Stop search | Bundled German/Italian names (`assets/stations.tsv`) | same |
 
@@ -29,7 +29,7 @@ Live data with delays when online, and the on-device timetable when offline.
 ## Code map
 
 - `core/`: plain Kotlin with no Android dependencies, tested on the JVM.
-  - `GtfsImporter` loads a GTFS zip into SQLite; `OfflineTimetable` runs departures, direct connections and trip stops.
+  - `GtfsImporter` loads a GTFS zip into SQLite; `OfflineTimetable` runs departures, connections and trip stops; `JourneyPlanner` finds journeys with changes (Connection Scan Algorithm: 2 min to change, walks ≤ 400 m, latest departure for each arrival).
   - `EfaClient`/`EfaParser` handle the live API; `StationIndex` does German/Italian stop search; `ServiceCalendar` applies GTFS calendar rules.
 - `data/`: Android glue. `TimetableStore` handles download, import and atomic swap; `Repository` decides live vs. offline; `Prefs` holds favorites and recents; `UpdateWorker` runs the background refresh.
 - `widget/`: Glance widget (`DeparturesWidget`) and its 15-minute `WidgetUpdateWorker`.
@@ -41,7 +41,3 @@ Live data with delays when online, and the on-device timetable when offline.
 python3 ../sta.py update
 python3 ../tools/harvest_names.py ../data/sta.sqlite app/src/main/assets/stations.tsv
 ```
-
-## Later
-
-Offline A→B routing with changes (e.g. RAPTOR over the same SQLite tables).

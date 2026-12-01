@@ -23,9 +23,7 @@
     <string name="settings">Einstellungen</string>
     <string name="departures">Abfahrten</string>
     <string name="connections">Verbindungen</string>
-    <string name="offline_direct_only">Offline: nur Direktverbindungen</string>
     <string name="no_departures">Keine Abfahrten gefunden.</string>
-    <string name="no_direct_connection">Keine Direktverbindung. Verbindungen mit Umstieg gibt es nur online.</string>
     <string name="no_connections">Keine Verbindungen gefunden.</string>
     <string name="later">Später</string>
     <string name="from">Von</string>
