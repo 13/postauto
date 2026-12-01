@@ -10,10 +10,10 @@ import okio.Buffer
 import okio.BufferedSource
 import okio.Path
 import okio.Path.Companion.toPath
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.test.Test
 
 class RemindersTest {
     private class FakeAlarms : ReminderAlarms {
@@ -79,7 +79,7 @@ class RemindersTest {
     }
 
     /** The alarm path: without live data a due reminder still fires (from the timetable) and is then done. */
-    @Test fun checkOfDueReminderNotifiesAndForgets() = kotlinx.coroutines.runBlocking {
+    @Test fun checkOfDueReminderNotifiesAndForgets() = kotlinx.coroutines.test.runTest {
         val soon = r.copy(planned = nowLocal().truncatedToMinutes().plusMinutes(3))
         reminders().add(soon)
         reminders().check(soon.key)
@@ -88,7 +88,7 @@ class RemindersTest {
         assertFalse(soon.key in alarms.scheduled)
     }
 
-    @Test fun checkOfEarlyReminderReschedulesWithoutNotifying() = kotlinx.coroutines.runBlocking {
+    @Test fun checkOfEarlyReminderReschedulesWithoutNotifying() = kotlinx.coroutines.test.runTest {
         reminders().add(r)
         alarms.scheduled.clear()
         reminders().check(r.key)

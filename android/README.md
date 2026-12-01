@@ -43,7 +43,9 @@ compiles but is **untested** (see `iosApp/README.md`).
 ```sh
 ./gradlew :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:assembleRelease      # minified (~3 MB)
-./gradlew :shared:jvmTest           # tests (parser, calendar, search, offline queries, store, prefs, reminders)
+./gradlew :shared:jvmTest           # all tests on the JVM (shared ones in commonTest + JVM-only ones in jvmTest)
+./gradlew :shared:connectedAndroidDeviceTest   # commonTest + androidDeviceTest on a running emulator/device
+./gradlew :shared:iosSimulatorArm64Test        # commonTest on the iOS simulator (Mac only)
 ./gradlew :shared:jvmTest --tests '*GtfsIntegrationTest*' -Dgtfs.zip=/path/to/sta-time-tables.zip
 ./gradlew :shared:jvmTest --tests '*EfaLiveSmokeTest*' -Defa.live=1   # hits the real live API
 

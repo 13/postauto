@@ -1,7 +1,7 @@
 package app.postauto.core
 
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+import kotlin.test.Test
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 

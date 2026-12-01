@@ -1,8 +1,8 @@
 package app.postauto.core
 
 import app.postauto.ui.formatDistance
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+import kotlin.test.Test
 
 class FormatDistanceTest {
     @Test fun metresBelowOneKilometre() = assertEquals("234 m", formatDistance(234, ","))

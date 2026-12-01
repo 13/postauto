@@ -1,8 +1,8 @@
 package app.postauto.core
 
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNull
-import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.Test
 
 class CsvTest {
     @Test fun quotedFields() = assertEquals(listOf("a", "b,c", "d\"e", ""), parseCsvLine("\"a\",\"b,c\",\"d\"\"e\",\"\""))

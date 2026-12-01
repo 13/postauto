@@ -1,7 +1,7 @@
 package app.postauto.core
 
-import org.junit.jupiter.api.Assertions.assertArrayEquals
-import org.junit.jupiter.api.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.Test
 import kotlinx.datetime.LocalDate
 
 class ServiceCalendarTest {
@@ -15,11 +15,11 @@ class ServiceCalendarTest {
         ),
     )
 
-    @Test fun weekday() = assertArrayEquals(intArrayOf(1), cal.active(LocalDate(2026, 12, 2)))
+    @Test fun weekday() = assertContentEquals(intArrayOf(1), cal.active(LocalDate(2026, 12, 2)))
 
-    @Test fun sunday() = assertArrayEquals(intArrayOf(2), cal.active(LocalDate(2026, 12, 6)))
+    @Test fun sunday() = assertContentEquals(intArrayOf(2), cal.active(LocalDate(2026, 12, 6)))
 
-    @Test fun holidayException() = assertArrayEquals(intArrayOf(2), cal.active(LocalDate(2026, 12, 25)))
+    @Test fun holidayException() = assertContentEquals(intArrayOf(2), cal.active(LocalDate(2026, 12, 25)))
 
-    @Test fun outsideRange() = assertArrayEquals(intArrayOf(), cal.active(LocalDate(2028, 1, 3)))
+    @Test fun outsideRange() = assertContentEquals(intArrayOf(), cal.active(LocalDate(2028, 1, 3)))
 }

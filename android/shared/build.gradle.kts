@@ -15,6 +15,11 @@ kotlin {
         }
         minSdk = 26
         androidResources { enable = true }
+        // commonTest also runs on a device/emulator (connectedAndroidDeviceTest): the Android SQLite driver
+        // behaves differently from the bundled one the JVM tests use.
+        withDeviceTestBuilder { sourceSetTreeName = "test" }.configure {
+            instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        }
     }
     jvm()
     listOf(iosArm64(), iosSimulatorArm64()).forEach {
@@ -62,12 +67,19 @@ kotlin {
             implementation(project.dependencies.platform(libs.junit.bom))
             implementation(libs.junit.jupiter)
             runtimeOnly(libs.junit.platform.launcher)
-            implementation(libs.kotlinx.coroutines.test)
-            implementation(libs.settings.test)
             implementation(libs.ktor.client.mock)
         }
+        getByName("androidDeviceTest").dependencies {
+            implementation(libs.androidx.test.runner)
+            implementation(libs.androidx.test.core)
+            implementation(libs.androidx.test.ext.junit)
+            implementation(libs.ktor.client.mock)
+        }
+        // Platform-free tests: run on the JVM here, on Android devices (androidDeviceTest) and on the iOS simulator (Mac).
         commonTest.dependencies {
             implementation(kotlin("test"))
+            implementation(libs.kotlinx.coroutines.test)
+            implementation(libs.settings.test)
         }
     }
 }

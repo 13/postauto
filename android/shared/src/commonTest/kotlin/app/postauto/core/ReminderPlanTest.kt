@@ -1,8 +1,8 @@
 package app.postauto.core
 
 import app.postauto.core.ReminderPlan.Step
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+import kotlin.test.Test
 import kotlinx.datetime.LocalDateTime
 
 class ReminderPlanTest {

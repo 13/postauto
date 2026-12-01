@@ -2,10 +2,10 @@ package app.postauto.data
 
 import app.postauto.core.Station
 import com.russhwolf.settings.MapSettings
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.test.Test
 
 class PrefsTest {
     private val a = Station("it:1:10", "Dorf Tirol, Busbahnhof", "Tirolo, Autostazione", "Dorf Tirol")

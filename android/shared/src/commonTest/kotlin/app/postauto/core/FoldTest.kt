@@ -1,7 +1,7 @@
 package app.postauto.core
 
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Test
+import kotlin.test.assertEquals
+import kotlin.test.Test
 
 class FoldTest {
     // Same results as the former java.text.Normalizer-based normalisation (marks dropped, ß → ss).
