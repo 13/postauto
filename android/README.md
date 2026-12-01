@@ -1,7 +1,11 @@
-# postauto — Android
+# postauto — Android, desktop, iOS
 
 Next departures from your stop, and arrival times when you add a destination, for all of South Tyrol (STA: bus, train, cable car).
 Live data with delays when online, and the on-device timetable when offline.
+
+One Kotlin Multiplatform codebase with Compose Multiplatform: the screens, data layer and offline timetable are
+shared. Android is the main target. The desktop app (Linux, macOS, Windows) is the same UI in a window. iOS
+compiles but is **untested** (see `iosApp/README.md`).
 
 ## How it works
 
@@ -10,7 +14,7 @@ Live data with delays when online, and the on-device timetable when offline.
 | Departures from a stop | EFA live data (südtirolmobil backend), incl. delays and cancellations | GTFS timetable on the device |
 | From → To | EFA trip planner, incl. changes | On-device planner, incl. changes and short walks between nearby stops |
 | Stop list of a trip | EFA (for journeys) / timetable | Timetable |
-| Stop search | Bundled German/Italian names (`assets/stations.tsv`) | same |
+| Stop search | Bundled German/Italian names (`shared/src/commonMain/composeResources/files/stations.tsv`) | same |
 
 - The offline timetable is the official STA GTFS feed (CC0) from Open Data Hub. It downloads automatically on Wi-Fi the first time (about 70 MB, or tap "Download now"), then refreshes weekly through WorkManager. It's imported into a compact SQLite database of about 41 MB.
 - The timetable result is shown **instantly**; live data replaces it as soon as it arrives (header: "Offline timetable · live data loading…"). Live requests have a hard 10 s deadline, so a weak signal never means a long spinner. The header always shows the source: "Live · 15:27" or "Offline timetable". If a refresh of live data fails, the old live result stays and is marked "not current".
@@ -25,27 +29,41 @@ Live data with delays when online, and the on-device timetable when offline.
 - **Backups** contain only settings and favourites; the timetable is re-downloaded. Scheduled updates skip the 70 MB download when the feed size is unchanged.
 - **Release signing**: `keystore.properties` (gitignored) points to `~/.config/postauto/release.jks`; without it the release build falls back to the debug key.
 
+## Modules
+
+| Module | What it is |
+|---|---|
+| `shared` | Everything common: `core/` (GTFS import, offline queries, journey planner, EFA client), `data/` (timetable store, repository, prefs, reminders), `ui/` (all Compose screens, strings in `composeResources/`). Platform code in `androidMain`, `jvmMain` (desktop), `iosMain`. |
+| `app` | Android shell: `MainActivity`, WorkManager updates, exact-alarm reminders, Glance widget. |
+| `desktopApp` | Desktop window (`Main.kt`). Data in `~/.local/share/postauto` (macOS: `~/Library/Application Support/postauto`, Windows: `%APPDATA%\postauto`); timetable fetched at start when missing or older than 6 days. No reminders, location or widget. |
+| `iosApp` | SwiftUI shell around `MainViewController()`; Xcode setup in its README. Untested. |
+
 ## Build
 
 ```sh
 ./gradlew :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
-./gradlew :app:assembleRelease      # minified, debug-signed (~2 MB)
-./gradlew :app:testDebugUnitTest    # JVM tests (parser, calendar, search, offline queries)
-./gradlew :app:testDebugUnitTest --tests '*GtfsIntegrationTest*' -Dgtfs.zip=/path/to/sta-time-tables.zip
+./gradlew :app:assembleRelease      # minified (~3 MB)
+./gradlew :shared:jvmTest           # tests (parser, calendar, search, offline queries, store, prefs, reminders)
+./gradlew :shared:jvmTest --tests '*GtfsIntegrationTest*' -Dgtfs.zip=/path/to/sta-time-tables.zip
+./gradlew :shared:jvmTest --tests '*EfaLiveSmokeTest*' -Defa.live=1   # hits the real live API
+
+./gradlew :desktopApp:run                              # desktop app
+./gradlew :desktopApp:packageDistributionForCurrentOS  # .rpm/.deb, .dmg or .msi (a .deb needs dpkg-deb on the host)
+./gradlew :shared:compileKotlinIosArm64                # iOS check; building the app needs a Mac (iosApp/README.md)
 ```
 
 ## Code map
 
-- `core/`: plain Kotlin with no Android dependencies, tested on the JVM.
-  - `GtfsImporter` loads a GTFS zip into SQLite; `OfflineTimetable` runs departures, connections and trip stops; `JourneyPlanner` finds journeys with changes (Connection Scan Algorithm: 2 min to change, walks ≤ 400 m, latest departure for each arrival).
-  - `EfaClient`/`EfaParser` handle the live API; `StationIndex` does German/Italian stop search; `ServiceCalendar` applies GTFS calendar rules.
-- `data/`: Android glue. `TimetableStore` handles download, import and atomic swap; `Repository` decides live vs. offline; `Prefs` holds favorites and recents; `UpdateWorker` runs the background refresh.
-- `widget/`: Glance widget (`DeparturesWidget`) and its 15-minute `WidgetUpdateWorker`.
-- `ui/`: Jetpack Compose with Material 3, including dynamic colour and dark mode. UI language is German or English depending on the device.
+- `shared/.../core/`: platform-free Kotlin.
+  - `GtfsImporter` loads a GTFS zip (own ZIP64-capable `ZipArchive`) into SQLite; `OfflineTimetable` runs departures, connections and trip stops; `JourneyPlanner` finds journeys with changes (Connection Scan Algorithm: 2 min to change, walks ≤ 400 m, latest departure for each arrival).
+  - `EfaClient`/`EfaParser` handle the live API over Ktor; `StationIndex` does German/Italian stop search (accent-insensitive); `ServiceCalendar` applies GTFS calendar rules; times are kotlinx-datetime in Europe/Rome.
+- `shared/.../data/`: `TimetableStore` handles download, import and atomic swap; `Repository` decides live vs. offline; `Prefs` holds favorites and recents; `Reminders` plans reminders. Each platform supplies a `Platform` (folders, settings, language) and `ReminderAlarms`.
+- `shared/.../ui/`: Compose Multiplatform with Material 3, including dynamic colour (Android 12+) and dark mode. Location, permission prompts and date formats are `expect`/`actual`.
+- `app/.../widget/`: Glance widget (`DeparturesWidget`) and its 15-minute `WidgetUpdateWorker`; `app/.../data/UpdateWorker` runs the weekly background refresh.
 
 ## Refreshing bundled stop names
 
 ```sh
 python3 ../sta.py update
-python3 ../tools/harvest_names.py ../data/sta.sqlite app/src/main/assets/stations.tsv
+python3 ../tools/harvest_names.py ../data/sta.sqlite shared/src/commonMain/composeResources/files/stations.tsv
 ```
