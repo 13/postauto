@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import app.postauto.core.Connection
 import app.postauto.core.Departure
 import app.postauto.core.Leg
+import app.postauto.core.LoadOutcome
+import app.postauto.core.loadTwoPhase
 import app.postauto.core.Mode
 import app.postauto.core.Notice
 import app.postauto.core.Source
@@ -245,46 +247,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (!silent) _state.update { it.copy(loading = true) }
             try {
                 repo.awaitReady()
-                var offlineProblem: Problem? = null
-                // 1) Timetable — never replaces live data that is already on screen.
-                if (_state.value.source != Source.LIVE) {
-                    try {
-                        if (to == null) {
-                            publishDepartures(repo.offlineDepartures(from.id, s.time))
-                        } else {
-                            publishConnections(repo.offlineConnections(from.id, to.id, s.time))
-                        }
-                    } catch (e: NoDataException.Offline) {
-                        offlineProblem = Problem.NO_DATA_OFFLINE
-                    } catch (e: NoDataException.OutOfRange) {
-                        offlineProblem = Problem.OUT_OF_RANGE
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        offlineProblem = Problem.FAILED
-                    }
+                val liveOnScreen = _state.value.source == Source.LIVE
+                val outcome = if (to == null) {
+                    loadTwoPhase(
+                        liveOnScreen, repo.isOnline(),
+                        offline = { repo.offlineDepartures(from.id, s.time) },
+                        live = { repo.liveDepartures(from.id, s.time) },
+                        publish = ::publishDepartures,
+                        liveStarted = { _state.update { it.copy(liveLoading = true) } },
+                    )
+                } else {
+                    loadTwoPhase(
+                        liveOnScreen, repo.isOnline(),
+                        offline = { repo.offlineConnections(from.id, to.id, s.time) },
+                        live = { repo.liveConnections(from.id, to.id, s.time) },
+                        publish = ::publishConnections,
+                        liveStarted = { _state.update { it.copy(liveLoading = true) } },
+                    )
                 }
-                // 2) Live data.
-                if (repo.isOnline()) {
-                    _state.update { it.copy(liveLoading = true) }
-                    try {
-                        if (to == null) {
-                            publishDepartures(repo.liveDepartures(from.id, s.time))
-                        } else {
-                            publishConnections(repo.liveConnections(from.id, to.id, s.time))
-                        }
-                        return@launch
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        // fall through: keep what is on screen
+                when (outcome) {
+                    LoadOutcome.Live, LoadOutcome.Offline -> Unit
+                    LoadOutcome.StaleLive -> _state.update { it.copy(stale = true) }
+                    is LoadOutcome.Failed -> _state.update {
+                        it.copy(
+                            problem = when (outcome.offlineError) {
+                                is NoDataException.Offline -> Problem.NO_DATA_OFFLINE
+                                is NoDataException.OutOfRange -> Problem.OUT_OF_RANGE
+                                else -> Problem.FAILED
+                            },
+                        )
                     }
-                }
-                val cur = _state.value
-                when {
-                    cur.source == Source.LIVE -> _state.update { it.copy(stale = true) }
-                    cur.source == Source.OFFLINE && offlineProblem == null -> Unit // timetable is on screen
-                    else -> _state.update { it.copy(problem = offlineProblem ?: Problem.FAILED) }
                 }
             } finally {
                 // A superseded (cancelled) load must not touch the indicators of the newer one.
