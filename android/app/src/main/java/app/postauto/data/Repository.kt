@@ -162,7 +162,8 @@ class Repository(private val context: Context, val store: TimetableStore) {
             val now = nowLocal()
             val cutoff = now.minusMinutes(1)
             val live = efa.departures(stationId, at ?: cutoff, limit)
-            val items = live.items.filter { at != null || it.effective >= cutoff }
+            // EFA orders by timetable; riders care about when the bus actually leaves.
+            val items = live.items.filter { at != null || it.effective >= cutoff }.sortedBy { it.effective }
             Board(items, Source.LIVE, now, live.notices)
         }
 

@@ -40,10 +40,12 @@ data class Reminder(
     val destination: String,
     val planned: LocalDateTime,
     val leadMinutes: Int = LEAD_MINUTES,
+    /** Last live departure time seen; used when a later check cannot reach live data. */
+    val estimate: LocalDateTime? = null,
 ) {
     val key: String get() = "$stationId|$line|$planned"
 
-    fun encode() = listOf(stationId, stationName, line, mode.name, destination, planned.toString(), leadMinutes.toString())
+    fun encode() = listOf(stationId, stationName, line, mode.name, destination, planned.toString(), leadMinutes.toString(), estimate?.toString().orEmpty())
         .joinToString("\t") { it.replace('\t', ' ') }
 
     companion object {
@@ -51,7 +53,10 @@ data class Reminder(
 
         fun decode(s: String): Reminder? = runCatching {
             val p = s.split('\t')
-            Reminder(p[0], p[1], p[2], Mode.valueOf(p[3]), p[4], LocalDateTime.parse(p[5]), p[6].toInt())
+            Reminder(
+                p[0], p[1], p[2], Mode.valueOf(p[3]), p[4], LocalDateTime.parse(p[5]), p[6].toInt(),
+                p.getOrNull(7)?.takeIf { it.isNotBlank() }?.let(LocalDateTime::parse),
+            )
         }.getOrNull()
     }
 }
@@ -84,10 +89,16 @@ class Reminders(private val context: Context, private val repo: Repository) {
         }
     }
 
+    /** The user removes a reminder: also withdraw a notification that may already be showing. */
     fun remove(key: String) {
+        forget(key)
+        NotificationManagerCompat.from(context).cancel(key.hashCode())
+    }
+
+    /** Done (notified or departed): drop it but leave its notification on screen. */
+    private fun forget(key: String) {
         save(load().filter { it.key != key })
         alarms().cancel(pending(key))
-        NotificationManagerCompat.from(context).cancel(key.hashCode())
     }
 
     /** After a reboot alarms are gone: plan them again (past ones are checked immediately). */
@@ -110,17 +121,26 @@ class Reminders(private val context: Context, private val repo: Repository) {
                 null
             }
         }
-        when (val step = ReminderPlan.next(nowLocal(), r.planned, live?.estimated, live?.cancelled == true, r.leadMinutes)) {
+        // No live answer this time: trust the last one rather than the timetable (a 20-minute delay must not
+        // turn into "already departed").
+        val estimate = live?.estimated ?: live?.planned ?: r.estimate
+        val step = ReminderPlan.next(nowLocal(), r.planned, estimate, live?.cancelled == true, r.leadMinutes)
+        Log.i(TAG, "reminder ${r.line} ${r.planned.toLocalTime()}: live=${live != null} estimate=$estimate → $step")
+        when (step) {
             is ReminderPlan.Step.Notify -> {
                 notify(r, step.departure, cancelled = false)
-                remove(r.key)
+                forget(r.key)
             }
             ReminderPlan.Step.Cancelled -> {
                 notify(r, r.planned, cancelled = true)
-                remove(r.key)
+                forget(r.key)
             }
-            ReminderPlan.Step.Gone -> remove(r.key)
-            is ReminderPlan.Step.CheckAt -> schedule(r, step.at)
+            ReminderPlan.Step.Gone -> forget(r.key)
+            is ReminderPlan.Step.CheckAt -> {
+                val updated = r.copy(estimate = estimate)
+                save(load().map { if (it.key == r.key) updated else it })
+                schedule(updated, step.at)
+            }
         }
     }
 

@@ -37,4 +37,9 @@ class ReminderPlanTest {
     @Test fun cancellation() {
         assertEquals(Step.Cancelled, ReminderPlan.next(t(16, 2), t(16, 17), null, true, 5))
     }
+
+    @Test fun delayedPastPlannedTimeIsNotGone() {
+        // planned 17:48, last known live 18:10: at 17:55 this is still a reminder for 18:05
+        assertEquals(Step.CheckAt(t(18, 5)), ReminderPlan.next(t(17, 55), t(17, 48), t(18, 10), false, 5))
+    }
 }
