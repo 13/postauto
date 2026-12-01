@@ -19,4 +19,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "postauto"
-include(":app", ":shared")
+include(":app", ":shared", ":desktopApp")

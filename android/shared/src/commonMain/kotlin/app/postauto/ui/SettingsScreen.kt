@@ -89,13 +89,15 @@ fun SettingsScreen(vm: MainViewModel) {
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(Res.string.update_now))
                 }
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(stringResource(Res.string.wifi_only), style = MaterialTheme.typography.bodyLarge)
-                        Text(stringResource(Res.string.wifi_only_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (vm.scheduledUpdates) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(Res.string.wifi_only), style = MaterialTheme.typography.bodyLarge)
+                            Text(stringResource(Res.string.wifi_only_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Switch(checked = wifiOnly, onCheckedChange = vm::setWifiOnly)
                     }
-                    Switch(checked = wifiOnly, onCheckedChange = vm::setWifiOnly)
                 }
             }
             Spacer(Modifier.height(16.dp))

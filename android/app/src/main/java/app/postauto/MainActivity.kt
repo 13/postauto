@@ -62,6 +62,8 @@ class MainActivity : ComponentActivity() {
 
 /** WorkManager scheduling and widget refreshes, triggered from the shared screens. */
 private class AndroidActions(private val app: PostautoApp) : AppActions {
+    override val scheduledUpdates = true
+
     override fun downloadTimetable() = UpdateWorker.runNow(app, anyNetwork = true)
 
     override fun wifiOnlyChanged(wifiOnly: Boolean) = UpdateWorker.schedulePeriodic(app, wifiOnly)

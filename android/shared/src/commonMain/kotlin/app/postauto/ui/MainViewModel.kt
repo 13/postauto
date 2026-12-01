@@ -89,6 +89,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     val dataProgress = repo.store.progress
     val dataError = repo.store.lastError
     val wifiOnly = prefs.wifiOnly
+    val scheduledUpdates get() = actions.scheduledUpdates
 
     private var loadJob: Job? = null
     private var loadGeneration = 0
