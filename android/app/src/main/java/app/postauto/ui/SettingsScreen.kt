@@ -72,8 +72,9 @@ fun SettingsScreen(vm: MainViewModel) {
                             (p.fraction?.let { " ${(it * 100).toInt()} %" } ?: ""),
                         style = MaterialTheme.typography.bodySmall,
                     )
-                    if (p.fraction != null) {
-                        LinearProgressIndicator(progress = { p.fraction }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                    val fraction = p.fraction
+                    if (fraction != null) {
+                        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
                     } else {
                         LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
                     }

@@ -1,8 +1,7 @@
 package app.postauto.data
 
 import app.postauto.core.*
-import android.content.Context
-import androidx.core.content.edit
+import com.russhwolf.settings.Settings
 import app.postauto.core.Station
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,8 +22,7 @@ data class Favorite(val from: Station, val to: Station?) {
 }
 
 /** Small persisted state: favorites, recent stations, last search, settings. */
-class Prefs(context: Context) {
-    private val sp = context.getSharedPreferences("postauto", Context.MODE_PRIVATE)
+class Prefs(private val sp: Settings) {
 
     private val _favorites = MutableStateFlow(readFavorites())
     val favorites: StateFlow<List<Favorite>> = _favorites.asStateFlow()
@@ -36,8 +34,10 @@ class Prefs(context: Context) {
     val wifiOnly: StateFlow<Boolean> = _wifiOnly.asStateFlow()
 
     var lastSearch: Favorite?
-        get() = sp.getString("last", null)?.let { runCatching { favFrom(Json.parseToJsonElement(it).jsonObject) }.getOrNull() }
-        set(v) = sp.edit { putString("last", v?.let { favJson(it).toString() }) }
+        get() = sp.getStringOrNull("last")?.let { runCatching { favFrom(Json.parseToJsonElement(it).jsonObject) }.getOrNull() }
+        set(v) {
+            if (v == null) sp.remove("last") else sp.putString("last", favJson(v).toString())
+        }
 
     fun isFavorite(from: Station?, to: Station?) =
         from != null && _favorites.value.any { it.from.id == from.id && it.to?.id == to?.id }
@@ -47,7 +47,7 @@ class Prefs(context: Context) {
         val list = _favorites.value
         val next = if (list.any { it.key == f.key }) list.filterNot { it.key == f.key } else list + f
         _favorites.value = next
-        sp.edit { putString("favorites", JsonArray(next.map(::favJson)).toString()) }
+        sp.putString("favorites", JsonArray(next.map(::favJson)).toString())
     }
 
     fun removeFavorite(f: Favorite) {
@@ -57,12 +57,12 @@ class Prefs(context: Context) {
     fun addRecent(s: Station) {
         val next = (listOf(s) + _recents.value.filterNot { it.id == s.id }).take(8)
         _recents.value = next
-        sp.edit { putString("recents", JsonArray(next.map(::stationJson)).toString()) }
+        sp.putString("recents", JsonArray(next.map(::stationJson)).toString())
     }
 
     fun setWifiOnly(v: Boolean) {
         _wifiOnly.value = v
-        sp.edit { putBoolean("wifi_only", v) }
+        sp.putBoolean("wifi_only", v)
     }
 
     private fun stationJson(s: Station) = JsonObject(
@@ -84,10 +84,10 @@ class Prefs(context: Context) {
     )
 
     private fun readFavorites(): List<Favorite> = runCatching {
-        Json.parseToJsonElement(sp.getString("favorites", "[]")!!).jsonArray.map { favFrom(it.jsonObject) }
+        Json.parseToJsonElement(sp.getString("favorites", "[]")).jsonArray.map { favFrom(it.jsonObject) }
     }.getOrDefault(emptyList())
 
     private fun readStations(key: String): List<Station> = runCatching {
-        Json.parseToJsonElement(sp.getString(key, "[]")!!).jsonArray.map { stationFrom(it.jsonObject) }
+        Json.parseToJsonElement(sp.getString(key, "[]")).jsonArray.map { stationFrom(it.jsonObject) }
     }.getOrDefault(emptyList())
 }

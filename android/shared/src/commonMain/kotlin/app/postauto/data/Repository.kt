@@ -1,9 +1,6 @@
 package app.postauto.data
 
 import app.postauto.core.*
-import android.content.Context
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import app.postauto.core.Connection
 import app.postauto.core.Departure
 import app.postauto.core.EfaClient
@@ -26,11 +23,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.IOException
+import okio.IOException
 import kotlinx.datetime.LocalDateTime
-import okio.buffer
-import okio.source
-import java.util.Locale
 
 data class Board<T>(val items: List<T>, val source: Source, val fetchedAt: LocalDateTime, val notices: List<Notice> = emptyList())
 
@@ -45,18 +39,18 @@ sealed class NoDataException(msg: String) : Exception(msg) {
  * cancellations, journeys with changes). The UI shows the timetable first and swaps in live data when it arrives.
  * Station names everywhere come from the bundled German/Italian name list when possible.
  */
-class Repository(private val context: Context, val store: TimetableStore) {
+class Repository(private val platform: Platform, val store: TimetableStore) {
 
-    private val efa get() = EfaClient(language = if (Locale.getDefault().language == "it") "it" else "de")
+    private val efa get() = EfaClient(language = if (italian()) "it" else "de")
 
-    private fun italian() = Locale.getDefault().language == "it"
+    private fun italian() = platform.language() == "it"
 
     /** Language the current index was built for; the bundled names are read Italian-first for an Italian UI. */
-    @Volatile
+    @kotlin.concurrent.Volatile
     private var indexItalian = italian()
 
     private fun bundled(italianFirst: Boolean): List<Station> =
-        StationIndex.readTsv(context.assets.open("stations.tsv").source().buffer(), italianFirst)
+        StationIndex.readTsv(platform.bundledStations(), italianFirst)
 
     private val _index = MutableStateFlow<StationIndex?>(null)
     val index: StateFlow<StationIndex?> = _index.asStateFlow()
@@ -67,7 +61,7 @@ class Repository(private val context: Context, val store: TimetableStore) {
         store.onOpened = { tt -> rebuildIndex(tt) }
     }
 
-    suspend fun init() = withContext(Dispatchers.IO) {
+    suspend fun init() = withContext(IO) {
         try {
             rebuildIndex(null)
             store.open()
@@ -108,11 +102,7 @@ class Repository(private val context: Context, val store: TimetableStore) {
         _index.value?.search(q).orEmpty()
     }
 
-    fun isOnline(): Boolean {
-        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
-        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-    }
+    fun isOnline(): Boolean = platform.isOnline()
 
     private fun rename(st: StopTime): StopTime = st.stationId?.let { station(it) }?.let { st.copy(name = it.name) } ?: st
 
@@ -124,7 +114,7 @@ class Repository(private val context: Context, val store: TimetableStore) {
 
     /** Runs a query on the timetable; throws [NoDataException] if there is none or the date is not covered. */
     private suspend fun <T> offline(at: LocalDateTime?, query: (OfflineTimetable, LocalDateTime) -> List<T>): Board<T> =
-        withContext(Dispatchers.IO) {
+        withContext(IO) {
             val now = nowLocal()
             val t = at ?: now
             val result = store.read { tt ->
@@ -142,7 +132,7 @@ class Repository(private val context: Context, val store: TimetableStore) {
 
     // ---------------------------------------------------------------- live (EFA)
 
-    private val liveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val liveScope = CoroutineScope(SupervisorJob() + IO)
 
     /**
      * Runs a blocking network call with an overall deadline. Socket timeouts apply per address and per read,
@@ -204,14 +194,14 @@ class Repository(private val context: Context, val store: TimetableStore) {
         liveElseOffline({ liveConnections(fromId, toId, at) }, { offlineConnections(fromId, toId, at) })
 
     /** Stops near a position with their distance in metres; null without an offline timetable (no coordinates). */
-    suspend fun nearby(lat: Double, lon: Double): List<Pair<Station, Int>>? = withContext(Dispatchers.IO) {
+    suspend fun nearby(lat: Double, lon: Double): List<Pair<Station, Int>>? = withContext(IO) {
         store.read { tt -> tt.nearby(lat, lon, servedFrom = nowLocal()) }?.map { n -> (station(n.stationId) ?: Station(n.stationId, n.stationId)) to n.meters }
     }
 
     // ---------------------------------------------------------------- trip details
 
     /** Stops of a departure's trip, from its boarding stop onward. Live delay is applied to later stops. */
-    suspend fun stopsOf(d: Departure): List<StopTime> = withContext(Dispatchers.IO) {
+    suspend fun stopsOf(d: Departure): List<StopTime> = withContext(IO) {
         val stops = store.read { tt ->
             val ref = d.offlineRef ?: tt.findTrip(d.stationId, d.line, d.mode, d.planned)
             ref?.let { tt.tripStops(it) }
@@ -220,7 +210,7 @@ class Repository(private val context: Context, val store: TimetableStore) {
         stops.map { s -> s.copy(arrEstimated = s.arrPlanned?.plusSeconds(delay.inWholeSeconds), depEstimated = s.depPlanned?.plusSeconds(delay.inWholeSeconds)) }
     }
 
-    suspend fun stopsOf(leg: Leg): List<StopTime> = withContext(Dispatchers.IO) {
+    suspend fun stopsOf(leg: Leg): List<StopTime> = withContext(IO) {
         if (leg.stops.isNotEmpty() || leg.mode == Mode.WALK) return@withContext leg.stops
         val ref = leg.offlineRef ?: return@withContext emptyList()
         store.read { it.tripStops(ref) }.orEmpty()

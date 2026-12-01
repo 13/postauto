@@ -1,30 +1,30 @@
 package app.postauto
 
 import android.app.Application
+import app.postauto.data.AndroidPlatform
+import app.postauto.data.AndroidReminderAlarms
+import app.postauto.data.AppGraph
 import app.postauto.data.Prefs
 import app.postauto.data.Reminders
 import app.postauto.data.Repository
-import app.postauto.data.TimetableStore
 import app.postauto.data.UpdateWorker
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 class PostautoApp : Application() {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    lateinit var repository: Repository
+    lateinit var graph: AppGraph
         private set
-    lateinit var prefs: Prefs
-        private set
-    lateinit var reminders: Reminders
-        private set
+
+    val repository: Repository get() = graph.repository
+    val prefs: Prefs get() = graph.prefs
+    val reminders: Reminders get() = graph.reminders
 
     override fun onCreate() {
         super.onCreate()
-        prefs = Prefs(this)
-        repository = Repository(this, TimetableStore(this))
-        reminders = Reminders(this, repository)
+        graph = AppGraph(AndroidPlatform(this), AndroidReminderAlarms(this))
         appScope.launch {
             repository.init()
             UpdateWorker.schedulePeriodic(this@PostautoApp, prefs.wifiOnly.value)

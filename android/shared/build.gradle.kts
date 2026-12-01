@@ -32,6 +32,7 @@ kotlin {
             implementation(libs.atomicfu)
             api(libs.okio)
             api(libs.ktor.client.core)
+            api(libs.settings)
         }
         androidMain.dependencies {
             implementation(libs.androidx.sqlite.framework)
@@ -50,6 +51,8 @@ kotlin {
             implementation(libs.junit.jupiter)
             runtimeOnly(libs.junit.platform.launcher)
             implementation(libs.kotlinx.coroutines.test)
+            implementation(libs.settings.test)
+            implementation(libs.ktor.client.mock)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

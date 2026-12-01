@@ -1,0 +1,134 @@
+package app.postauto.data
+
+import app.postauto.core.Mode
+import app.postauto.core.ReminderPlan
+import app.postauto.core.minusMinutes
+import app.postauto.core.log
+import app.postauto.core.nowLocal
+import app.postauto.core.toLocalTime
+import com.russhwolf.settings.Settings
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.datetime.LocalDateTime
+
+/** "Remind me before this departure." */
+data class Reminder(
+    val stationId: String,
+    val stationName: String,
+    val line: String,
+    val mode: Mode,
+    val destination: String,
+    val planned: LocalDateTime,
+    val leadMinutes: Int = LEAD_MINUTES,
+    /** Last live departure time seen; used when a later check cannot reach live data. */
+    val estimate: LocalDateTime? = null,
+) {
+    val key: String get() = "$stationId|$line|$planned"
+
+    fun encode() = listOf(stationId, stationName, line, mode.name, destination, planned.toString(), leadMinutes.toString(), estimate?.toString().orEmpty())
+        .joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') }
+
+    companion object {
+        const val LEAD_MINUTES = 5
+
+        fun decode(s: String): Reminder? = runCatching {
+            val p = s.split('\t')
+            Reminder(
+                p[0], p[1], p[2], Mode.valueOf(p[3]), p[4], LocalDateTime.parse(p[5]), p[6].toInt(),
+                p.getOrNull(7)?.takeIf { it.isNotBlank() }?.let(LocalDateTime::parse),
+            )
+        }.getOrNull()
+    }
+}
+
+/**
+ * Stores reminders and decides what happens at each alarm: a check some minutes before (live delay), then the
+ * notification. The platform ([ReminderAlarms]) only wakes us up and shows notifications.
+ */
+class Reminders(private val sp: Settings, private val repo: Repository, val alarms: ReminderAlarms) {
+    private val _active = MutableStateFlow(load().map { it.key }.toSet())
+    val active: StateFlow<Set<String>> = _active.asStateFlow()
+
+    val available: Boolean get() = alarms.available
+
+    /** One reminder per line, so the list survives in any key/value store. */
+    private fun load(): List<Reminder> = sp.getString(KEY, "").lines().filter { it.isNotBlank() }.mapNotNull(Reminder::decode)
+
+    private fun save(list: List<Reminder>) {
+        sp.putString(KEY, list.joinToString("\n") { it.encode() })
+        _active.value = list.map { it.key }.toSet()
+    }
+
+    fun canNotify(): Boolean = alarms.canNotify()
+
+    fun add(r: Reminder) {
+        save(load().filter { it.key != r.key } + r)
+        // Decide right away (uses the planned time; the first check fetches live data).
+        when (val step = ReminderPlan.next(nowLocal(), r.planned, null, false, r.leadMinutes)) {
+            is ReminderPlan.Step.CheckAt -> alarms.schedule(r.key, step.at)
+            else -> alarms.schedule(r.key, nowLocal())
+        }
+    }
+
+    /** The user removes a reminder: also withdraw a notification that may already be showing. */
+    fun remove(key: String) {
+        forget(key)
+        alarms.withdraw(key)
+    }
+
+    /** Done (notified or departed): drop it but leave its notification on screen. */
+    private fun forget(key: String) {
+        save(load().filter { it.key != key })
+        alarms.cancel(key)
+    }
+
+    /** After a reboot alarms are gone: plan them again (past ones are checked immediately). */
+    fun rescheduleAll() {
+        val now = nowLocal()
+        load().forEach { r -> alarms.schedule(r.key, maxOf(now, r.planned.minusMinutes(r.leadMinutes + 10L))) }
+    }
+
+    /** Called by the alarm. */
+    suspend fun check(key: String) {
+        val r = load().firstOrNull { it.key == key } ?: return
+        val live = withTimeoutOrNull(9_000) {
+            try {
+                repo.liveDepartures(r.stationId, r.planned.minusMinutes(1), limit = 30).items
+                    .firstOrNull { it.line == r.line && it.planned == r.planned }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("reminder: no live data (${e.message})")
+                null
+            }
+        }
+        // No live answer this time: trust the last one rather than the timetable (a 20-minute delay must not
+        // turn into "already departed").
+        val estimate = live?.estimated ?: live?.planned ?: r.estimate
+        val step = ReminderPlan.next(nowLocal(), r.planned, estimate, live?.cancelled == true, r.leadMinutes)
+        log("reminder ${r.line} ${r.planned.toLocalTime()}: live=${live != null} estimate=$estimate → $step")
+        when (step) {
+            is ReminderPlan.Step.Notify -> {
+                alarms.notify(r, step.departure, cancelled = false)
+                forget(r.key)
+            }
+            ReminderPlan.Step.Cancelled -> {
+                alarms.notify(r, r.planned, cancelled = true)
+                forget(r.key)
+            }
+            ReminderPlan.Step.Gone -> forget(r.key)
+            is ReminderPlan.Step.CheckAt -> {
+                val updated = r.copy(estimate = estimate)
+                save(load().map { if (it.key == r.key) updated else it })
+                alarms.schedule(updated.key, step.at)
+            }
+        }
+    }
+
+    private companion object {
+        const val KEY = "items"
+    }
+}

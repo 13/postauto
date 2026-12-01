@@ -393,8 +393,9 @@ private fun OfflineDataBanner(progress: TimetableStore.Progress?, onDownload: ()
             ) + pct,
             m,
         ) {
-            if (progress.fraction != null) {
-                LinearProgressIndicator(progress = { progress.fraction }, modifier = Modifier.fillMaxWidth())
+            val fraction = progress.fraction
+            if (fraction != null) {
+                LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
             } else {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
