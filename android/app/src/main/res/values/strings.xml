@@ -80,4 +80,12 @@
     <string name="widget_tap_to_setup">Search a stop in Postauto (or star one) to show it here</string>
     <string name="widget_refresh">Refresh</string>
     <string name="widget_no_data">No data yet – tap to open</string>
+    <string name="nearby">Nearby</string>
+    <string name="nearby_show">Show stops near me</string>
+    <string name="nearby_locating">Finding your location…</string>
+    <string name="nearby_no_location">Location not available – is location turned on? Tap to retry.</string>
+    <string name="nearby_no_timetable">Needs the offline timetable (see Settings).</string>
+    <string name="nearby_none">No stop within 2 km.</string>
+    <string name="nearby_denied">Location access not allowed. Tap to ask again.</string>
+    <string name="nearest_stop">Nearest stop</string>
 </resources>

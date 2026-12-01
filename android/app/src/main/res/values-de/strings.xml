@@ -79,4 +79,12 @@
     <string name="widget_tap_to_setup">Such eine Haltestelle in Postauto (oder markiere sie mit Stern), um sie hier zu sehen</string>
     <string name="widget_refresh">Aktualisieren</string>
     <string name="widget_no_data">Noch keine Daten – tippen zum Öffnen</string>
+    <string name="nearby">In der Nähe</string>
+    <string name="nearby_show">Haltestellen in der Nähe anzeigen</string>
+    <string name="nearby_locating">Standort wird ermittelt…</string>
+    <string name="nearby_no_location">Standort nicht verfügbar – ist die Standortermittlung an? Tippen zum Wiederholen.</string>
+    <string name="nearby_no_timetable">Benötigt den Offline-Fahrplan (siehe Einstellungen).</string>
+    <string name="nearby_none">Keine Haltestelle im Umkreis von 2 km.</string>
+    <string name="nearby_denied">Standortzugriff nicht erlaubt. Tippen, um erneut zu fragen.</string>
+    <string name="nearest_stop">Nächste Haltestelle</string>
 </resources>

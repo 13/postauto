@@ -54,6 +54,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -154,7 +155,11 @@ fun HomeScreen(vm: MainViewModel) {
                     item { OfflineDataBanner(progress, vm::downloadTimetable) }
                 }
                 if (s.from == null) {
-                    item { EmptyState(recents) { vm.pick(PickTarget.FROM, it) } }
+                    item {
+                        val nearby by vm.nearby.collectAsStateWithLifecycle()
+                        val locate = rememberLocationAction(onGranted = { vm.locate(PickTarget.FROM) }, onDenied = vm::locationDenied)
+                        EmptyState(recents, nearby, locate) { vm.pick(PickTarget.FROM, it) }
+                    }
                     return@LazyColumn
                 }
                 item {
@@ -410,7 +415,7 @@ private fun ProblemCard(p: Problem, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun EmptyState(recents: List<Station>, onPick: (Station) -> Unit) {
+private fun EmptyState(recents: List<Station>, nearby: NearbyState, onNearest: () -> Unit, onPick: (Station) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(88.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
@@ -427,6 +432,25 @@ private fun EmptyState(recents: List<Station>, onPick: (Station) -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+        Spacer(Modifier.height(20.dp))
+        FilledTonalButton(onClick = onNearest, enabled = nearby != NearbyState.Locating) {
+            if (nearby == NearbyState.Locating) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(Icons.Default.Place, null, Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.nearest_stop))
+        }
+        if (nearby is NearbyState.Failed) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                nearbyProblemText(nearby.reason),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center,
+            )
+        }
     }
     if (recents.isNotEmpty()) {
         Text(

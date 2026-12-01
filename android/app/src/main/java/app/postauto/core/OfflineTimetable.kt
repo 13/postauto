@@ -50,6 +50,24 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
 
     fun hasStation(gid: String) = gid in stationIds
 
+    private val coords: Pair<DoubleArray, DoubleArray> by lazy {
+        val lat = DoubleArray(stationGids.size) { Double.NaN }
+        val lon = DoubleArray(stationGids.size) { Double.NaN }
+        sql.query("SELECT id, lat, lon FROM station WHERE lat IS NOT NULL AND lon IS NOT NULL AND lat <> 0") {
+            Triple(it.int(0), it.double(1), it.double(2))
+        }.forEach { (id, la, lo) ->
+            lat[id] = la
+            lon[id] = lo
+        }
+        lat to lon
+    }
+
+    /** Stations near a position, nearest first. */
+    fun nearby(lat: Double, lon: Double, limit: Int = 8, maxMeters: Int = 2000): List<Nearby> {
+        val (la, lo) = coords
+        return nearest(stationGids.asList(), la, lo, lat, lon, limit, maxMeters).filter { it.stationId.isNotEmpty() }
+    }
+
     fun covers(date: LocalDate): Boolean =
         validFrom != null && validTo != null && !date.isBefore(validFrom) && !date.isAfter(validTo)
 

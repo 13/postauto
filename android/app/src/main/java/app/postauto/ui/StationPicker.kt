@@ -41,6 +41,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.postauto.R
 import app.postauto.core.Station
+import app.postauto.data.Locator
 import kotlinx.coroutines.delay
 
 @Composable
@@ -57,9 +59,16 @@ fun StationPickerScreen(vm: MainViewModel, target: PickTarget) {
     var results by remember { mutableStateOf(emptyList<Station>()) }
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val recents by vm.recents.collectAsStateWithLifecycle()
+    val nearby by vm.nearby.collectAsStateWithLifecycle()
     val focus = remember { FocusRequester() }
+    val context = LocalContext.current
+    val locate = rememberLocationAction(onGranted = { vm.locate() }, onDenied = vm::locationDenied)
 
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(Unit) {
+        focus.requestFocus()
+        // Permission already given earlier: show nearby stops right away (last known position is instant).
+        if (Locator.hasPermission(context)) vm.locate()
+    }
     LaunchedEffect(q) {
         if (q.isBlank()) {
             results = emptyList()
@@ -100,6 +109,7 @@ fun StationPickerScreen(vm: MainViewModel, target: PickTarget) {
     ) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize().imePadding()) {
             if (q.isBlank()) {
+                nearbyItems(nearby, locate) { vm.pick(target, it) }
                 val favStations = favorites.flatMap { listOfNotNull(it.from, it.to) }.distinctBy { it.id }
                 if (favStations.isNotEmpty()) {
                     item { SectionTitle(stringResource(R.string.favorites)) }
@@ -141,7 +151,7 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-fun StationRow(station: Station, icon: ImageVector, onClick: () -> Unit) {
+fun StationRow(station: Station, icon: ImageVector, trailing: String? = null, onClick: () -> Unit) {
     Column {
         Row(
             Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -160,6 +170,10 @@ fun StationRow(station: Station, icon: ImageVector, onClick: () -> Unit) {
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+            if (trailing != null) {
+                Spacer(Modifier.width(8.dp))
+                Text(trailing, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         HorizontalDivider(Modifier.padding(start = 56.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))

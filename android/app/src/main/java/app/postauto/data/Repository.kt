@@ -178,6 +178,11 @@ class Repository(private val context: Context, val store: TimetableStore) {
     suspend fun connections(fromId: String, toId: String, at: LocalDateTime?): Board<Connection> =
         liveElseOffline({ liveConnections(fromId, toId, at) }, { offlineConnections(fromId, toId, at) })
 
+    /** Stops near a position with their distance in metres; null without an offline timetable (no coordinates). */
+    suspend fun nearby(lat: Double, lon: Double): List<Pair<Station, Int>>? = withContext(Dispatchers.IO) {
+        store.read { tt -> tt.nearby(lat, lon) }?.map { n -> (station(n.stationId) ?: Station(n.stationId, n.stationId)) to n.meters }
+    }
+
     // ---------------------------------------------------------------- trip details
 
     /** Stops of a departure's trip, from its boarding stop onward. Live delay is applied to later stops. */

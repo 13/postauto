@@ -14,6 +14,7 @@ import app.postauto.PostautoApp
 import app.postauto.data.Board
 import app.postauto.widget.updateAllWidgets
 import app.postauto.data.Favorite
+import app.postauto.data.Locator
 import app.postauto.data.NoDataException
 import app.postauto.data.UpdateWorker
 import kotlinx.coroutines.CancellationException
@@ -118,6 +119,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ---------------------------------------------------------------- search inputs
+    private val _nearby = MutableStateFlow<NearbyState>(NearbyState.Idle)
+    val nearby: StateFlow<NearbyState> = _nearby.asStateFlow()
+
+    /** Finds stops near the current position; with [pickFor], directly uses the nearest one. */
+    fun locate(pickFor: PickTarget? = null) {
+        if (_nearby.value == NearbyState.Locating) return
+        viewModelScope.launch {
+            _nearby.value = NearbyState.Locating
+            val loc = Locator.current(getApplication())
+            val result = if (loc == null) {
+                NearbyState.Failed(NearbyState.Reason.NO_LOCATION)
+            } else {
+                val stops = repo.nearby(loc.latitude, loc.longitude)
+                when {
+                    stops == null -> NearbyState.Failed(NearbyState.Reason.NO_TIMETABLE)
+                    stops.isEmpty() -> NearbyState.Failed(NearbyState.Reason.NONE_CLOSE)
+                    else -> NearbyState.Found(stops)
+                }
+            }
+            _nearby.value = result
+            if (pickFor != null && result is NearbyState.Found) pick(pickFor, result.stops.first().first)
+        }
+    }
+
+    fun locationDenied() {
+        _nearby.value = NearbyState.Failed(NearbyState.Reason.DENIED)
+    }
+
     fun pick(target: PickTarget, station: Station) {
         prefs.addRecent(station)
         _state.update {
@@ -317,4 +346,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.setWifiOnly(v)
         UpdateWorker.schedulePeriodic(getApplication(), v)
     }
+}
+
+sealed interface NearbyState {
+    data object Idle : NearbyState
+    data object Locating : NearbyState
+    data class Found(val stops: List<Pair<Station, Int>>) : NearbyState
+    data class Failed(val reason: Reason) : NearbyState
+
+    enum class Reason { NO_LOCATION, NO_TIMETABLE, NONE_CLOSE, DENIED }
 }
