@@ -61,4 +61,5 @@ tasks.named<Test>("jvmTest") {
     useJUnitPlatform()
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     systemProperty("gtfs.zip", System.getProperty("gtfs.zip") ?: "")
+    systemProperty("efa.live", System.getProperty("efa.live") ?: "")
 }
