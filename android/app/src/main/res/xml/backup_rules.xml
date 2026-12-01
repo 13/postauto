@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older. Only settings + favourites; the 41 MB timetable is re-downloaded instead
+     (it would exceed the 25 MB backup quota and make the whole backup fail). -->
+<full-backup-content>
+    <include domain="sharedpref" path="postauto.xml" />
+</full-backup-content>

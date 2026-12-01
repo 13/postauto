@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+. Only settings + favourites; the timetable is re-downloaded on the new device. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="sharedpref" path="postauto.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="sharedpref" path="postauto.xml" />
+    </device-transfer>
+</data-extraction-rules>

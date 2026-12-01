@@ -4,6 +4,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import app.postauto.core.GtfsImporter
 import app.postauto.core.OfflineTimetable
+import androidx.core.content.edit
 import app.postauto.core.nowLocal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -102,10 +103,37 @@ class TimetableStore(private val context: Context) {
         }
     }
 
+    /** Remembers the size of the last downloaded feed and when an unchanged feed was last confirmed. */
+    private val sp = context.getSharedPreferences("timetable_store", Context.MODE_PRIVATE)
+
+    private val checkedAt: LocalDateTime?
+        get() = sp.getString(KEY_CHECKED_AT, null)?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
+
     fun isStale(maxAge: Duration = Duration.ofDays(6)): Boolean {
         val s = status.value as? Status.Ready ?: return true
-        val imported = s.importedAt ?: return true
-        return Duration.between(imported, nowLocal()) > maxAge
+        val last = listOfNotNull(s.importedAt, checkedAt).maxOrNull() ?: return true
+        return Duration.between(last, nowLocal()) > maxAge
+    }
+
+    /**
+     * The server sends neither ETag nor Last-Modified, but it does send the size. A feed of exactly the same size
+     * as the last one is (practically) the same feed, so the scheduled update can skip the 70 MB download.
+     */
+    private fun unchangedOnServer(url: String): Boolean {
+        if (timetable == null) return false
+        val known = sp.getLong(KEY_FEED_SIZE, -1L).takeIf { it > 0 } ?: return false
+        val conn = URL(url).openConnection() as HttpURLConnection
+        return try {
+            conn.requestMethod = "HEAD"
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 15_000
+            conn.setRequestProperty("User-Agent", USER_AGENT)
+            conn.responseCode == 200 && conn.contentLengthLong == known
+        } catch (_: IOException) {
+            false
+        } finally {
+            conn.disconnect()
+        }
     }
 
     /** Downloads the GTFS feed and rebuilds the database. Safe to call concurrently (second caller waits). */
@@ -113,12 +141,16 @@ class TimetableStore(private val context: Context) {
         mutex.withLock {
             // Checked under the lock: a job that waited for a concurrent update must not download again.
             if (!force && !isStale()) return@withLock
+            if (!force && unchangedOnServer(url)) {
+                sp.edit { putString(KEY_CHECKED_AT, nowLocal().withNano(0).toString()) }
+                return@withLock
+            }
             val zip = File(context.cacheDir, "gtfs.zip")
             val tmp = File(dbFile.parentFile, "timetable.tmp.db")
             try {
                 _lastError.value = null
                 _progress.value = Progress(Phase.DOWNLOADING, null)
-                download(url, zip) { _progress.value = Progress(Phase.DOWNLOADING, it) }
+                val size = download(url, zip) { _progress.value = Progress(Phase.DOWNLOADING, it) }
                 _progress.value = Progress(Phase.IMPORTING, 0f)
                 tmp.parentFile?.mkdirs()
                 tmp.delete()
@@ -139,6 +171,10 @@ class TimetableStore(private val context: Context) {
                     if (!tmp.renameTo(dbFile)) throw IOException("could not replace timetable")
                 }
                 openLocked()
+                sp.edit {
+                    putLong(KEY_FEED_SIZE, size)
+                    remove(KEY_CHECKED_AT)
+                }
             } catch (e: Exception) {
                 if (e !is kotlinx.coroutines.CancellationException) _lastError.value = e.message ?: e.javaClass.simpleName
                 tmp.delete()
@@ -151,15 +187,16 @@ class TimetableStore(private val context: Context) {
         }
     }
 
-    private fun download(url: String, target: File, onProgress: (Float?) -> Unit) {
+    /** Returns the number of bytes downloaded. */
+    private fun download(url: String, target: File, onProgress: (Float?) -> Unit): Long {
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.connectTimeout = 15_000
         conn.readTimeout = 60_000
-        conn.setRequestProperty("User-Agent", "postauto-android/0.1")
+        conn.setRequestProperty("User-Agent", USER_AGENT)
         try {
             if (conn.responseCode != 200) throw IOException("HTTP ${conn.responseCode}")
             val total = conn.contentLengthLong
-            conn.inputStream.use { input ->
+            return conn.inputStream.use { input ->
                 target.outputStream().use { out ->
                     val buf = ByteArray(1 shl 16)
                     var done = 0L
@@ -174,6 +211,7 @@ class TimetableStore(private val context: Context) {
                             onProgress(if (total > 0) done.toFloat() / total else null)
                         }
                     }
+                    done
                 }
             }
         } finally {
@@ -182,6 +220,9 @@ class TimetableStore(private val context: Context) {
     }
 
     companion object {
+        private const val USER_AGENT = "postauto-android"
+        private const val KEY_FEED_SIZE = "feed_size"
+        private const val KEY_CHECKED_AT = "checked_at"
         const val GTFS_URL = "https://gtfs.api.opendatahub.com/v1/dataset/sta-time-tables/raw"
     }
 }
