@@ -146,4 +146,15 @@ class OfflineTimetableTest {
             assertEquals(LocalDate.of(2026, 12, 1), tt.validFrom)
         }
     }
+
+    @Test fun nearbyOnlyServedStations() {
+        feed(base)
+        load().use { tt ->
+            // Bolzano (it:1:30) is only served by the night bus as an arrival (last stop): no departures.
+            val all = tt.nearby(46.69, 11.17, limit = 5, maxMeters = 100_000)
+            val served = tt.nearby(46.69, 11.17, limit = 5, maxMeters = 100_000, servedFrom = LocalDateTime.of(2026, 12, 1, 10, 0))
+            assertEquals(listOf("it:1:10", "it:1:20", "it:1:30"), all.map { it.stationId })
+            assertEquals(listOf("it:1:10", "it:1:20"), served.map { it.stationId })
+        }
+    }
 }

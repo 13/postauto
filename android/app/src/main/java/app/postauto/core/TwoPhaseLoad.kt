@@ -16,7 +16,9 @@ sealed interface LoadOutcome {
 
 /**
  * Timetable first (instant), then live data. The timetable never replaces live data already on screen
- * ([liveOnScreen]); live data is only tried when [online]. Cancellation always propagates.
+ * ([liveOnScreen]); live data is only tried when [online]. An empty live answer does not replace a non-empty
+ * timetable: EFA only looks a few hours ahead, the timetable also knows tomorrow morning's first bus.
+ * Cancellation always propagates.
  */
 suspend fun <T> loadTwoPhase(
     liveOnScreen: Boolean,
@@ -25,13 +27,17 @@ suspend fun <T> loadTwoPhase(
     live: suspend () -> T,
     publish: (T) -> Unit,
     liveStarted: () -> Unit = {},
+    isEmpty: (T) -> Boolean = { false },
 ): LoadOutcome {
     var offlineShown = false
+    var offlineHasItems = false
     var offlineError: Throwable? = null
     if (!liveOnScreen) {
         try {
-            publish(offline())
+            val o = offline()
+            publish(o)
             offlineShown = true
+            offlineHasItems = !isEmpty(o)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -41,7 +47,9 @@ suspend fun <T> loadTwoPhase(
     if (online) {
         liveStarted()
         try {
-            publish(live())
+            val l = live()
+            if (isEmpty(l) && offlineHasItems) return LoadOutcome.Offline
+            publish(l)
             return LoadOutcome.Live
         } catch (e: CancellationException) {
             throw e

@@ -63,4 +63,16 @@ class TwoPhaseLoadTest {
         loadTwoPhase(false, true, { "o" }, { "l" }, {}, liveStarted = { started++ })
         assertEquals(1, started)
     }
+
+    @Test fun emptyLiveDoesNotHideTimetable() = runTest {
+        val r = loadTwoPhase(false, true, { listOf("09:12 tomorrow") }, { emptyList() }, { shown += it.joinToString() }, isEmpty = { it.isEmpty() })
+        assertEquals(LoadOutcome.Offline, r)
+        assertEquals(listOf("09:12 tomorrow"), shown)
+    }
+
+    @Test fun emptyLiveIsShownWhenTimetableIsEmptyToo() = runTest {
+        val r = loadTwoPhase(false, true, { emptyList<String>() }, { emptyList() }, { shown += "x" }, isEmpty = { it.isEmpty() })
+        assertEquals(LoadOutcome.Live, r)
+        assertEquals(listOf("x", "x"), shown)
+    }
 }

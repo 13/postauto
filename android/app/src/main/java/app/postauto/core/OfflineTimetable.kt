@@ -62,10 +62,18 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
         lat to lon
     }
 
-    /** Stations near a position, nearest first. */
-    fun nearby(lat: Double, lon: Double, limit: Int = 8, maxMeters: Int = 2000): List<Nearby> {
+    /**
+     * Stations near a position, nearest first. With [servedFrom], only stations with a departure within the next
+     * 24 h (seasonal stops, e.g. summer-only lines, are skipped in winter).
+     */
+    fun nearby(lat: Double, lon: Double, limit: Int = 8, maxMeters: Int = 2000, servedFrom: LocalDateTime? = null): List<Nearby> {
         val (la, lo) = coords
-        return nearest(stationGids.asList(), la, lo, lat, lon, limit, maxMeters).filter { it.stationId.isNotEmpty() }
+        val candidates = nearest(stationGids.asList(), la, lo, lat, lon, limit * 5, maxMeters).filter { it.stationId.isNotEmpty() }
+        if (servedFrom == null) return candidates.take(limit)
+        return candidates.asSequence()
+            .filter { n -> departures(n.stationId, servedFrom, 1).any { it.planned < servedFrom.plusHours(24) } }
+            .take(limit)
+            .toList()
     }
 
     fun covers(date: LocalDate): Boolean =

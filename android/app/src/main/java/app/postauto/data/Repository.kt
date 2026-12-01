@@ -202,7 +202,7 @@ class Repository(private val context: Context, val store: TimetableStore) {
 
     /** Stops near a position with their distance in metres; null without an offline timetable (no coordinates). */
     suspend fun nearby(lat: Double, lon: Double): List<Pair<Station, Int>>? = withContext(Dispatchers.IO) {
-        store.read { tt -> tt.nearby(lat, lon) }?.map { n -> (station(n.stationId) ?: Station(n.stationId, n.stationId)) to n.meters }
+        store.read { tt -> tt.nearby(lat, lon, servedFrom = nowLocal()) }?.map { n -> (station(n.stationId) ?: Station(n.stationId, n.stationId)) to n.meters }
     }
 
     // ---------------------------------------------------------------- trip details

@@ -255,6 +255,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         live = { repo.liveDepartures(from.id, s.time) },
                         publish = ::publishDepartures,
                         liveStarted = { _state.update { it.copy(liveLoading = true) } },
+                        isEmpty = { it.items.isEmpty() },
                     )
                 } else {
                     loadTwoPhase(
@@ -263,6 +264,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         live = { repo.liveConnections(from.id, to.id, s.time) },
                         publish = ::publishConnections,
                         liveStarted = { _state.update { it.copy(liveLoading = true) } },
+                        isEmpty = { it.items.isEmpty() },
                     )
                 }
                 when (outcome) {
