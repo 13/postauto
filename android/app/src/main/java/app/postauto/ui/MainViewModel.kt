@@ -1,0 +1,320 @@
+package app.postauto.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import app.postauto.core.Connection
+import app.postauto.core.Departure
+import app.postauto.core.Leg
+import app.postauto.core.Source
+import app.postauto.core.Station
+import app.postauto.core.StopTime
+import app.postauto.core.nowLocal
+import app.postauto.PostautoApp
+import app.postauto.data.Board
+import app.postauto.widget.updateAllWidgets
+import app.postauto.data.Favorite
+import app.postauto.data.NoDataException
+import app.postauto.data.UpdateWorker
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.time.LocalDateTime
+
+enum class Problem { NO_DATA_OFFLINE, OUT_OF_RANGE, FAILED }
+
+enum class PickTarget { FROM, TO }
+
+sealed interface Screen {
+    data object Home : Screen
+    data class Picker(val target: PickTarget) : Screen
+    data object Settings : Screen
+}
+
+data class UiState(
+    val from: Station? = null,
+    val to: Station? = null,
+    /** null = now (auto-refreshing). */
+    val time: LocalDateTime? = null,
+    val loading: Boolean = false,
+    val loadingMore: Boolean = false,
+    val departures: List<Departure> = emptyList(),
+    val connections: List<Connection> = emptyList(),
+    val source: Source? = null,
+    val fetchedAt: LocalDateTime? = null,
+    val problem: Problem? = null,
+    /** Live data is being fetched while the timetable is shown. */
+    val liveLoading: Boolean = false,
+    /** The live data on screen could not be refreshed. */
+    val stale: Boolean = false,
+)
+
+/** What the details sheet shows. */
+data class Details(val title: Leg?, val departure: Departure?, val legs: List<Pair<Leg, List<StopTime>>>, val loading: Boolean)
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    private val pa = app as PostautoApp
+    val repo = pa.repository
+    val prefs = pa.prefs
+
+    private val _state = MutableStateFlow(UiState())
+    val state: StateFlow<UiState> = _state.asStateFlow()
+
+    private val _screen = MutableStateFlow<Screen>(Screen.Home)
+    val screen: StateFlow<Screen> = _screen.asStateFlow()
+
+    private val _details = MutableStateFlow<Details?>(null)
+    val details: StateFlow<Details?> = _details.asStateFlow()
+
+    /** Ticks every 15 s so countdowns stay current. */
+    private val _now = MutableStateFlow(nowLocal())
+    val now: StateFlow<LocalDateTime> = _now.asStateFlow()
+
+    val favorites = prefs.favorites
+    val recents = prefs.recents
+    val dataStatus = repo.store.status
+    val dataProgress = repo.store.progress
+    val dataError = repo.store.lastError
+    val wifiOnly = prefs.wifiOnly
+
+    private var loadJob: Job? = null
+    private var loadGeneration = 0
+
+    init {
+        prefs.lastSearch?.let { _state.value = UiState(from = it.from, to = it.to) }
+        viewModelScope.launch {
+            while (isActive) {
+                _now.value = nowLocal()
+                delay(15_000)
+            }
+        }
+        // Reload once the offline timetable becomes available (first download finished).
+        viewModelScope.launch {
+            var wasReady = false
+            repo.store.status.collect { s ->
+                val ready = s is app.postauto.data.TimetableStore.Status.Ready
+                if (ready && !wasReady && (_state.value.problem != null || _state.value.source == null)) load()
+                wasReady = ready
+            }
+        }
+        load()
+    }
+
+    // ---------------------------------------------------------------- navigation
+    fun open(screen: Screen) {
+        _screen.value = screen
+    }
+
+    fun back(): Boolean {
+        if (_screen.value == Screen.Home) return false
+        _screen.value = Screen.Home
+        return true
+    }
+
+    // ---------------------------------------------------------------- search inputs
+    fun pick(target: PickTarget, station: Station) {
+        prefs.addRecent(station)
+        _state.update {
+            when (target) {
+                PickTarget.FROM -> if (it.to?.id == station.id) it.copy(from = station, to = it.from) else it.copy(from = station)
+                PickTarget.TO -> if (it.from?.id == station.id) it.copy(to = station, from = it.to) else it.copy(to = station)
+            }
+        }
+        _screen.value = Screen.Home
+        searchChanged()
+    }
+
+    fun swap() {
+        _state.update { if (it.to == null) it else it.copy(from = it.to, to = it.from) }
+        searchChanged()
+    }
+
+    fun clearTo() {
+        _state.update { it.copy(to = null) }
+        searchChanged()
+    }
+
+    fun setTime(t: LocalDateTime?) {
+        _state.update { it.copy(time = t) }
+        searchChanged()
+    }
+
+    fun openFavorite(f: Favorite) {
+        _state.update { it.copy(from = f.from, to = f.to) }
+        searchChanged()
+    }
+
+    fun toggleFavorite() {
+        val s = _state.value
+        s.from?.let { prefs.toggleFavorite(it, s.to) }
+        refreshWidgets()
+    }
+
+    fun removeFavorite(f: Favorite) {
+        prefs.removeFavorite(f)
+        refreshWidgets()
+    }
+
+    /** The widget shows the first favourite (or the last search), so it follows these changes. */
+    private fun refreshWidgets() {
+        val ctx = getApplication<PostautoApp>()
+        ctx.appScope.launch { updateAllWidgets(ctx) }
+    }
+
+    private fun searchChanged() {
+        val s = _state.value
+        prefs.lastSearch = s.from?.let { Favorite(it, s.to) }
+        if (prefs.favorites.value.isEmpty()) refreshWidgets()
+        _state.update { it.copy(departures = emptyList(), connections = emptyList(), source = null, problem = null, stale = false) }
+        load()
+    }
+
+    suspend fun search(q: String): List<Station> = repo.search(q)
+
+    // ---------------------------------------------------------------- loading
+    fun refresh() = load(silent = false)
+
+    /** Background refresh while the screen is visible and showing "now". */
+    fun autoRefresh() {
+        val s = _state.value
+        if (s.time == null && s.from != null && !s.loading) load(silent = true)
+    }
+
+    private fun publishDepartures(b: Board<Departure>) = _state.update {
+        it.copy(departures = b.items, connections = emptyList(), source = b.source, fetchedAt = b.fetchedAt, problem = null, stale = false)
+    }
+
+    private fun publishConnections(b: Board<Connection>) = _state.update {
+        it.copy(connections = b.items, departures = emptyList(), source = b.source, fetchedAt = b.fetchedAt, problem = null, stale = false)
+    }
+
+    /**
+     * Two phases: (1) the on-device timetable, shown instantly; (2) live data, swapped in when it arrives.
+     * A weak signal therefore never means waiting for a spinner. If live data fails, the timetable stays, or
+     * the last live result stays and is marked as not current.
+     */
+    private fun load(silent: Boolean = false) {
+        val s = _state.value
+        val from = s.from ?: return
+        val to = s.to
+        loadJob?.cancel()
+        val generation = ++loadGeneration
+        loadJob = viewModelScope.launch {
+            if (!silent) _state.update { it.copy(loading = true) }
+            try {
+                repo.awaitReady()
+                var offlineProblem: Problem? = null
+                // 1) Timetable — never replaces live data that is already on screen.
+                if (_state.value.source != Source.LIVE) {
+                    try {
+                        if (to == null) {
+                            publishDepartures(repo.offlineDepartures(from.id, s.time))
+                        } else {
+                            publishConnections(repo.offlineConnections(from.id, to.id, s.time))
+                        }
+                    } catch (e: NoDataException.Offline) {
+                        offlineProblem = Problem.NO_DATA_OFFLINE
+                    } catch (e: NoDataException.OutOfRange) {
+                        offlineProblem = Problem.OUT_OF_RANGE
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        offlineProblem = Problem.FAILED
+                    }
+                }
+                // 2) Live data.
+                if (repo.isOnline()) {
+                    _state.update { it.copy(liveLoading = true) }
+                    try {
+                        if (to == null) {
+                            publishDepartures(repo.liveDepartures(from.id, s.time))
+                        } else {
+                            publishConnections(repo.liveConnections(from.id, to.id, s.time))
+                        }
+                        return@launch
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // fall through: keep what is on screen
+                    }
+                }
+                val cur = _state.value
+                when {
+                    cur.source == Source.LIVE -> _state.update { it.copy(stale = true) }
+                    cur.source == Source.OFFLINE && offlineProblem == null -> Unit // timetable is on screen
+                    else -> _state.update { it.copy(problem = offlineProblem ?: Problem.FAILED) }
+                }
+            } finally {
+                // A superseded (cancelled) load must not touch the indicators of the newer one.
+                if (generation == loadGeneration) _state.update { it.copy(loading = false, liveLoading = false) }
+            }
+        }
+    }
+
+    /** Appends results after the last shown one. */
+    fun loadMore() {
+        val s = _state.value
+        val from = s.from ?: return
+        if (s.loadingMore || s.loading) return
+        val last = if (s.to == null) s.departures.lastOrNull()?.planned else s.connections.lastOrNull()?.departure?.planned
+        last ?: return
+        viewModelScope.launch {
+            _state.update { it.copy(loadingMore = true) }
+            try {
+                val after = last.plusMinutes(1)
+                if (s.to == null) {
+                    val more = (if (s.source == Source.OFFLINE) repo.offlineDepartures(from.id, after) else repo.departures(from.id, after)).items
+                    _state.update { st ->
+                        val seen = st.departures.map { it.planned to it.line + it.destination }.toHashSet()
+                        st.copy(departures = st.departures + more.filter { (it.planned to it.line + it.destination) !in seen })
+                    }
+                } else {
+                    val more = (if (s.source == Source.OFFLINE) repo.offlineConnections(from.id, s.to.id, after) else repo.connections(from.id, s.to.id, after)).items
+                    _state.update { st ->
+                        val seen = st.connections.map { it.departure.planned to it.arrival.planned }.toHashSet()
+                        st.copy(connections = st.connections + more.filter { (it.departure.planned to it.arrival.planned) !in seen })
+                    }
+                }
+            } catch (_: Exception) {
+            } finally {
+                _state.update { it.copy(loadingMore = false) }
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- details
+    fun showDetails(d: Departure) {
+        val leg = Leg(d.line, d.mode, d.destination, StopTime(d.stationId, _state.value.from?.name.orEmpty(), null, null, d.planned, d.estimated), StopTime(null, d.destination, null, null, null, null))
+        _details.value = Details(leg, d, emptyList(), loading = true)
+        viewModelScope.launch {
+            val stops = repo.stopsOf(d)
+            _details.value = Details(leg, d, listOf(leg to stops), loading = false)
+        }
+    }
+
+    fun showDetails(c: Connection) {
+        _details.value = Details(null, null, c.legs.map { it to it.stops }, loading = true)
+        viewModelScope.launch {
+            val legs = c.legs.map { it to repo.stopsOf(it) }
+            _details.value = Details(null, null, legs, loading = false)
+        }
+    }
+
+    fun hideDetails() {
+        _details.value = null
+    }
+
+    // ---------------------------------------------------------------- offline data
+    fun downloadTimetable() = UpdateWorker.runNow(getApplication(), anyNetwork = true)
+
+    fun setWifiOnly(v: Boolean) {
+        prefs.setWifiOnly(v)
+        UpdateWorker.schedulePeriodic(getApplication(), v)
+    }
+}

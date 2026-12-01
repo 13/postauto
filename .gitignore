@@ -1,0 +1,15 @@
+# Generated data (re-created by sta.py)
+/data/
+__pycache__/
+*.pyc
+
+# Android
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
+android/keystore.properties
+*.jks
+*.keystore
+.idea/
