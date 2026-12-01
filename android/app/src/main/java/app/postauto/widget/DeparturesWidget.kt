@@ -1,5 +1,6 @@
 package app.postauto.widget
 
+import app.postauto.core.*
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
@@ -57,10 +58,9 @@ import app.postauto.core.Mode
 import app.postauto.core.Source
 import app.postauto.core.nowLocal
 import app.postauto.data.Favorite
-import app.postauto.ui.hm
 import app.postauto.ui.lineColor
 import kotlinx.coroutines.withTimeout
-import java.time.LocalDateTime
+import kotlinx.datetime.LocalDateTime
 
 /** What the widget shows: departures from a stop, or connections from → to. */
 data class WidgetTarget(val fromId: String, val fromName: String, val toId: String?, val toName: String?) {

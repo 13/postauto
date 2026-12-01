@@ -1,5 +1,6 @@
 package app.postauto.ui
 
+import app.postauto.core.*
 import app.postauto.core.Notice
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.runtime.setValue
@@ -51,7 +52,7 @@ import app.postauto.core.Connection
 import app.postauto.core.Departure
 import app.postauto.core.Mode
 import app.postauto.core.Source
-import java.time.LocalDateTime
+import kotlinx.datetime.LocalDateTime
 import kotlin.math.absoluteValue
 
 fun Mode.icon(): ImageVector = when (this) {
@@ -128,7 +129,7 @@ fun SourceBadge(
 @Composable
 fun TimeWithDelay(planned: LocalDateTime, estimated: LocalDateTime?, cancelled: Boolean, big: Boolean = true) {
     val style = if (big) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge
-    val delay = estimated?.let { java.time.Duration.between(planned, it).toMinutes() } ?: 0
+    val delay = estimated?.let { between(planned, it).inWholeMinutes } ?: 0
     Column {
         if (estimated != null && delay != 0L && !cancelled) {
             Text(estimated.hm(), style = style.merge(Tabular), color = StatusColors.late(), fontWeight = FontWeight.SemiBold)
@@ -259,7 +260,7 @@ fun ConnectionRow(c: Connection, now: LocalDateTime, live: Boolean, notice: Bool
                 if (c.cancelled) {
                     Text(stringResource(R.string.cancelled), color = StatusColors.late(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 } else {
-                    val delay = dep.estimated?.let { java.time.Duration.between(depPlanned, it).toMinutes() }
+                    val delay = dep.estimated?.let { between(depPlanned, it).inWholeMinutes }
                     DelayText(delay, live)
                 }
             }

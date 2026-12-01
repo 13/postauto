@@ -1,5 +1,6 @@
 package app.postauto.ui
 
+import app.postauto.core.*
 import app.postauto.data.Reminder
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.platform.LocalContext
@@ -50,8 +51,7 @@ import app.postauto.R
 import app.postauto.core.Leg
 import app.postauto.core.Mode
 import app.postauto.core.StopTime
-import java.time.Duration
-import java.time.LocalDateTime
+import kotlinx.datetime.LocalDateTime
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,11 +73,11 @@ fun DetailsSheet(
             legs.forEachIndexed { li, (leg, stops) ->
                 if (li > 0) {
                     val prev = legs[li - 1].first
-                    val wait = prev.to.planned?.let { a -> leg.from.planned?.let { Duration.between(a, it) } }
+                    val wait = prev.to.planned?.let { a -> leg.from.planned?.let { between(a, it) } }
                     if (leg.mode != Mode.WALK && prev.mode != Mode.WALK) {
                         item(key = "t$li") {
                             Text(
-                                stringResource(R.string.transfer) + (wait?.let { " · " + it.toMinutes() + " min" } ?: ""),
+                                stringResource(R.string.transfer) + (wait?.let { " · " + it.inWholeMinutes + " min" } ?: ""),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(start = 88.dp, top = 4.dp, bottom = 4.dp),
@@ -156,7 +156,7 @@ private fun LegHeader(leg: Leg) {
         if (leg.mode == Mode.WALK) {
             Icon(AppIcons.Walk, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(12.dp))
-            val mins = leg.from.planned?.let { a -> leg.to.planned?.let { Duration.between(a, it).toMinutes() } }
+            val mins = leg.from.planned?.let { a -> leg.to.planned?.let { between(a, it).inWholeMinutes } }
             Text(
                 stringResource(R.string.walk) + (mins?.let { " · $it min" } ?: "") + " → " + leg.to.name,
                 style = MaterialTheme.typography.bodyMedium,

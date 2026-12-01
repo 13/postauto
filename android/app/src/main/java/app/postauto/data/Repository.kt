@@ -1,5 +1,6 @@
 package app.postauto.data
 
+import app.postauto.core.*
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -26,8 +27,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
-import java.time.Duration
-import java.time.LocalDateTime
+import kotlinx.datetime.LocalDateTime
+import okio.buffer
+import okio.source
 import java.util.Locale
 
 data class Board<T>(val items: List<T>, val source: Source, val fetchedAt: LocalDateTime, val notices: List<Notice> = emptyList())
@@ -54,7 +56,7 @@ class Repository(private val context: Context, val store: TimetableStore) {
     private var indexItalian = italian()
 
     private fun bundled(italianFirst: Boolean): List<Station> =
-        context.assets.open("stations.tsv").use { StationIndex.readTsv(it, italianFirst) }
+        StationIndex.readTsv(context.assets.open("stations.tsv").source().buffer(), italianFirst)
 
     private val _index = MutableStateFlow<StationIndex?>(null)
     val index: StateFlow<StationIndex?> = _index.asStateFlow()
@@ -146,7 +148,7 @@ class Repository(private val context: Context, val store: TimetableStore) {
      * Runs a blocking network call with an overall deadline. Socket timeouts apply per address and per read,
      * so on a bad connection a request can hang far longer; the abandoned call finishes in the background.
      */
-    private suspend fun <T> live(block: () -> T): T {
+    private suspend fun <T> live(block: suspend () -> T): T {
         if (!isOnline()) throw IOException("no network")
         val call = liveScope.async { block() }
         try {
@@ -214,8 +216,8 @@ class Repository(private val context: Context, val store: TimetableStore) {
             val ref = d.offlineRef ?: tt.findTrip(d.stationId, d.line, d.mode, d.planned)
             ref?.let { tt.tripStops(it) }
         }.orEmpty()
-        val delay = d.estimated?.let { Duration.between(d.planned, it) } ?: return@withContext stops
-        stops.map { s -> s.copy(arrEstimated = s.arrPlanned?.plus(delay), depEstimated = s.depPlanned?.plus(delay)) }
+        val delay = d.estimated?.let { between(d.planned, it) } ?: return@withContext stops
+        stops.map { s -> s.copy(arrEstimated = s.arrPlanned?.plusSeconds(delay.inWholeSeconds), depEstimated = s.depPlanned?.plusSeconds(delay.inWholeSeconds)) }
     }
 
     suspend fun stopsOf(leg: Leg): List<StopTime> = withContext(Dispatchers.IO) {

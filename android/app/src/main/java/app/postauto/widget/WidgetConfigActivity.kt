@@ -1,5 +1,6 @@
 package app.postauto.widget
 
+import app.postauto.core.*
 import android.appwidget.AppWidgetManager
 import android.content.Intent
 import android.os.Bundle

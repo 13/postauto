@@ -1,20 +1,24 @@
 package app.postauto.ui
 
+import app.postauto.core.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import app.postauto.R
-import java.time.Duration
-import java.time.LocalDate
-import java.time.LocalDateTime
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.toJavaLocalDate
+import kotlinx.datetime.toJavaLocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlin.time.Duration
 
-private val HM = DateTimeFormatter.ofPattern("HH:mm")
+fun LocalDate.mediumDate(): String = toJavaLocalDate().format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+fun LocalDate.shortDate(): String = toJavaLocalDate().format(DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT))
+fun LocalDateTime.mediumDateShortTime(): String =
+    toJavaLocalDateTime().format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT))
 
-fun LocalDateTime.hm(): String = format(HM)
-
-fun minutesUntil(now: LocalDateTime, t: LocalDateTime): Long = Duration.between(now.withSecond(0).withNano(0), t).toMinutes()
+fun minutesUntil(now: LocalDateTime, t: LocalDateTime): Long = between(now.truncatedToMinutes(), t).inWholeMinutes
 
 @Composable
 fun countdown(now: LocalDateTime, t: LocalDateTime): String? {
@@ -28,7 +32,7 @@ fun countdown(now: LocalDateTime, t: LocalDateTime): String? {
 
 @Composable
 fun durationText(d: Duration): String {
-    val m = d.toMinutes()
+    val m = d.inWholeMinutes
     return if (m < 60) stringResource(R.string.minutes_short, m) else stringResource(R.string.hours_minutes, m / 60, m % 60)
 }
 
@@ -36,7 +40,7 @@ fun durationText(d: Duration): String {
 fun dayLabel(date: LocalDate, today: LocalDate): String = when (date) {
     today -> stringResource(R.string.today)
     today.plusDays(1) -> stringResource(R.string.tomorrow)
-    else -> date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))
+    else -> date.mediumDate()
 }
 
 @Composable

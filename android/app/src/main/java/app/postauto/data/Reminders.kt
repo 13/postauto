@@ -1,5 +1,6 @@
 package app.postauto.data
 
+import app.postauto.core.*
 import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationChannel
@@ -28,8 +29,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.toInstant
 
 /** "Remind me before this departure." */
 data class Reminder(
@@ -155,7 +156,7 @@ class Reminders(private val context: Context, private val repo: Repository) {
 
     private fun schedule(r: Reminder, at: LocalDateTime) {
         val am = alarms()
-        val ms = at.atZone(ZONE).toInstant().toEpochMilli()
+        val ms = at.toInstant(ZONE).toEpochMilliseconds()
         val exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
         if (exact) {
             am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pending(r.key))
@@ -170,10 +171,10 @@ class Reminders(private val context: Context, private val repo: Repository) {
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL, context.getString(R.string.reminder_channel), NotificationManager.IMPORTANCE_HIGH),
         )
-        val delay = java.time.Duration.between(r.planned, departure).toMinutes()
-        val time = departure.format(HM) + if (delay > 0) " (+$delay)" else ""
+        val delay = between(r.planned, departure).inWholeMinutes
+        val time = departure.hm() + if (delay > 0) " (+$delay)" else ""
         val text = if (cancelled) {
-            context.getString(R.string.reminder_cancelled, r.planned.format(HM), r.stationName)
+            context.getString(R.string.reminder_cancelled, r.planned.hm(), r.stationName)
         } else {
             context.getString(R.string.reminder_text, time, r.stationName)
         }
@@ -195,7 +196,7 @@ class Reminders(private val context: Context, private val repo: Repository) {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(open)
             .setAutoCancel(true)
-            .setTimeoutAfter(java.time.Duration.ofMinutes(r.leadMinutes + 10L).toMillis())
+            .setTimeoutAfter((r.leadMinutes + 10L) * 60_000)
             .build()
         try {
             NotificationManagerCompat.from(context).notify(r.key.hashCode(), n)
@@ -210,7 +211,6 @@ class Reminders(private val context: Context, private val repo: Repository) {
         private const val CHANNEL = "reminders"
         const val ACTION_CHECK = "app.postauto.REMINDER_CHECK"
         const val EXTRA_KEY = "key"
-        private val HM = DateTimeFormatter.ofPattern("HH:mm")
     }
 }
 

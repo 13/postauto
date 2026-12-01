@@ -26,9 +26,39 @@ kotlin {
         commonMain.dependencies {
             implementation(libs.kotlinx.coroutines.core)
             implementation(libs.cmp.runtime)
+            api(libs.kotlinx.datetime)
+            implementation(libs.kotlinx.serialization.json)
+            implementation(libs.androidx.sqlite)
+            implementation(libs.atomicfu)
+            api(libs.okio)
+            api(libs.ktor.client.core)
+        }
+        androidMain.dependencies {
+            implementation(libs.androidx.sqlite.framework)
+            implementation(libs.ktor.client.okhttp)
+        }
+        jvmMain.dependencies {
+            implementation(libs.androidx.sqlite.bundled)
+            implementation(libs.ktor.client.java)
+        }
+        iosMain.dependencies {
+            implementation(libs.androidx.sqlite.bundled)
+            implementation(libs.ktor.client.darwin)
+        }
+        jvmTest.dependencies {
+            implementation(project.dependencies.platform(libs.junit.bom))
+            implementation(libs.junit.jupiter)
+            runtimeOnly(libs.junit.platform.launcher)
+            implementation(libs.kotlinx.coroutines.test)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
         }
     }
+}
+
+tasks.named<Test>("jvmTest") {
+    useJUnitPlatform()
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    systemProperty("gtfs.zip", System.getProperty("gtfs.zip") ?: "")
 }

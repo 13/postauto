@@ -1,5 +1,6 @@
 package app.postauto.ui
 
+import app.postauto.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -79,12 +80,12 @@ import app.postauto.core.Station
 import app.postauto.data.Favorite
 import app.postauto.data.TimetableStore
 import kotlinx.coroutines.delay
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalTime
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -111,7 +112,7 @@ fun HomeScreen(vm: MainViewModel) {
 
     val scroll = TopAppBarDefaults.enterAlwaysScrollBehavior()
     val live = s.source == Source.LIVE
-    val validTo = (dataStatus as? TimetableStore.Status.Ready)?.validTo?.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT))
+    val validTo = (dataStatus as? TimetableStore.Status.Ready)?.validTo?.shortDate()
 
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
@@ -478,12 +479,12 @@ private fun EmptyState(recents: List<Station>, nearby: NearbyState, onNearest: (
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TimeSheet(
-    current: java.time.LocalDateTime,
+    current: kotlinx.datetime.LocalDateTime,
     onNow: () -> Unit,
-    onPick: (java.time.LocalDateTime) -> Unit,
+    onPick: (kotlinx.datetime.LocalDateTime) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val today = LocalDate.now(app.postauto.core.ZONE)
+    val today = nowLocal().date
     var date by remember { mutableStateOf(current.toLocalDate()) }
     var showDate by remember { mutableStateOf(false) }
     val timeState = rememberTimePickerState(current.hour, current.minute, is24Hour = true)
@@ -508,7 +509,7 @@ private fun TimeSheet(
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TimeInput(timeState) }
             Spacer(Modifier.height(8.dp))
             Button(
-                onClick = { onPick(date.atTime(LocalTime.of(timeState.hour, timeState.minute))) },
+                onClick = { onPick(date.atTime(timeState.hour, timeState.minute)) },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(R.string.apply)) }
         }
@@ -516,13 +517,13 @@ private fun TimeSheet(
 
     if (showDate) {
         val dps = rememberDatePickerState(
-            initialSelectedDateMillis = date.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli(),
+            initialSelectedDateMillis = date.atTime(0, 0).toInstant(TimeZone.UTC).toEpochMilliseconds(),
         )
         DatePickerDialog(
             onDismissRequest = { showDate = false },
             confirmButton = {
                 TextButton(onClick = {
-                    dps.selectedDateMillis?.let { date = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate() }
+                    dps.selectedDateMillis?.let { date = Instant.fromEpochMilliseconds(it).toLocalDateTime(TimeZone.UTC).date }
                     showDate = false
                 }) { Text(stringResource(R.string.ok)) }
             },

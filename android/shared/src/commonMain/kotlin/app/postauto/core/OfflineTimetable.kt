@@ -1,0 +1,229 @@
+package app.postauto.core
+
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlin.concurrent.Volatile
+
+/** Queries over the schema written by [GtfsImporter]. Thread-safe as long as [sql] is. */
+class OfflineTimetable(private val sql: Sql) : AutoCloseable {
+
+    val meta: Map<String, String> = sql.query("SELECT key, value FROM meta") { it.str(0)!! to (it.str(1) ?: "") }.toMap()
+
+    val validFrom: LocalDate? = meta["valid_from"]?.toIntOrNull()?.takeIf { it > 0 }?.let(::ymdToDate)
+    val validTo: LocalDate? = meta["valid_to"]?.toIntOrNull()?.takeIf { it > 0 }?.let(::ymdToDate)
+
+    private val stationIds = HashMap<String, Int>()
+    private val stationGids: Array<String>
+    private val stationNames: Array<String>
+
+    init {
+        val rows = sql.query("SELECT id, gid, name FROM station ORDER BY id") { Triple(it.int(0), it.str(1)!!, it.str(2) ?: "") }
+        val size = (rows.maxOfOrNull { it.first } ?: 0) + 1
+        stationGids = Array(size) { "" }
+        stationNames = Array(size) { "" }
+        rows.forEach { (id, gid, name) ->
+            stationIds[gid] = id
+            stationGids[id] = gid
+            stationNames[id] = name
+        }
+    }
+
+    private val calendar: ServiceCalendar = run {
+        val weekly = sql.query("SELECT id, days, start, end_ FROM service") {
+            it.int(0) to ServiceCalendar.Weekly(it.int(1), it.int(2), it.int(3))
+        }.toMap()
+        val ex = sql.query("SELECT date, service, type FROM service_date") {
+            it.int(0) to ServiceCalendar.Exception(it.int(1), it.int(2))
+        }.groupBy({ it.first }, { it.second })
+        ServiceCalendar(weekly, ex)
+    }
+
+    /** Display name for a station id; set by the app to prefer German names. */
+    @Volatile
+    var displayName: (String) -> String? = { null }
+
+    private fun nameOf(stationId: Int): String {
+        val gid = stationGids.getOrElse(stationId) { "" }
+        return displayName(gid) ?: stationNames.getOrElse(stationId) { gid }
+    }
+
+    fun stations(): List<Station> = stationIds.map { (gid, id) -> Station(gid, stationNames[id]) }
+
+    fun hasStation(gid: String) = gid in stationIds
+
+    private val coords: Pair<DoubleArray, DoubleArray> by lazy {
+        val lat = DoubleArray(stationGids.size) { Double.NaN }
+        val lon = DoubleArray(stationGids.size) { Double.NaN }
+        sql.query("SELECT id, lat, lon FROM station WHERE lat IS NOT NULL AND lon IS NOT NULL AND lat <> 0") {
+            Triple(it.int(0), it.double(1), it.double(2))
+        }.forEach { (id, la, lo) ->
+            lat[id] = la
+            lon[id] = lo
+        }
+        lat to lon
+    }
+
+    /**
+     * Stations near a position, nearest first. With [servedFrom], only stations with a departure within the next
+     * 24 h (seasonal stops, e.g. summer-only lines, are skipped in winter).
+     */
+    fun nearby(lat: Double, lon: Double, limit: Int = 8, maxMeters: Int = 2000, servedFrom: LocalDateTime? = null): List<Nearby> {
+        val (la, lo) = coords
+        val candidates = nearest(stationGids.asList(), la, lo, lat, lon, limit * 5, maxMeters).filter { it.stationId.isNotEmpty() }
+        if (servedFrom == null) return candidates.take(limit)
+        return candidates.asSequence()
+            .filter { n -> departures(n.stationId, servedFrom, 1).any { it.planned < servedFrom.plusHours(24) } }
+            .take(limit)
+            .toList()
+    }
+
+    fun covers(date: LocalDate): Boolean =
+        validFrom != null && validTo != null && !date.isBefore(validFrom) && !date.isAfter(validTo)
+
+    private fun inList(svc: IntArray) = svc.joinToString(",")
+
+    /** Service days whose trips can depart around [from]: yesterday (after-midnight trips), today, tomorrow. */
+    private fun serviceDays(from: LocalDateTime) = listOf(-1L, 0L, 1L).map { from.toLocalDate().plusDays(it) }
+
+    private fun secondsAfter(day: LocalDate, t: LocalDateTime) = gtfsSeconds(day, t)
+
+    private fun at(day: LocalDate, seconds: Int): LocalDateTime = gtfsTime(day, seconds)
+
+    fun departures(stationGid: String, from: LocalDateTime, limit: Int = 30): List<Departure> {
+        val station = stationIds[stationGid] ?: return emptyList()
+        val out = ArrayList<Departure>()
+        for (day in serviceDays(from)) {
+            val svc = calendar.active(day)
+            if (svc.isEmpty()) continue
+            val tMin = secondsAfter(day, from).coerceAtLeast(0)
+            out += sql.query(
+                """SELECT st.dep, r.short, r.type, t.headsign, t.dest, t.id, st.seq
+                   FROM st JOIN trip t ON t.id = st.trip JOIN route r ON r.id = t.route
+                   WHERE st.station = $station AND st.dep >= $tMin AND st.seq < t.last_seq AND (st.flags & 1) = 0
+                     AND t.service IN (${inList(svc)})
+                   ORDER BY st.dep LIMIT $limit""",
+            ) { r ->
+                val dest = r.int(4)
+                Departure(
+                    planned = at(day, r.int(0)),
+                    estimated = null,
+                    line = r.str(1) ?: "",
+                    mode = modeOfRouteType(r.int(2)),
+                    destination = if (dest == station) r.str(3).orEmpty().ifBlank { nameOf(dest) } else nameOf(dest),
+                    stationId = stationGid,
+                    offlineRef = OfflineTripRef(r.int(5), day, r.int(6), null),
+                )
+            }
+        }
+        return out.sortedBy { it.planned }.take(limit)
+    }
+
+    private val planner by lazy {
+        JourneyPlanner(sql, calendar, stationGids.size, { stationGids.getOrElse(it) { "" } }, ::nameOf)
+    }
+
+    /**
+     * Connections from A to B: journeys with changes (and short walks) from the planner, plus every direct trip,
+     * so a direct bus is never hidden behind a change that arrives a minute earlier. Results that are worse in
+     * every respect than another one (leaves earlier, arrives later, more changes) are dropped.
+     */
+    fun connections(fromGid: String, toGid: String, from: LocalDateTime, limit: Int = 20): List<Connection> {
+        val a = stationIds[fromGid] ?: return emptyList()
+        val b = stationIds[toGid] ?: return emptyList()
+        if (a == b) return emptyList()
+        val all = (directConnections(fromGid, toGid, from, limit) + planner.journeys(a, b, from, limit))
+            .filter { it.departure.planned != null && it.arrival.planned != null }
+            .distinctBy { c -> c.legs.map { Triple(it.line, it.from.planned, it.to.planned) } }
+        fun dominates(x: Connection, y: Connection) =
+            x.departure.planned!! >= y.departure.planned!! && x.arrival.planned!! <= y.arrival.planned!! &&
+                x.transfers <= y.transfers &&
+                (x.departure.planned!! > y.departure.planned!! || x.arrival.planned!! < y.arrival.planned!! || x.transfers < y.transfers)
+        return all.filter { y -> all.none { x -> x !== y && dominates(x, y) } }
+            .sortedWith(compareBy({ it.departure.planned }, { it.arrival.planned }))
+            .take(limit)
+    }
+
+    /** Direct connections (same vehicle) from A to B. */
+    private fun directConnections(fromGid: String, toGid: String, from: LocalDateTime, limit: Int): List<Connection> {
+        val a = stationIds[fromGid] ?: return emptyList()
+        val b = stationIds[toGid] ?: return emptyList()
+        if (a == b) return emptyList()
+        val out = ArrayList<Pair<LocalDateTime, Connection>>()
+        for (day in serviceDays(from)) {
+            val svc = calendar.active(day)
+            if (svc.isEmpty()) continue
+            val tMin = secondsAfter(day, from).coerceAtLeast(0)
+            out += sql.query(
+                """SELECT x.dep, MIN(y.arr), r.short, r.type, t.headsign, t.dest, t.id, x.seq, y.seq
+                   FROM st x JOIN trip t ON t.id = x.trip JOIN route r ON r.id = t.route
+                   JOIN st y ON y.trip = x.trip AND y.seq > x.seq AND y.station = $b AND (y.flags & 2) = 0
+                   WHERE x.station = $a AND x.dep >= $tMin AND (x.flags & 1) = 0 AND t.service IN (${inList(svc)})
+                   GROUP BY x.trip, x.seq
+                   ORDER BY x.dep LIMIT $limit""",
+            ) { r ->
+                val dep = at(day, r.int(0))
+                val arr = at(day, r.int(1))
+                val dest = r.int(5)
+                val leg = Leg(
+                    line = r.str(2),
+                    mode = modeOfRouteType(r.int(3)),
+                    direction = if (dest == a) r.str(4).orEmpty() else nameOf(dest),
+                    from = StopTime(fromGid, nameOf(a), null, null, dep, null),
+                    to = StopTime(toGid, nameOf(b), arr, null, null, null),
+                    offlineRef = OfflineTripRef(r.int(6), day, r.int(7), r.int(8)),
+                )
+                dep to Connection(listOf(leg))
+            }
+        }
+        // A trip passing A twice before B (loop lines) yields two rows: keep the later boarding (shorter ride).
+        return out.sortedBy { it.first }
+            .groupBy { it.second.legs[0].offlineRef!!.let { ref -> ref.trip to ref.serviceDay } }
+            .values.map { it.last() }
+            .sortedBy { it.first }
+            .map { it.second }
+            .take(limit)
+    }
+
+    fun tripStops(ref: OfflineTripRef): List<StopTime> {
+        val upper = ref.toSeq ?: Int.MAX_VALUE
+        return sql.query(
+            "SELECT station, arr, dep FROM st WHERE trip = ${ref.trip} AND seq >= ${ref.fromSeq} AND seq <= $upper ORDER BY seq",
+        ) { r ->
+            val sid = r.int(0)
+            StopTime(
+                stationId = stationGids.getOrNull(sid),
+                name = nameOf(sid),
+                arrPlanned = r.intOrNull(1)?.let { at(ref.serviceDay, it) },
+                arrEstimated = null,
+                depPlanned = r.intOrNull(2)?.let { at(ref.serviceDay, it) },
+                depEstimated = null,
+            )
+        }
+    }
+
+    /** Finds the timetable trip behind a (live) departure so its stops can be shown. */
+    fun findTrip(stationGid: String, line: String, mode: Mode, planned: LocalDateTime): OfflineTripRef? {
+        val station = stationIds[stationGid] ?: return null
+        data class Cand(val ref: OfflineTripRef, val line: String, val mode: Mode)
+        val cands = ArrayList<Cand>()
+        for (day in listOf(planned.toLocalDate(), planned.toLocalDate().minusDays(1))) {
+            val svc = calendar.active(day)
+            if (svc.isEmpty()) continue
+            val sec = secondsAfter(day, planned)
+            cands += sql.query(
+                """SELECT st.trip, st.seq, r.short, r.type FROM st JOIN trip t ON t.id = st.trip JOIN route r ON r.id = t.route
+                   WHERE st.station = $station AND st.dep = $sec AND t.service IN (${inList(svc)})""",
+            ) { Cand(OfflineTripRef(it.int(0), day, it.int(1), null), it.str(2) ?: "", modeOfRouteType(it.int(3))) }
+        }
+        return (cands.firstOrNull { it.line.equals(line, ignoreCase = true) } ?: cands.singleOrNull { it.mode == mode })?.ref
+    }
+
+    override fun close() = sql.close()
+}
+
+fun modeOfRouteType(t: Int): Mode = when (t) {
+    2, 100, 101, 102, 103, 106, 109 -> Mode.TRAIN
+    3, 700, 701, 702, 704, 715 -> Mode.BUS
+    5, 6, 7, 1400, 1300 -> Mode.CABLEWAY
+    else -> Mode.OTHER
+}

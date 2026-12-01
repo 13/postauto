@@ -1,5 +1,6 @@
 package app.postauto.ui
 
+import app.postauto.core.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row

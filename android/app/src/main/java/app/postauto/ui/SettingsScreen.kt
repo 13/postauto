@@ -1,5 +1,6 @@
 package app.postauto.ui
 
+import app.postauto.core.*
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,8 +36,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.postauto.R
 import app.postauto.data.TimetableStore
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,8 +44,6 @@ fun SettingsScreen(vm: MainViewModel) {
     val progress by vm.dataProgress.collectAsStateWithLifecycle()
     val error by vm.dataError.collectAsStateWithLifecycle()
     val wifiOnly by vm.wifiOnly.collectAsStateWithLifecycle()
-    val dateFmt = DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
-    val dateTimeFmt = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
 
     Scaffold(
         topBar = {
@@ -63,8 +60,8 @@ fun SettingsScreen(vm: MainViewModel) {
                 when (val s = status) {
                     is TimetableStore.Status.Missing -> Text(stringResource(R.string.offline_not_downloaded), style = MaterialTheme.typography.bodyMedium)
                     is TimetableStore.Status.Ready -> {
-                        s.validTo?.let { KeyValue(stringResource(R.string.valid_until_label), it.format(dateFmt)) }
-                        s.importedAt?.let { KeyValue(stringResource(R.string.updated_label), it.format(dateTimeFmt)) }
+                        s.validTo?.let { KeyValue(stringResource(R.string.valid_until_label), it.mediumDate()) }
+                        s.importedAt?.let { KeyValue(stringResource(R.string.updated_label), it.mediumDateShortTime()) }
                         KeyValue(stringResource(R.string.size_label), "${s.sizeBytes / 1_000_000} MB")
                     }
                 }

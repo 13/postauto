@@ -1,7 +1,7 @@
 package app.postauto.data
 
+import app.postauto.core.*
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
 import app.postauto.core.GtfsImporter
 import app.postauto.core.OfflineTimetable
 import androidx.core.content.edit
@@ -17,11 +17,13 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import java.time.Duration
-import java.time.LocalDate
-import java.time.LocalDateTime
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
+import okio.FileSystem
+import okio.Path.Companion.toPath
 import java.util.concurrent.locks.ReentrantReadWriteLock
-import java.util.zip.ZipFile
 import kotlin.concurrent.read
 import kotlin.concurrent.write
 
@@ -80,8 +82,7 @@ class TimetableStore(private val context: Context) {
             return
         }
         try {
-            val db = SQLiteDatabase.openDatabase(f.path, null, SQLiteDatabase.OPEN_READONLY)
-            val tt = OfflineTimetable(AndroidSql(db))
+            val tt = OfflineTimetable(openSql(f.path))
             if (tt.meta["schema"] != GtfsImporter.SCHEMA_VERSION) {
                 tt.close()
                 f.delete()
@@ -109,10 +110,10 @@ class TimetableStore(private val context: Context) {
     private val checkedAt: LocalDateTime?
         get() = sp.getString(KEY_CHECKED_AT, null)?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
 
-    fun isStale(maxAge: Duration = Duration.ofDays(6)): Boolean {
+    fun isStale(maxAge: Duration = 6.days): Boolean {
         val s = status.value as? Status.Ready ?: return true
         val last = listOfNotNull(s.importedAt, checkedAt).maxOrNull() ?: return true
-        return Duration.between(last, nowLocal()) > maxAge
+        return between(last, nowLocal()) > maxAge
     }
 
     /**
@@ -142,7 +143,7 @@ class TimetableStore(private val context: Context) {
             // Checked under the lock: a job that waited for a concurrent update must not download again.
             if (!force && !isStale()) return@withLock
             if (!force && unchangedOnServer(url)) {
-                sp.edit { putString(KEY_CHECKED_AT, nowLocal().withNano(0).toString()) }
+                sp.edit { putString(KEY_CHECKED_AT, nowLocal().let { LocalDateTime(it.date, kotlinx.datetime.LocalTime(it.hour, it.minute, it.second)) }.toString()) }
                 return@withLock
             }
             val zip = File(context.cacheDir, "gtfs.zip")
@@ -155,14 +156,13 @@ class TimetableStore(private val context: Context) {
                 tmp.parentFile?.mkdirs()
                 tmp.delete()
                 File(tmp.path + "-journal").delete()
-                val db = SQLiteDatabase.openOrCreateDatabase(tmp, null)
-                // journal_mode returns a row, so Android only accepts it via rawQuery (execSQL throws).
-                db.rawQuery("PRAGMA journal_mode=OFF", null).use { it.moveToFirst() }
-                db.execSQL("PRAGMA synchronous=OFF")
-                AndroidSql(db).use { sql ->
-                    ZipFile(zip).use { z ->
+                openSql(tmp.path).use { sql ->
+                    // journal_mode returns a row, so run it as a query.
+                    sql.query("PRAGMA journal_mode=OFF") { }
+                    sql.execute("PRAGMA synchronous=OFF")
+                    ZipArchive.open(FileSystem.SYSTEM, zip.path.toPath()).use { z ->
                         GtfsImporter(sql) { _progress.value = Progress(Phase.IMPORTING, it) }
-                            .import(z, url, nowLocal().withNano(0).toString())
+                            .import(z, url, nowLocal().let { LocalDateTime(it.date, kotlinx.datetime.LocalTime(it.hour, it.minute, it.second)) }.toString())
                     }
                 }
                 swap(null)

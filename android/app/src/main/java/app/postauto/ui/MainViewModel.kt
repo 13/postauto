@@ -1,5 +1,6 @@
 package app.postauto.ui
 
+import app.postauto.core.*
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -31,7 +32,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.time.LocalDateTime
+import kotlinx.datetime.LocalDateTime
 
 enum class Problem { NO_DATA_OFFLINE, OUT_OF_RANGE, FAILED }
 

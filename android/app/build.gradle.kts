@@ -54,15 +54,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_25
     }
 
-    testOptions {
-        unitTests.all {
-            it.useJUnitPlatform()
-            // sqlite-jdbc (test-only database) loads a native library; Java 25 requires opting in.
-            it.jvmArgs("--enable-native-access=ALL-UNNAMED")
-            // Optional integration test against a real GTFS zip (see GtfsIntegrationTest).
-            it.systemProperty("gtfs.zip", System.getProperty("gtfs.zip") ?: "")
-        }
-    }
 }
 
 kotlin {
@@ -86,9 +77,4 @@ dependencies {
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)
 
-    testImplementation(platform(libs.junit.bom))
-    testImplementation(libs.junit.jupiter)
-    testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.sqlite.jdbc)
-    testRuntimeOnly(libs.junit.platform.launcher)
 }
