@@ -35,4 +35,17 @@ class ZipArchiveTest {
             assertEquals("abc", z.read("y.txt")!!.readUtf8())
         }
     }
+
+    /** More than 65535 entries: java.util.zip writes a ZIP64 end record. */
+    @Test fun zip64EndRecord() {
+        val f = File.createTempFile("many", ".zip").apply { deleteOnExit() }
+        ZipOutputStream(f.outputStream().buffered()).use { zo ->
+            repeat(70_000) { zo.putNextEntry(ZipEntry("e$it.txt")); zo.write("v$it".toByteArray()); zo.closeEntry() }
+        }
+        ZipArchive.open(FileSystem.SYSTEM, f.path.toPath()).use { z ->
+            assertEquals(70_000, z.names().size)
+            assertEquals("v0", z.read("e0.txt")!!.readUtf8())
+            assertEquals("v69999", z.read("e69999.txt")!!.readUtf8())
+        }
+    }
 }

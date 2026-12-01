@@ -11,6 +11,7 @@ import okio.BufferedSource
 import okio.Path
 import okio.Path.Companion.toPath
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -18,10 +19,11 @@ class RemindersTest {
     private class FakeAlarms : ReminderAlarms {
         val scheduled = mutableMapOf<String, LocalDateTime>()
         val withdrawn = mutableListOf<String>()
+        val notified = mutableListOf<Pair<String, Boolean>>()
         override val available = true
         override fun schedule(key: String, at: LocalDateTime) { scheduled[key] = at }
         override fun cancel(key: String) { scheduled.remove(key) }
-        override fun notify(r: Reminder, departure: LocalDateTime, cancelled: Boolean) = Unit
+        override fun notify(r: Reminder, departure: LocalDateTime, cancelled: Boolean) { notified += r.key to cancelled }
         override fun withdraw(key: String) { withdrawn += key }
         override fun canNotify() = true
     }
@@ -61,6 +63,38 @@ class RemindersTest {
         reminders().add(r)
         assertEquals(r, reminders().find(r.key))
         assertEquals(null, reminders().find("it:1:10|999|2020-01-01T00:00"))
+    }
+
+    @Test fun legacyStringSetIsMigrated() {
+        Reminders.migrateLegacy(settings, setOf(r.encode()))
+        assertEquals(r, reminders().find(r.key))
+    }
+
+    @Test fun legacyMigrationNeverOverwritesCurrentList() {
+        reminders().add(r)
+        val other = r.copy(line = "201")
+        Reminders.migrateLegacy(settings, setOf(other.encode()))
+        assertEquals(r, reminders().find(r.key))
+        assertEquals(null, reminders().find(other.key))
+    }
+
+    /** The alarm path: without live data a due reminder still fires (from the timetable) and is then done. */
+    @Test fun checkOfDueReminderNotifiesAndForgets() = kotlinx.coroutines.runBlocking {
+        val soon = r.copy(planned = nowLocal().truncatedToMinutes().plusMinutes(3))
+        reminders().add(soon)
+        reminders().check(soon.key)
+        assertEquals(listOf(soon.key to false), alarms.notified)
+        assertEquals(null, reminders().find(soon.key))
+        assertFalse(soon.key in alarms.scheduled)
+    }
+
+    @Test fun checkOfEarlyReminderReschedulesWithoutNotifying() = kotlinx.coroutines.runBlocking {
+        reminders().add(r)
+        alarms.scheduled.clear()
+        reminders().check(r.key)
+        assertTrue(alarms.notified.isEmpty())
+        assertTrue(r.key in alarms.scheduled)
+        assertEquals(r.planned, reminders().find(r.key)?.planned)
     }
 
     @Test fun encodingRoundTrips() {

@@ -130,7 +130,13 @@ class Reminders(private val sp: Settings, private val repo: Repository, val alar
         }
     }
 
-    private companion object {
-        const val KEY = "items"
+    companion object {
+        private const val KEY = "items"
+
+        /** 0.2 kept the reminders as a string set (key "list"), which only Android can read; it hands them over here. */
+        fun migrateLegacy(sp: Settings, legacy: Set<String>?) {
+            if (legacy.isNullOrEmpty() || sp.hasKey(KEY)) return
+            sp.putString(KEY, legacy.filter { Reminder.decode(it) != null }.joinToString("\n"))
+        }
     }
 }

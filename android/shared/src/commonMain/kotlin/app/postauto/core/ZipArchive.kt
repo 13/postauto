@@ -96,9 +96,10 @@ class ZipArchive private constructor(private val handle: FileHandle, private val
             if (locator >= 0 && tail.intLe(locator) == ZIP64_LOCATOR_SIG) {
                 val z = bytes(h, tail.longLe(locator + 8), 56)
                 if (z.readIntLe() != ZIP64_EOCD_SIG) throw IOException("bad zip64 end record")
-                z.skip(20)
-                count = z.readLongLe()
-                z.skip(8)
+                z.skip(20) // record size, versions, disk numbers
+                z.skip(8) // entries on this disk
+                count = z.readLongLe() // total entries
+                z.skip(8) // central directory size
                 cdOffset = z.readLongLe()
             }
             val cd = h.source(cdOffset).buffer()

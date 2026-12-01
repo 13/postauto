@@ -9,7 +9,15 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import io.ktor.utils.io.ByteChannel
+import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.io.IOException
+import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.assertThrows
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import okio.Path.Companion.toPath
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -78,6 +86,44 @@ class TimetableStoreTest {
         assertFalse(old.isStale(), "fresh import is not stale")
         old.update(force = false)
         assertEquals(emptyList<HttpMethod>(), requests, "fresh timetable: no request at all")
+    }
+
+    /** The JVM (desktop) engine has no read timeout: a server that stops sending must not hang the update forever. */
+    @Test fun stalledDownloadFailsInsteadOfHanging() = runBlocking {
+        val stalling = HttpClient(MockEngine { req ->
+            if (req.method == HttpMethod.Head) return@MockEngine respond(ByteArray(0), HttpStatusCode.OK)
+            val body = ByteChannel().apply { writeFully(ByteArray(100)); flush() } // never closed
+            respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, "1000000"))
+        })
+        val store = TimetableStore(dir.path.toPath() / "data", dir.path.toPath() / "cache", settings, http = stalling, stallTimeout = 300.milliseconds)
+        withTimeout(10.seconds) { assertThrows<IOException> { store.update(force = true) } }
+        assertNotNull(store.lastError.value)
+        assertEquals(null, store.progress.value)
+    }
+
+    /** A widget or screen querying while an update swaps the database must never see a closed connection. */
+    @Test fun queriesDuringUpdatesNeverFail() = runBlocking {
+        val s = store()
+        s.update(force = true)
+        val midnight = kotlinx.datetime.LocalDateTime(nowLocal().date, kotlinx.datetime.LocalTime(0, 0))
+        val stop = java.util.concurrent.atomic.AtomicBoolean(false)
+        val failures = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        var queries = 0
+        val reader = Thread {
+            while (!stop.get()) {
+                try {
+                    s.read { tt -> tt.departures("it:1:10", midnight, 1) }
+                    queries++
+                } catch (t: Throwable) {
+                    failures += t
+                }
+            }
+        }.apply { start() }
+        repeat(3) { s.update(force = true) }
+        stop.set(true)
+        reader.join()
+        assertTrue(failures.isEmpty(), "query failed during update: ${failures.firstOrNull()}")
+        assertTrue(queries > 0)
     }
 
     @Test fun isStaleWithoutTimetable() = assertTrue(store().isStale())

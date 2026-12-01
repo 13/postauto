@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
@@ -37,6 +38,7 @@ import okio.use
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.seconds
 
 /** Owns the on-device offline timetable: download, import, atomic swap, and open handle. */
 class TimetableStore(
@@ -46,6 +48,8 @@ class TimetableStore(
     private val sp: Settings,
     private val fs: FileSystem = FileSystem.SYSTEM,
     private val http: HttpClient = sharedHttpClient,
+    /** Longest silence tolerated mid-download (the JVM engine ignores socket timeouts). */
+    private val stallTimeout: Duration = 60.seconds,
 ) {
 
     sealed interface Status {
@@ -140,7 +144,9 @@ class TimetableStore(
         if (timetable == null) return false
         val known = sp.getLongOrNull(KEY_FEED_SIZE)?.takeIf { it > 0 } ?: return false
         return try {
-            val res = http.head(url) { timeout { connectTimeoutMillis = 15_000; socketTimeoutMillis = 15_000 } }
+            val res = withTimeoutOrNull(stallTimeout) {
+                http.head(url) { timeout { connectTimeoutMillis = 15_000; socketTimeoutMillis = 15_000 } }
+            } ?: return false
             res.status == HttpStatusCode.OK && res.contentLength() == known
         } catch (e: CancellationException) {
             throw e
@@ -170,8 +176,9 @@ class TimetableStore(
                 fs.delete(tmp)
                 fs.delete(dataDir / "timetable.tmp.db-journal")
                 openSql(tmp.toString()).use { sql ->
-                    // journal_mode returns a row, so run it as a query.
-                    sql.query("PRAGMA journal_mode=OFF") { }
+                    // Through execute (one step), not query: androidx.sqlite's Android driver (2.7.1) wraps journal_mode
+                    // statements and crashes when stepped past their single row.
+                    sql.execute("PRAGMA journal_mode=OFF")
                     sql.execute("PRAGMA synchronous=OFF")
                     ZipArchive.open(fs, zip).use { z ->
                         GtfsImporter(sql) { _progress.value = Progress(Phase.IMPORTING, it) }
@@ -213,7 +220,9 @@ class TimetableStore(
                 var done = 0L
                 var lastReport = 0L
                 while (true) {
-                    val n = channel.readAvailable(buf, 0, buf.size)
+                    // An IOException, not a cancellation: it must reach lastError like any other failure.
+                    val n = withTimeoutOrNull(stallTimeout) { channel.readAvailable(buf, 0, buf.size) }
+                        ?: throw IOException("download stalled")
                     if (n < 0) break
                     if (n == 0) continue
                     out.write(buf, 0, n)
