@@ -57,6 +57,12 @@ class RemindersTest {
         assertEquals(listOf(r.key), alarms.withdrawn)
     }
 
+    @Test fun findReturnsStoredReminderByKey() {
+        reminders().add(r)
+        assertEquals(r, reminders().find(r.key))
+        assertEquals(null, reminders().find("it:1:10|999|2020-01-01T00:00"))
+    }
+
     @Test fun encodingRoundTrips() {
         val x = r.copy(estimate = dep.plusMinutes(7), destination = "Meran\tBahnhof")
         assertEquals(x.copy(destination = "Meran Bahnhof"), Reminder.decode(x.encode()))

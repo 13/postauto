@@ -64,6 +64,8 @@ class Reminders(private val sp: Settings, private val repo: Repository, val alar
 
     fun canNotify(): Boolean = alarms.canNotify()
 
+    fun find(key: String): Reminder? = load().firstOrNull { it.key == key }
+
     fun add(r: Reminder) {
         save(load().filter { it.key != r.key } + r)
         // Decide right away (uses the planned time; the first check fetches live data).
