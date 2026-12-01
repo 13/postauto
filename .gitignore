@@ -13,3 +13,4 @@ android/keystore.properties
 *.jks
 *.keystore
 .idea/
+.superpowers/
