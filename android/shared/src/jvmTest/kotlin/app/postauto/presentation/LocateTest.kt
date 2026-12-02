@@ -27,6 +27,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
@@ -89,7 +92,11 @@ class LocateTest {
         vm = MainViewModel(graph, AppActions.None)
     }
 
-    @AfterEach fun tearDown() = Dispatchers.resetMain()
+    /** Work the view model started (e.g. loading departures after a pick) must end before Main is reset. */
+    @AfterEach fun tearDown() {
+        runBlocking { vm.viewModelScope.coroutineContext.job.cancelAndJoin() }
+        Dispatchers.resetMain()
+    }
 
     private fun settled(): NearbyState = runBlocking {
         withTimeout(5_000) { vm.nearby.first { it != NearbyState.Locating } }
