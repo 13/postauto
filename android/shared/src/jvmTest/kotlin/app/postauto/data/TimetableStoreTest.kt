@@ -315,6 +315,31 @@ class TimetableStoreTest {
         assertEquals(listOf(HttpMethod.Head), requests, "only the size check, no download")
     }
 
+    /**
+     * A size once rejected for shrinking, downloaded again by the expiry bypass and now rejected for another reason
+     * (here: the feed itself expired), must lose the bypass: otherwise every scheduled update downloads it again.
+     */
+    @Test fun shrinkThenExpiredRejectionOfSameSizeStopsDownloading() = runBlocking {
+        store().update(force = true)
+        meta("valid_to" to "20200101")
+        val yesterday = nowLocal().date.minus(1, kotlinx.datetime.DateTimeUnit.DAY)
+        val files = baseFiles().toMutableMap()
+        files["calendar.txt"] = "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
+            "D,1,1,1,1,1,1,1,20200101,${ymd(yesterday)}"
+        feed = feed(files)
+        settings.putLong("feed_size", feed.size + 1L)
+        settings.putLong("rejected_size", feed.size.toLong()) // size S, earlier rejected for shrinking
+        settings.putLong("shrink_size", feed.size.toLong())
+        settings.putInt("shrink_rejects", 1)
+        val s = store().also { it.open() }
+        requests.clear()
+        val e = assertThrows<FeedRejected> { s.update(force = false) }
+        assertTrue(e.message!!.contains("expired"), e.message)
+        val second = runCatching { s.update(force = false) }
+        assertEquals(listOf(HttpMethod.Head, HttpMethod.Get, HttpMethod.Head), requests, "one download, then skipped")
+        assertTrue(second.isSuccess, "a skipped update does not fail: ${second.exceptionOrNull()}")
+    }
+
     @Test fun expiredFeedRejected() = runBlocking {
         val yesterday = nowLocal().date.minus(1, kotlinx.datetime.DateTimeUnit.DAY)
         val files = baseFiles().toMutableMap()

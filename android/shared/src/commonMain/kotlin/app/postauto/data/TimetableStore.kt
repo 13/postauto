@@ -258,6 +258,10 @@ class TimetableStore(
                         val same = sp.getLongOrNull(KEY_SHRINK_SIZE) == size
                         sp.putLong(KEY_SHRINK_SIZE, size)
                         sp.putInt(KEY_SHRINK_REJECTS, if (same) (sp.getIntOrNull(KEY_SHRINK_REJECTS) ?: 0) + 1 else 1)
+                    } else {
+                        // Failed for another reason: no longer a shrink case, so the expiry bypass must not fetch it.
+                        sp.remove(KEY_SHRINK_SIZE)
+                        sp.remove(KEY_SHRINK_REJECTS)
                     }
                 }
                 if (e !is CancellationException) _lastError.value = e.message ?: e::class.simpleName
