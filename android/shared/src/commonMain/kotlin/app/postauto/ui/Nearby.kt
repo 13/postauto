@@ -1,5 +1,6 @@
 package app.postauto.ui
 
+import app.postauto.presentation.*
 import app.postauto.resources.*
 import app.postauto.core.*
 import androidx.compose.foundation.clickable
@@ -19,6 +20,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import org.jetbrains.compose.resources.stringResource
@@ -26,21 +30,26 @@ import androidx.compose.ui.unit.dp
 import app.postauto.core.Station
 
 /**
- * "Locate me": asks for location permission if needed, then runs [onLocate] with the platform locator.
- * Null where the platform cannot locate (the UI then hides the feature).
+ * "Locate me": asks for location permission if needed, then gets a position and hands it to the view model
+ * ([pickFor] = use the nearest stop directly). Null where the platform cannot locate (the UI hides the feature).
  */
 @Composable
-fun rememberLocationAction(onLocate: (Locator) -> Unit, onDenied: () -> Unit): (() -> Unit)? {
+fun rememberLocationAction(vm: MainViewModel, pickFor: PickTarget?): (() -> Unit)? {
     val locator = rememberLocator() ?: return null
-    val ask = rememberLocationPermission { granted -> if (granted) onLocate(locator) else onDenied() }
+    val scope = rememberCoroutineScope()
+    val ask = rememberLocationPermission { granted ->
+        if (granted) scope.locateWith(vm, locator, pickFor) else vm.locationDenied()
+    }
     return ask
 }
 
-/** "1,4 km" / "1.4 km": [separator] is the UI language's decimal separator. */
-fun formatDistance(m: Int, separator: String): String {
-    if (m < 1000) return "$m m"
-    val tenths = (m + 50) / 100
-    return "${tenths / 10}$separator${tenths % 10} km"
+/** Gets one position from [locator] and passes it to [vm] (ignored while a lookup is running). */
+fun CoroutineScope.locateWith(vm: MainViewModel, locator: Locator, pickFor: PickTarget?) {
+    if (!vm.locationRequested()) return
+    launch {
+        val p = locator.current()
+        if (p == null) vm.locationUnavailable() else vm.locate(p.lat, p.lon, pickFor)
+    }
 }
 
 @Composable

@@ -1,5 +1,6 @@
 package app.postauto.ui
 
+import app.postauto.presentation.*
 import app.postauto.resources.*
 import app.postauto.core.*
 import app.postauto.core.Notice
@@ -62,17 +63,7 @@ fun Mode.icon(): ImageVector = when (this) {
     else -> AppIcons.Bus
 }
 
-private val busPalette = listOf(
-    Color(0xFF2B4C7E), Color(0xFF00796B), Color(0xFF6A3FA0), Color(0xFFAD1457),
-    Color(0xFF2E7D32), Color(0xFF0277BD), Color(0xFF8D4E00), Color(0xFF455A64),
-)
-
-fun lineColor(line: String?, mode: Mode): Color = when (mode) {
-    Mode.TRAIN -> Color(0xFFB71C1C)
-    Mode.CABLEWAY -> Color(0xFF00695C)
-    Mode.WALK -> Color(0xFF616161)
-    else -> busPalette[(line ?: "").hashCode().absoluteValue % busPalette.size]
-}
+fun lineColor(line: String?, mode: Mode): Color = Color(lineColorArgb(line, mode))
 
 @Composable
 fun LineBadge(line: String?, mode: Mode, modifier: Modifier = Modifier) {

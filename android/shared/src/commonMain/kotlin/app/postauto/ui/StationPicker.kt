@@ -1,5 +1,6 @@
 package app.postauto.ui
 
+import app.postauto.presentation.*
 import app.postauto.resources.*
 import app.postauto.core.*
 import androidx.compose.foundation.clickable
@@ -35,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,12 +63,13 @@ fun StationPickerScreen(vm: MainViewModel, target: PickTarget) {
     val nearby by vm.nearby.collectAsStateWithLifecycle()
     val focus = remember { FocusRequester() }
     val locator = rememberLocator()
-    val locate = rememberLocationAction(onLocate = { vm.locate(it) }, onDenied = vm::locationDenied)
+    val locate = rememberLocationAction(vm, null)
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         focus.requestFocus()
         // Permission already given earlier: show nearby stops right away (last known position is instant).
-        if (locator?.hasPermission() == true) vm.locate(locator)
+        if (locator?.hasPermission() == true) scope.locateWith(vm, locator, null)
     }
     LaunchedEffect(q) {
         if (q.isBlank()) {

@@ -1,0 +1,38 @@
+package app.postauto.presentation
+
+import app.postauto.core.Mode
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.time.Duration.Companion.minutes
+
+class DisplayTest {
+    @Test fun countdownWithinAnHour() {
+        val now = LocalDateTime(2026, 12, 1, 10, 0, 30)
+        assertEquals(0, countdownMinutes(now, LocalDateTime(2026, 12, 1, 9, 59)))
+        assertEquals(0, countdownMinutes(now, LocalDateTime(2026, 12, 1, 10, 0)))
+        assertEquals(59, countdownMinutes(now, LocalDateTime(2026, 12, 1, 10, 59)))
+        assertNull(countdownMinutes(now, LocalDateTime(2026, 12, 1, 11, 0)))
+    }
+
+    @Test fun durationParts() = assertEquals(DurationParts(1, 5), 65.minutes.parts())
+
+    @Test fun dayKinds() {
+        val d = LocalDate(2026, 12, 31)
+        assertEquals(DayKind.TODAY, dayKind(d, d))
+        assertEquals(DayKind.TOMORROW, dayKind(LocalDate(2027, 1, 1), d))
+        assertEquals(DayKind.OTHER, dayKind(LocalDate(2026, 12, 30), d))
+    }
+
+    @Test fun lineColoursAreStable() {
+        assertEquals(0xFFB71C1C, lineColorArgb("R", Mode.TRAIN))
+        assertEquals(0xFF616161, lineColorArgb(null, Mode.WALK))
+        // "221".hashCode() = 49649 → 49649 % 8 = 1 → 0xFF00796B; same algorithm on JVM, Android and Kotlin/Native.
+        assertEquals(0xFF00796B, lineColorArgb("221", Mode.BUS))
+    }
+
+    @Test fun placeholders() =
+        assertEquals("Bus 221 um 10:05 · 50%", fillPlaceholders("Bus %1\$@ um %2\$s · 50%%", "221", "10:05"))
+}

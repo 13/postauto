@@ -1,6 +1,5 @@
-package app.postauto.core
+package app.postauto.presentation
 
-import app.postauto.ui.formatDistance
 import kotlin.test.assertEquals
 import kotlin.test.Test
 

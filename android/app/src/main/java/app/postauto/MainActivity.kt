@@ -11,8 +11,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.postauto.core.Station
 import app.postauto.data.Favorite
 import app.postauto.data.UpdateWorker
-import app.postauto.ui.AppActions
-import app.postauto.ui.MainViewModel
+import app.postauto.presentation.AppActions
+import app.postauto.presentation.MainViewModel
 import app.postauto.ui.PostautoApp
 import app.postauto.widget.updateAllWidgets
 import kotlinx.coroutines.launch

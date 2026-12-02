@@ -1,5 +1,6 @@
 package app.postauto.ui
 
+import app.postauto.presentation.*
 import app.postauto.resources.*
 import app.postauto.core.*
 import androidx.compose.foundation.background
@@ -158,7 +159,7 @@ fun HomeScreen(vm: MainViewModel) {
                 if (s.from == null) {
                     item {
                         val nearby by vm.nearby.collectAsStateWithLifecycle()
-                        val locate = rememberLocationAction(onLocate = { vm.locate(it, PickTarget.FROM) }, onDenied = vm::locationDenied)
+                        val locate = rememberLocationAction(vm, PickTarget.FROM)
                         EmptyState(recents, nearby, locate) { vm.pick(PickTarget.FROM, it) }
                     }
                     return@LazyColumn

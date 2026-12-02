@@ -1,4 +1,4 @@
-package app.postauto.ui
+package app.postauto.presentation
 
 import app.postauto.core.*
 import androidx.lifecycle.ViewModel
@@ -129,25 +129,34 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     private val _nearby = MutableStateFlow<NearbyState>(NearbyState.Idle)
     val nearby: StateFlow<NearbyState> = _nearby.asStateFlow()
 
-    /** Finds stops near the current position; with [pickFor], directly uses the nearest one. */
-    fun locate(locator: Locator, pickFor: PickTarget? = null) {
-        if (_nearby.value == NearbyState.Locating) return
+    /**
+     * The UI starts getting a position (permission granted). Returns false while a lookup is already running, so a
+     * second tap does nothing; the UI then calls [locate] with the fix or [locationUnavailable] without one.
+     */
+    fun locationRequested(): Boolean {
+        if (_nearby.value == NearbyState.Locating) return false
+        _nearby.value = NearbyState.Locating
+        return true
+    }
+
+    /** Stops near [lat]/[lon]; with [pickFor], directly uses the nearest one. */
+    fun locate(lat: Double, lon: Double, pickFor: PickTarget? = null) {
+        _nearby.value = NearbyState.Locating
         viewModelScope.launch {
-            _nearby.value = NearbyState.Locating
-            val loc = locator.current()
-            val result = if (loc == null) {
-                NearbyState.Failed(NearbyState.Reason.NO_LOCATION)
-            } else {
-                val stops = repo.nearby(loc.lat, loc.lon)
-                when {
-                    stops == null -> NearbyState.Failed(NearbyState.Reason.NO_TIMETABLE)
-                    stops.isEmpty() -> NearbyState.Failed(NearbyState.Reason.NONE_CLOSE)
-                    else -> NearbyState.Found(stops)
-                }
+            val stops = repo.nearby(lat, lon)
+            val result = when {
+                stops == null -> NearbyState.Failed(NearbyState.Reason.NO_TIMETABLE)
+                stops.isEmpty() -> NearbyState.Failed(NearbyState.Reason.NONE_CLOSE)
+                else -> NearbyState.Found(stops)
             }
             _nearby.value = result
             if (pickFor != null && result is NearbyState.Found) pick(pickFor, result.stops.first().first)
         }
+    }
+
+    /** No position could be obtained. */
+    fun locationUnavailable() {
+        _nearby.value = NearbyState.Failed(NearbyState.Reason.NO_LOCATION)
     }
 
     fun locationDenied() {

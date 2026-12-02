@@ -6,8 +6,8 @@ import app.postauto.core.log
 import app.postauto.data.AppGraph
 import app.postauto.data.IosPlatform
 import app.postauto.data.IosReminderAlarms
-import app.postauto.ui.AppActions
-import app.postauto.ui.MainViewModel
+import app.postauto.presentation.AppActions
+import app.postauto.presentation.MainViewModel
 import app.postauto.ui.PostautoApp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
