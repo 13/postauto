@@ -52,6 +52,9 @@ class Reminders(private val sp: Settings, private val repo: Repository, val alar
     private val _active = MutableStateFlow(load().map { it.key }.toSet())
     val active: StateFlow<Set<String>> = _active.asStateFlow()
 
+    /** Runs on every platform at app start, so finished reminders (e.g. on iOS, which has no boot hook) don't pile up. */
+    init { prunePast() }
+
     val available: Boolean get() = alarms.available
 
     /** One reminder per line, so the list survives in any key/value store. */

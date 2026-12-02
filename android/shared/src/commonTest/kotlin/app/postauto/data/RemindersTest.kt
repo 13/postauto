@@ -53,13 +53,23 @@ class RemindersTest {
 
     @Test fun pastRemindersPrunedOnReschedule() {
         val past = r.copy(planned = dep.plusMinutes(-120))
-        reminders().apply { add(r); add(past) }
-        alarms.cancelled.clear()
         val again = reminders()
+        again.add(r); again.add(past)
+        alarms.cancelled.clear()
         again.rescheduleAll()
         assertEquals(setOf(r.key), again.active.value)
         assertEquals(listOf(past.key), alarms.cancelled)
         assertEquals(setOf(r.key), reminders().active.value)
+    }
+
+    @Test fun pastRemindersPrunedWhenRemindersIsCreated() {
+        val past = r.copy(planned = dep.plusMinutes(-120))
+        reminders().apply { add(r); add(past) }
+        alarms.cancelled.clear()
+        val fresh = reminders()
+        assertEquals(setOf(r.key), fresh.active.value)
+        assertEquals(listOf(past.key), alarms.cancelled)
+        assertEquals(null, fresh.find(past.key))
     }
 
     @Test fun reminderDueDuringRebootIsKeptAndCheckedNow() {
