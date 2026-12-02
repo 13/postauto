@@ -82,7 +82,12 @@ fun nearbyProblemText(reason: NearbyState.Reason): String = stringResource(
 )
 
 /** "Nearby" section of the stop picker. */
-fun LazyListScope.nearbyItems(state: NearbyState, onLocate: (() -> Unit)?, onPick: (Station) -> Unit) {
+fun LazyListScope.nearbyItems(
+    state: NearbyState,
+    onLocate: (() -> Unit)?,
+    alertOf: @Composable (Station) -> String? = { null },
+    onPick: (Station) -> Unit,
+) {
     if (onLocate == null) return
     item {
         Text(
@@ -97,7 +102,7 @@ fun LazyListScope.nearbyItems(state: NearbyState, onLocate: (() -> Unit)?, onPic
         NearbyState.Locating -> item { ActionRow(stringResource(R.string.nearby_locating), busy = true) }
         is NearbyState.Failed -> item { ActionRow(nearbyProblemText(state.reason), onClick = onLocate) }
         is NearbyState.Found -> items(state.stops.take(5), key = { "n" + it.first.id }) { (st, m) ->
-            StationRow(st, Icons.Default.Place, trailing = formatDistance(m, stringResource(R.string.decimal_separator))) { onPick(st) }
+            StationRow(st, Icons.Default.Place, trailing = formatDistance(m, stringResource(R.string.decimal_separator)), alert = alertOf(st)) { onPick(st) }
         }
     }
 }

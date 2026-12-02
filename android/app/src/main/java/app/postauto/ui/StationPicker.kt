@@ -110,7 +110,7 @@ fun StationPickerScreen(vm: MainViewModel, target: PickTarget) {
     ) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize().imePadding()) {
             if (q.isBlank()) {
-                nearbyItems(nearby, locate) { vm.pick(target, it) }
+                nearbyItems(nearby, locate, alertOf = { pickerAlert(vm, it) }) { vm.pick(target, it) }
                 val favStations = favorites.flatMap { listOfNotNull(it.from, it.to) }.distinctBy { it.id }
                 if (favStations.isNotEmpty()) {
                     item { SectionTitle(stringResource(R.string.favorites)) }
