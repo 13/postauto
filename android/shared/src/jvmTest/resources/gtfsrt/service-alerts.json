@@ -1,0 +1,199 @@
+{
+ "header": {
+  "gtfs_realtime_version": "2.0",
+  "incrementality": "FULL_DATASET",
+  "timestamp": 1796246580
+ },
+ "entity": [
+  {
+   "id": "2026-4571434",
+   "alert": {
+    "active_period": [
+     {
+      "start": 1792361100,
+      "end": 1797634680
+     }
+    ],
+    "informed_entity": [
+     {
+      "stop_id": "it:22021:1217:0:7095"
+     }
+    ],
+    "cause": "CONSTRUCTION",
+    "effect": "NO_SERVICE",
+    "header_text": {
+     "translation": [
+      {
+       "text": "Baustelle",
+       "language": "de"
+      },
+      {
+       "text": "Construction site",
+       "language": "en"
+      },
+      {
+       "text": "Cantiere",
+       "language": "it"
+      },
+      {
+       "text": "Cunstruziun",
+       "language": "lld"
+      }
+     ]
+    },
+    "severity_level": "INFO"
+   }
+  },
+  {
+   "id": "2026-4571438",
+   "alert": {
+    "active_period": [
+     {
+      "start": 1793315100
+     }
+    ],
+    "informed_entity": [
+     {
+      "route_id": "21-308-26a-3"
+     },
+     {
+      "route_id": "21-308-26a-4"
+     },
+     {
+      "route_id": "21-308-26a-5"
+     },
+     {
+      "route_id": "21-308-26a-3"
+     },
+     {
+      "route_id": "21-308-26a-4"
+     },
+     {
+      "route_id": "21-308-26a-5"
+     }
+    ],
+    "cause": "CONSTRUCTION",
+    "effect": "UNKNOWN_EFFECT",
+    "header_text": {
+     "translation": [
+      {
+       "text": "Baustelle",
+       "language": "de"
+      },
+      {
+       "text": "Cantiere",
+       "language": "it"
+      }
+     ]
+    },
+    "severity_level": "INFO"
+   }
+  },
+  {
+   "id": "2026-4571796",
+   "alert": {
+    "active_period": [
+     {
+      "start": 1796484600,
+      "end": 1796493600
+     }
+    ],
+    "informed_entity": [
+     {
+      "stop_id": "it:22021:1527:0:8350"
+     },
+     {
+      "stop_id": "it:22021:1531:0:80000"
+     },
+     {
+      "stop_id": "it:22021:1529:0:80004"
+     },
+     {
+      "stop_id": "it:22021:1529:0:80005"
+     },
+     {
+      "stop_id": "it:22021:1527:0:8349"
+     },
+     {
+      "stop_id": "it:22021:1531:0:80002"
+     }
+    ],
+    "cause": "OTHER_CAUSE",
+    "effect": "DETOUR",
+    "header_text": {
+     "translation": [
+      {
+       "text": "Fest",
+       "language": "de"
+      },
+      {
+       "text": "Event",
+       "language": "en"
+      },
+      {
+       "text": "Evento",
+       "language": "it"
+      },
+      {
+       "text": "Fiast",
+       "language": "lld"
+      }
+     ]
+    },
+    "severity_level": "INFO"
+   }
+  },
+  {
+   "id": "noperiod",
+   "alert": {
+    "informed_entity": [
+     {
+      "stop_id": "it:22021:1842:0:7553"
+     }
+    ],
+    "cause": "CONSTRUCTION",
+    "effect": "UNKNOWN_EFFECT",
+    "header_text": {
+     "translation": [
+      {
+       "text": "Baustelle",
+       "language": "de"
+      },
+      {
+       "text": "Construction site",
+       "language": "en"
+      },
+      {
+       "text": "Cantiere",
+       "language": "it"
+      },
+      {
+       "text": "Cunstruziun",
+       "language": "lld"
+      }
+     ]
+    },
+    "severity_level": "INFO"
+   }
+  },
+  {
+   "id": "broken",
+   "alert": {
+    "active_period": [
+     {
+      "start": 1792361100,
+      "end": 1797634680
+     }
+    ],
+    "informed_entity": [
+     {
+      "stop_id": "it:22021:1217:0:7095"
+     }
+    ],
+    "cause": "CONSTRUCTION",
+    "effect": "NO_SERVICE",
+    "severity_level": "INFO"
+   }
+  }
+ ]
+}
