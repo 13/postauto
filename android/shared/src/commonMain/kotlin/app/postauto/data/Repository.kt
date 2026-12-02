@@ -326,14 +326,19 @@ class Repository(
     }
 
     private val vehicleMutex = Mutex()
-    private var vehicleCache: Pair<TimeSource.Monotonic.ValueTimeMark, Feed<VehiclePosition>>? = null
+    /** Last download attempt; a null feed is a failure, also kept for [VEHICLE_CACHE]. */
+    private var vehicleCache: Pair<TimeSource.Monotonic.ValueTimeMark, Feed<VehiclePosition>?>? = null
 
-    /** Vehicle positions, shared for [VEHICLE_CACHE] so the legs of one ride need one download. */
+    /** Vehicle positions, shared for [VEHICLE_CACHE] so the legs of one ride need one download (also after a failure). */
     private suspend fun vehicles(): Feed<VehiclePosition>? = vehicleMutex.withLock {
         vehicleCache?.let { (mark, feed) -> if (mark.elapsedNow() < VEHICLE_CACHE) return@withLock feed }
-        fetchRealtime("vehicle positions", LIVE_DEADLINE_MS) { realtime.vehicles() }
-            ?.also { vehicleCache = TimeSource.Monotonic.markNow() to it }
+        val feed = fetchRealtime("vehicle positions", LIVE_DEADLINE_MS) { realtime.vehicles() }
+        vehicleCache = TimeSource.Monotonic.markNow() to feed
+        feed
     }
+
+    /** Forgets the cached vehicle download or failure, so the next lookup asks again (tests do not wait 20 s). */
+    internal suspend fun expireVehicleCache() = vehicleMutex.withLock { vehicleCache = null }
 
     suspend fun vehicleFor(d: Departure): VehicleView? =
         vehicleFor(d.offlineRef, d.stationId, d.line, d.mode, d.planned)

@@ -88,6 +88,14 @@ class EfaParserTest {
         assertEquals(4, EfaParser.departures(body, "it:22021:468").size)
     }
 
+    @Test fun departuresAndNoticesFromOneParse() {
+        val body = javaClass.getResource("/efa/dm_bozen_notices.json")!!.readText()
+        val live = EfaParser.parseDepartureResponse(body, "it:22021:468")
+        assertEquals(EfaParser.departures(body, "it:22021:468"), live.items)
+        assertEquals(EfaParser.notices(body), live.notices)
+        assertTrue(live.items.isNotEmpty() && live.notices.isNotEmpty())
+    }
+
     @Test fun noNoticesInPlainBoard() {
         val body = javaClass.getResource("/efa/dm_dorf_tirol.json")!!.readText()
         assertTrue(EfaParser.notices(body).isEmpty())

@@ -3,7 +3,6 @@ package app.postauto.core
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -84,7 +83,7 @@ class RealtimeClient(
             header("Accept", "application/json")
         }
         if (res.status != HttpStatusCode.OK) throw IOException("GTFS-RT HTTP ${res.status.value}")
-        return res.bodyAsText()
+        return res.boundedText()
     }
 }
 

@@ -164,6 +164,9 @@ class RealtimeViewModelTest {
         }
     }
 
+    /** A failed vehicle download is cached for 20 s (real time); tests forget it to let the next poll ask again. */
+    private fun expireVehicles() = runBlocking { graph.repository.expireVehicleCache() }
+
     /** Lets Main run for a while without a condition (to show that something does *not* happen). */
     private fun idle() {
         repeat(40) { scheduler.runCurrent(); Thread.sleep(5) }
@@ -198,7 +201,7 @@ class RealtimeViewModelTest {
     @Test fun pollingStartsAndStopsWithSheet() {
         board()
         val d = vm.state.value.departures.first { it.line == "221" }
-        // A failed fetch is not cached, so every poll is one request.
+        // A failed fetch is cached for 20 s like a success; the test expires it before each poll.
         vm.showDetails(d)
         settle { count("vehicle-positions") == 1 && vm.details.value?.loading == false }
         assertTrue(vm.details.value!!.vehicles.isEmpty())
@@ -206,6 +209,7 @@ class RealtimeViewModelTest {
         assertEquals(1, count("vehicle-positions")) // nothing more before 30 s
 
         bodies["vehicle-positions"] = positions("it:1:1:0:1")
+        expireVehicles()
         scheduler.advanceTimeBy(30_000)
         settle { vm.details.value?.vehicles?.isNotEmpty() == true }
         assertEquals(2, count("vehicle-positions"))
@@ -255,8 +259,10 @@ class RealtimeViewModelTest {
         val d = vm.state.value.departures.first { it.line == "221" }
         vm.showDetails(d)
         settle { count("vehicle-positions") == 1 }
+        expireVehicles()
         vm.showDetails(d) // starts its own poll right away, the old one is gone
         settle { count("vehicle-positions") == 2 }
+        expireVehicles()
         scheduler.advanceTimeBy(30_000)
         settle { count("vehicle-positions") == 3 }
         idle()
@@ -416,12 +422,14 @@ class RealtimeViewModelTest {
         vm.showDetails(d)
         settle { count("vehicle-positions") == 1 && vm.details.value?.loading == false }
         bodies["vehicle-positions"] = "not json {"
+        expireVehicles()
         scheduler.advanceTimeBy(30_000)
         settle { count("vehicle-positions") == 2 }
         idle()
         assertTrue(vm.details.value!!.vehicles.isEmpty())
         assertTrue(vm.details.value!!.legs.first().second.isNotEmpty())
         assertNull(vm.state.value.problem)
+        expireVehicles()
         scheduler.advanceTimeBy(30_000)
         settle { count("vehicle-positions") == 3 } // still polling
     }
