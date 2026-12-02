@@ -62,14 +62,28 @@ class RemindersTest {
         assertEquals(setOf(r.key), reminders().active.value)
     }
 
-    @Test fun pastRemindersPrunedWhenRemindersIsCreated() {
-        val past = r.copy(planned = dep.plusMinutes(-120))
+    @Test fun remindersLongPastArePrunedWhenRemindersIsCreated() {
+        val past = r.copy(planned = nowLocal().truncatedToMinutes().plusMinutes(-180))
         reminders().apply { add(r); add(past) }
         alarms.cancelled.clear()
         val fresh = reminders()
         assertEquals(setOf(r.key), fresh.active.value)
         assertEquals(listOf(past.key), alarms.cancelled)
         assertEquals(null, fresh.find(past.key))
+    }
+
+    /**
+     * A late check alarm (inexact, or held back by Doze) may start a cold process well after the departure: the
+     * construction-time prune must leave that reminder to its check(), which still notifies a delayed bus.
+     */
+    @Test fun reminderHalfAnHourPastSurvivesConstructionForItsLateCheck() {
+        val late = r.copy(planned = nowLocal().truncatedToMinutes().plusMinutes(-30))
+        reminders().add(late)
+        alarms.cancelled.clear()
+        val coldStart = reminders()
+        assertEquals(setOf(late.key), coldStart.active.value)
+        assertEquals(late, coldStart.find(late.key))
+        assertEquals(emptyList(), alarms.cancelled)
     }
 
     @Test fun reminderDueDuringRebootIsKeptAndCheckedNow() {

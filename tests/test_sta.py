@@ -121,6 +121,16 @@ class ServeTest(unittest.TestCase):
         self.assertEqual(s.recv(10), b"")
 
 
+class ServeStartTest(unittest.TestCase):
+    def test_missing_db_exits_before_serving(self):
+        missing = os.path.join(tempfile.mkdtemp(), "none.sqlite")
+        with mock.patch.object(sta, "DB_PATH", missing), mock.patch.object(sta, "make_server") as make:
+            with self.assertRaises(SystemExit) as cm:
+                sta.serve("127.0.0.1", 0)
+        self.assertIn("No database", str(cm.exception.code))
+        make.assert_not_called()
+
+
 class HarvestTest(unittest.TestCase):
     def test_acceptable(self):
         import harvest_names as h

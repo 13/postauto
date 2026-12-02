@@ -492,6 +492,8 @@ def make_server(host: str, port: int, offline_only: bool = False) -> BoundedThre
 
 
 def serve(host: str, port: int, offline_only: bool = False):
+    # Fail fast: inside a request thread db()'s SystemExit would only end that thread, not the server.
+    db().close()
     srv = make_server(host, port, offline_only)
     print(f"Serving on http://{host}:{port}/", file=sys.stderr)
     srv.serve_forever()
