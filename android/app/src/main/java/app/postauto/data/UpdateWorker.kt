@@ -24,12 +24,24 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val force = inputData.getBoolean(KEY_FORCE, false)
         return try {
             store.update(force)
+            refreshAlertsQuietly()
             Result.success()
         } catch (e: CancellationException) {
             throw e // stopped by WorkManager (e.g. constraints changed): it reschedules us itself
         } catch (e: Exception) {
             Log.w(TAG, "timetable update failed (attempt ${runAttemptCount + 1})", e)
             if (runAttemptCount < 3) Result.retry() else Result.failure()
+        }
+    }
+
+    /** Keeps the stored alerts fresh; never changes the outcome of the work. */
+    private suspend fun refreshAlertsQuietly() {
+        try {
+            (applicationContext as PostautoApp).repository.refreshAlerts()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "alert refresh failed", e)
         }
     }
 
