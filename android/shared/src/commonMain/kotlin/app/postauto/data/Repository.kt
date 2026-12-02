@@ -383,7 +383,7 @@ class Repository(
             val legs = c.legs.map { leg ->
                 val r = tt.resolve(leg.offlineRef, leg.from.stationId, leg.line, leg.mode, leg.from.depPlanned) ?: return@map leg
                 val dep = delayAt(r.key, r.ref.fromSeq, feed)
-                val arr = r.ref.toSeq?.let { delayAt(r.key, it, feed) }
+                val arr = r.ref.toSeq?.let { delayAt(r.key, it, feed, arrival = true) }
                 val depAt = dep?.let { leg.from.depPlanned?.plus(it) }
                 val arrAt = arr?.let { leg.to.arrPlanned?.plus(it) }
                 val cancelled = dep?.cancelled == true || arr?.cancelled == true

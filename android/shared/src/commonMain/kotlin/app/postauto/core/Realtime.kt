@@ -41,13 +41,18 @@ fun stopsAway(boardingSeq: Int, v: VehicleState, stations: List<TripStation>): I
 
 data class RtDelay(val delaySeconds: Int?, val cancelled: Boolean)
 
-fun delayAt(key: TripKey, seq: Int, feed: Feed<TripUpdate>): RtDelay? {
+/**
+ * Delay at stop [seq]: its own update, else the last earlier one (GTFS-RT propagation). Departure delay first; for
+ * an [arrival] the stop's own arrival delay first (an earlier stop's departure delay is what propagates).
+ */
+fun delayAt(key: TripKey, seq: Int, feed: Feed<TripUpdate>, arrival: Boolean = false): RtDelay? {
     val u = feed.items.firstOrNull {
         it.tripId == key.tripId && it.routeId == key.routeId && it.startDate == key.serviceDay
     } ?: return null
     if (u.cancelled || u.stops.any { it.seq == seq && it.skipped }) return RtDelay(null, true)
-    val s = u.stops.firstOrNull { it.seq == seq }
-        ?: u.stops.filter { it.seq != null && it.seq < seq }.maxByOrNull { it.seq!! }
+    val own = u.stops.firstOrNull { it.seq == seq }
+    if (own != null && arrival) return RtDelay(own.arrivalDelay ?: own.departureDelay, false)
+    val s = own ?: u.stops.filter { it.seq != null && it.seq < seq }.maxByOrNull { it.seq!! }
     return RtDelay(s?.let { it.departureDelay ?: it.arrivalDelay }, false)
 }
 

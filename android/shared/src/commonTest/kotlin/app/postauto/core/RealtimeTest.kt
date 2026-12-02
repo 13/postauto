@@ -96,6 +96,15 @@ class RealtimeTest {
         assertNull(delayAt(TripKey("X", "R1", day), 2, f))
     }
 
+    @Test fun arrivalDelayPreferredForArrival() {
+        val f = Feed(t(10, 0), listOf(tu(false, su(2, dep = 120, arr = 60), su(5, arr = 300))))
+        assertEquals(RtDelay(60, false), delayAt(key, 2, f, arrival = true))
+        assertEquals(RtDelay(300, false), delayAt(key, 5, f, arrival = true))
+        // Propagated from an earlier stop: that stop's departure delay carries on.
+        assertEquals(RtDelay(120, false), delayAt(key, 4, f, arrival = true))
+        assertEquals(RtDelay(120, false), delayAt(TripKey("T1", "R1", day), 2, Feed(t(10, 0), listOf(tu(false, su(2, dep = 120)))), arrival = true))
+    }
+
     @Test fun delayCancelledTripAndSkippedStop() {
         assertEquals(RtDelay(null, true), delayAt(key, 3, Feed(t(10, 0), listOf(tu(true)))))
         val f = Feed(t(10, 0), listOf(tu(false, su(2, dep = 60), su(3, skipped = true))))

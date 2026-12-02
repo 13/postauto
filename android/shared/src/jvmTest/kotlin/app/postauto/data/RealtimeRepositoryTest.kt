@@ -300,6 +300,20 @@ class RealtimeRepositoryTest {
         assertNotNull(c.delaysAt)
     }
 
+    @Test fun backupDelaysConnectionArrivalPrefersArrivalDelay() = runBlocking {
+        bodies["XML_TRIP_REQUEST2"] = null
+        bodies["trip-updates"] = """
+            {"header":{"gtfs_realtime_version":"2.0","timestamp":${epoch(nowLocal())}},"entity":[
+              {"id":"u1","trip_update":{"trip":{"trip_id":"t1","route_id":"r","start_date":"$ymd"},
+                "stop_time_update":[
+                  {"stop_sequence":2,"stop_id":"it:1:2:0:1","departure":{"delay":120}},
+                  {"stop_sequence":4,"stop_id":"it:1:4:0:1","arrival":{"delay":60},"departure":{"delay":180}}]}}]}
+        """
+        val leg = repo.connections("it:1:3", "it:1:4", at).items.first().legs.first()
+        assertEquals(leg.from.depPlanned!!.plusMinutes(2), leg.from.depEstimated)
+        assertEquals(leg.to.arrPlanned!!.plusMinutes(1), leg.to.arrEstimated)
+    }
+
     @Test fun backupDelaysFeedDownLeavesBoard() = runBlocking {
         bodies["XML_DM_REQUEST"] = null
         bodies["trip-updates"] = null
