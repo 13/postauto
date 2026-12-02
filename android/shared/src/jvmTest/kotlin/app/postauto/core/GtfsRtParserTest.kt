@@ -81,5 +81,40 @@ class GtfsRtParserTest {
         assertThrows(Exception::class.java) { GtfsRtParser.vehicles("{") }
         assertThrows(Exception::class.java) { GtfsRtParser.tripUpdates("{") }
         assertThrows(Exception::class.java) { GtfsRtParser.alerts("{") }
+        // valid JSON, but not a feed object
+        assertThrows(Exception::class.java) { GtfsRtParser.vehicles("[]") }
+        assertThrows(Exception::class.java) { GtfsRtParser.tripUpdates("[]") }
+        assertThrows(Exception::class.java) { GtfsRtParser.alerts("[]") }
+    }
+
+    private fun vehicle(id: String, startDate: String) =
+        """{"id":"$id","vehicle":{"trip":{"trip_id":"t$id","route_id":"r","start_date":"$startDate"},""" +
+            """"stop_id":"s","current_status":"STOPPED_AT","timestamp":1796246555}}"""
+
+    @Test fun malformedStartDateSkipsOnlyThatVehicle() {
+        val body = """{"header":{"timestamp":1796246580},"entity":[${vehicle("1", "2026-12-02")},${vehicle("2", "20261202")},${vehicle("3", "20261342")}]}"""
+        assertEquals(listOf("t2"), GtfsRtParser.vehicles(body).items.map { it.tripId })
+    }
+
+    @Test fun nonObjectEntitiesAreSkipped() {
+        val body = """{"header":{"timestamp":1796246580},"entity":["oops",42,null,[],${vehicle("2", "20261202")}]}"""
+        assertEquals(listOf("t2"), GtfsRtParser.vehicles(body).items.map { it.tripId })
+        assertEquals(0, GtfsRtParser.tripUpdates(body).items.size)
+        assertEquals(0, GtfsRtParser.alerts(body).items.size)
+    }
+
+    @Test fun wrongTypedFieldsDegradeToNullNotFailure() {
+        // Non-numeric stop_sequence / delay are read as absent; the update and the feed survive.
+        val body = """{"header":{"timestamp":1796246580},"entity":[
+            {"id":"a","trip_update":{"trip":{"trip_id":"t1","route_id":"r","start_date":"20261202"},
+              "stop_time_update":[{"stop_sequence":"x","stop_id":"s1","arrival":{"delay":"late"},"departure":{"delay":60}},
+                                  {"stop_sequence":2,"stop_id":"s2","arrival":"oops"}]}},
+            {"id":"b","trip_update":{"trip":{"trip_id":"t2","route_id":"r","start_date":"20261202"},"stop_time_update":"nope"}}
+        ]}"""
+        val items = GtfsRtParser.tripUpdates(body).items
+        assertEquals(listOf("t1", "t2"), items.map { it.tripId })
+        assertEquals(StopUpdate(null, "s1", null, 60, false), items[0].stops[0])
+        assertEquals(StopUpdate(2, "s2", null, null, false), items[0].stops[1])
+        assertTrue(items[1].stops.isEmpty())
     }
 }
