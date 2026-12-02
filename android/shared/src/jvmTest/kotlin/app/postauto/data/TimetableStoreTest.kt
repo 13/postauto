@@ -230,6 +230,16 @@ class TimetableStoreTest {
         assertEquals(e.message, s.lastError.value)
     }
 
+    @Test fun interruptedFlagIsClearedByTheNextSuccessfulUpdate() = runBlocking {
+        val s = storeWithBigHistory("valid_to" to "20200101")
+        assertEquals(false, s.interrupted.value)
+        s.markInterrupted()
+        assertEquals(true, s.interrupted.value)
+        assertEquals(null, s.lastError.value)
+        s.update(force = true)
+        assertEquals(false, s.interrupted.value)
+    }
+
     @Test fun shrunkFeedAcceptedWhenCurrentExpired() = runBlocking {
         val s = storeWithBigHistory("valid_to" to "20200101")
         s.update(force = true)

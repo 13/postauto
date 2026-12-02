@@ -17,6 +17,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -44,7 +45,8 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             Result.success()
         } catch (e: CancellationException) {
             // Stopped by WorkManager (e.g. constraints changed): it reschedules us itself.
-            store.markInterrupted()
+            val reason = if (Build.VERSION.SDK_INT >= 31) stopReason else null
+            if (shouldMarkInterrupted(Build.VERSION.SDK_INT, reason, store.progress.value != null)) store.markInterrupted()
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "timetable update failed (attempt ${runAttemptCount + 1})", e)
@@ -130,3 +132,10 @@ internal fun updateForegroundInfo(context: Context, id: Int, progress: Float?): 
         ForegroundInfo(id, n)
     }
 }
+
+/**
+ * Only a stop by the system deserves "will be retried". Below API 31 the reason is unknown, and a cancel by the app
+ * (REPLACE by "Download now") is the user's own doing. Another running update means this worker is stale.
+ */
+internal fun shouldMarkInterrupted(sdk: Int, stopReason: Int?, otherUpdateRunning: Boolean): Boolean =
+    sdk >= 31 && stopReason != null && stopReason != WorkInfo.STOP_REASON_CANCELLED_BY_APP && !otherUpdateRunning

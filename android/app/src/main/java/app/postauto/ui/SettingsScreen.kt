@@ -44,6 +44,7 @@ fun SettingsScreen(vm: MainViewModel) {
     val status by vm.dataStatus.collectAsStateWithLifecycle()
     val progress by vm.dataProgress.collectAsStateWithLifecycle()
     val error by vm.dataError.collectAsStateWithLifecycle()
+    val interrupted by vm.dataInterrupted.collectAsStateWithLifecycle()
     val wifiOnly by vm.wifiOnly.collectAsStateWithLifecycle()
 
     Scaffold(
@@ -83,6 +84,10 @@ fun SettingsScreen(vm: MainViewModel) {
                 error?.let {
                     Spacer(Modifier.height(8.dp))
                     Text(stringResource(R.string.update_failed, it), color = StatusColors.late(), style = MaterialTheme.typography.bodySmall)
+                }
+                if (interrupted && error == null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(stringResource(R.string.update_interrupted), color = StatusColors.late(), style = MaterialTheme.typography.bodySmall)
                 }
                 Spacer(Modifier.height(12.dp))
                 FilledTonalButton(onClick = vm::downloadTimetable, enabled = progress == null) {

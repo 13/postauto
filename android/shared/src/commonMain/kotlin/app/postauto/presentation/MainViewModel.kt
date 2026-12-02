@@ -100,6 +100,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     val dataStatus = repo.store.status
     val dataProgress = repo.store.progress
     val dataError = repo.store.lastError
+    val dataInterrupted = repo.store.interrupted
     val wifiOnly = prefs.wifiOnly
     val scheduledUpdates get() = actions.scheduledUpdates
 

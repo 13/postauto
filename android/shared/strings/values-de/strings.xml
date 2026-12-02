@@ -96,6 +96,7 @@
     </plurals>
     <string name="reminder_channel">Abfahrts-Erinnerungen</string>
     <string name="update_channel">Fahrplan-Download</string>
+    <string name="update_interrupted">Download vom System gestoppt – er wird automatisch wiederholt.</string>
     <string name="update_notification">Fahrplan wird geladen…</string>
     <string name="reminder_text">Abfahrt um %1$s ab %2$s</string>
     <string name="reminder_cancelled">Die Fahrt um %1$s ab %2$s fällt aus</string>

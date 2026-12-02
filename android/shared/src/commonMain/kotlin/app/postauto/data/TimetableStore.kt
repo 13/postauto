@@ -93,6 +93,11 @@ class TimetableStore(
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
+    private val _interrupted = MutableStateFlow(false)
+
+    /** The last download was stopped from outside (e.g. by the system) and will be retried. The UI supplies the text. */
+    val interrupted: StateFlow<Boolean> = _interrupted.asStateFlow()
+
     /** Called whenever a new timetable was opened (to rebuild search index etc.). */
     var onOpened: (OfflineTimetable) -> Unit = {}
 
@@ -188,9 +193,9 @@ class TimetableStore(
         }
     }
 
-    /** The download was stopped from outside (e.g. WorkManager); it will be retried. lastError is shown as plain text. */
+    /** The download was stopped from outside (e.g. WorkManager); it will be retried. Cleared by the next update. */
     fun markInterrupted() {
-        _lastError.value = "The timetable download was stopped and will be retried."
+        _interrupted.value = true
     }
 
     /** Downloads the GTFS feed and rebuilds the database. Safe to call concurrently (second caller waits). */
@@ -207,6 +212,7 @@ class TimetableStore(
             var size = 0L
             try {
                 _lastError.value = null
+                _interrupted.value = false
                 _progress.value = Progress(Phase.DOWNLOADING, null)
                 fs.createDirectories(cacheDir)
                 size = download(url, zip) { _progress.value = Progress(Phase.DOWNLOADING, it) }
@@ -234,6 +240,7 @@ class TimetableStore(
                 swap(null)
                 fs.atomicMove(tmp, dbFile)
                 openLocked()
+                _interrupted.value = false
                 sp.putLong(KEY_FEED_SIZE, size)
                 sp.remove(KEY_CHECKED_AT)
                 sp.remove(KEY_REJECTED_SIZE)

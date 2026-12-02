@@ -98,6 +98,7 @@
     </plurals>
     <string name="reminder_channel">Promemoria partenze</string>
     <string name="update_channel">Download orario</string>
+    <string name="update_interrupted">Download interrotto dal sistema – verrà ripetuto automaticamente.</string>
     <string name="update_notification">Scaricamento orario…</string>
     <string name="reminder_text">Parte alle %1$s da %2$s</string>
     <string name="reminder_cancelled">La corsa delle %1$s da %2$s è soppressa</string>

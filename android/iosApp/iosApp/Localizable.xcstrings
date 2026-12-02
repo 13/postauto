@@ -2190,6 +2190,29 @@
         }
       }
     },
+    "update_interrupted" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download vom System gestoppt – er wird automatisch wiederholt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download stopped by the system – it will be retried automatically."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download interrotto dal sistema – verrà ripetuto automaticamente."
+          }
+        }
+      }
+    },
     "update_notification" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -97,6 +97,7 @@
     </plurals>
     <string name="reminder_channel">Departure reminders</string>
     <string name="update_channel">Timetable download</string>
+    <string name="update_interrupted">Download stopped by the system – it will be retried automatically.</string>
     <string name="update_notification">Downloading timetable…</string>
     <string name="reminder_text">Departs at %1$s from %2$s</string>
     <string name="reminder_cancelled">The %1$s from %2$s is cancelled</string>
