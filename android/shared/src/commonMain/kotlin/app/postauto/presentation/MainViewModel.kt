@@ -333,7 +333,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
                         isEmpty = { it.items.isEmpty() },
                     )
                 }
-                if (outcome == LoadOutcome.Offline && efaFailed) {
+                if (outcome == LoadOutcome.Offline && efaFailed) quietly("backup delays") {
                     // Only onto the same board, still on screen, of the newest load (load more may have added rows).
                     shownDepartures?.let { b ->
                         val delayed = repo.backupDepartures(from.id, s.time)
@@ -428,6 +428,16 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         )
     }
 
+    /** Best-effort work: logs and returns null on failure instead of crashing the scope. */
+    private suspend fun <T> quietly(what: String, block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        log("$what failed (${e.message})")
+        null
+    }
+
     /**
      * Shows [initial], then its stops. While the sheet stays open and the device is online, the vehicle of each ride
      * leg ([rides], by leg index) is looked up now and every [VEHICLE_POLL_MS]; only for rides planned today, since
@@ -446,8 +456,8 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         val poll = rides.values.any { it.from.depPlanned?.date == today || it.to.arrPlanned?.date == today }
         detailsJob = viewModelScope.launch {
             launch {
-                val legs = stops()
-                _details.update { it?.copy(legs = legs, loading = false) }
+                val legs = quietly("stops") { stops() }
+                _details.update { if (legs == null) it?.copy(loading = false) else it?.copy(legs = legs, loading = false) }
             }
             if (!poll) return@launch
             while (isActive) {

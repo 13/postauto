@@ -22,6 +22,7 @@ import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -100,6 +101,9 @@ class RealtimeViewModelTest {
     private val bodies = ConcurrentHashMap<String, String>()
     private val requests = ConcurrentHashMap<String, AtomicInteger>()
 
+    /** A feed whose gate is set answers only once the gate is completed. */
+    private val gates = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+
     /** What was on screen when trip updates were requested. */
     @Volatile private var sourceAtTripUpdates: Source? = null
 
@@ -120,6 +124,7 @@ class RealtimeViewModelTest {
             ?: return respond(gtfs, HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, gtfs.size.toString()))
         requests.getOrPut(key) { AtomicInteger() }.incrementAndGet()
         if (key == "trip-updates") sourceAtTripUpdates = if (::vm.isInitialized) vm.state.value.source else null
+        gates[key]?.let { runBlocking { it.await() } }
         val body = bodies[key] ?: return respond("boom", HttpStatusCode.InternalServerError)
         return respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
     }
@@ -304,6 +309,34 @@ class RealtimeViewModelTest {
         assertEquals(1, count("trip-updates"))
         assertNull(vm.state.value.delaysAt)
         assertNull(vm.state.value.problem)
+    }
+
+    @Test fun secondPhaseFailureKeepsFirstBoard() {
+        val uncaught = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        val thread = Thread.currentThread()
+        val previous = thread.uncaughtExceptionHandler
+        thread.uncaughtExceptionHandler = Thread.UncaughtExceptionHandler { _, e -> uncaught += e }
+        try {
+            // The EFA answer is held (it will be a failure) while the timetable disappears: the first board is
+            // already shown, then the second phase's offline read throws.
+            val gate = CompletableDeferred<Unit>()
+            gates["XML_DM_REQUEST"] = gate
+            bodies["trip-updates"] = tripUpdates(120)
+            vm.setTime(LocalDateTime(today, LocalTime(9, 0)))
+            vm.pick(PickTarget.FROM, Station("it:1:3", "C"))
+            scheduler.runCurrent()
+            settle { count("XML_DM_REQUEST") == 1 && vm.state.value.departures.isNotEmpty() }
+            File(dir, "data/timetable.db").delete()
+            runBlocking { graph.repository.store.open() }
+            gate.complete(Unit)
+            settle { !vm.state.value.loading }
+            idle()
+            assertTrue(vm.state.value.departures.isNotEmpty())
+            assertEquals(false, vm.state.value.loading)
+            assertTrue(uncaught.isEmpty(), "uncaught: $uncaught")
+        } finally {
+            thread.uncaughtExceptionHandler = previous
+        }
     }
 
     @Test fun nowBoardKeepsBackupDelaysAcrossRefreshes() {
