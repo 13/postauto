@@ -33,14 +33,26 @@ class AlertStore(
     private val stampFile = dir / "alerts.fetched"
     private val mutex = Mutex()
 
-    private val _alerts = MutableStateFlow(load())
+    /** When the last fetch failed; no new attempt for [RETRY_AFTER_FAILURE]. In memory only. */
+    private var failedAt: LocalDateTime? = null
+
+    /** Empty until [load] has read the stored copy (kept off the thread that builds the app graph). */
+    private val _alerts = MutableStateFlow<List<Alert>>(emptyList())
     val alerts: StateFlow<List<Alert>> = _alerts.asStateFlow()
 
-    private fun load(): List<Alert> = try {
-        if (fs.exists(file)) parse(fs.read(file) { readUtf8() }) else emptyList()
-    } catch (e: Exception) {
-        log("alerts: stored file unreadable (${e.message})")
-        emptyList()
+    /** Reads the stored alerts. Never throws (except cancellation). */
+    suspend fun load() {
+        mutex.withLock {
+            withContext(IO) {
+                try {
+                    if (fs.exists(file)) _alerts.value = parse(fs.read(file) { readUtf8() })
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log("alerts: stored file unreadable (${e.message})")
+                }
+            }
+        }
     }
 
     /** Parsed alerts without the ones that have ended. */
@@ -63,16 +75,18 @@ class AlertStore(
         try {
             mutex.withLock {
                 withContext(IO) {
-                    val last = fetchedAt()
                     val now = clock()
-                    // A fetch time in the future (clock changed) counts as old.
-                    if (last != null && last <= now && between(last, now) < MAX_AGE) return@withContext
+                    // A time in the future (clock changed) counts as old.
+                    fun recent(t: LocalDateTime?, age: kotlin.time.Duration) = t != null && t <= now && between(t, now) < age
+                    if (recent(fetchedAt(), MAX_AGE) || recent(failedAt, RETRY_AFTER_FAILURE)) return@withContext
+                    failedAt = now // cleared below on success
                     val body = client.alertsRaw()
                     val parsed = parse(body) // a malformed body throws before anything is replaced
                     fs.createDirectories(dir)
                     writeAtomically(file, body)
                     writeAtomically(stampFile, now.toString())
                     _alerts.value = parsed
+                    failedAt = null
                 }
             }
         } catch (e: CancellationException) {
@@ -90,5 +104,6 @@ class AlertStore(
 
     private companion object {
         val MAX_AGE = 60.minutes
+        val RETRY_AFTER_FAILURE = 10.minutes
     }
 }

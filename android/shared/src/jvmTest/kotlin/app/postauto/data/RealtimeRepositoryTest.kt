@@ -197,7 +197,39 @@ class RealtimeRepositoryTest {
         assertEquals(listOf("stopC", "routeR"), store.alerts.value.map { it.id })
         // A new store reads the saved file (and its fetch time) back.
         val reopened = AlertStore(alertDir, fs, RealtimeClient(http), clock = { now })
+        assertEquals(emptyList(), reopened.alerts.value) // nothing read on the constructing thread
+        reopened.load()
         assertEquals(listOf("stopC", "routeR"), reopened.alerts.value.map { it.id })
+    }
+
+    @Test fun failedAlertFetchBacksOffTenMinutes() = runBlocking {
+        bodies["service-alerts"] = null
+        var now = nowLocal()
+        val store = AlertStore(dir.path.toPath() / "alerts", FileSystem.SYSTEM, RealtimeClient(http), clock = { now })
+        store.refreshIfOld(online = true)
+        now = now.plusMinutes(9)
+        store.refreshIfOld(online = true)
+        assertEquals(1, requests["service-alerts"]!!.get())
+        now = now.plusMinutes(2)
+        store.refreshIfOld(online = true)
+        assertEquals(2, requests["service-alerts"]!!.get())
+        // After a success the hourly rule applies again.
+        bodies["service-alerts"] = alertsFeed(stopAlertC)
+        now = now.plusMinutes(11)
+        store.refreshIfOld(online = true)
+        now = now.plusMinutes(30)
+        store.refreshIfOld(online = true)
+        assertEquals(3, requests["service-alerts"]!!.get())
+        assertEquals(listOf("stopC"), store.alerts.value.map { it.id })
+    }
+
+    @Test fun storedAlertsLoadedOnInit() = runBlocking {
+        bodies["service-alerts"] = alertsFeed(stopAlertE)
+        repo.refreshAlerts()
+        val again = AppGraph(platform, ReminderAlarms.None, http = http).repository
+        assertNull(again.stationAlert("it:1:5"))
+        again.init()
+        assertEquals("stopE", again.stationAlert("it:1:5")?.id)
     }
 
     @Test fun storedAlertsDropExpired() = runBlocking {

@@ -88,6 +88,7 @@ class Repository(
         try {
             rebuildIndex(null)
             store.open()
+            alertStore.load()
         } finally {
             ready.complete(Unit)
         }
