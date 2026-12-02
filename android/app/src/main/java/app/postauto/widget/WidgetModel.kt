@@ -138,3 +138,10 @@ data class WidgetData(val targetKey: String, val rows: List<WidgetRow>, val sour
         }
     }
 }
+
+/**
+ * The periodic refresh only hits the network while the screen is on, or when nothing was fetched for an hour,
+ * so the first glance after a night is not hours stale. [lastFetchAgeMin] is null if never fetched.
+ */
+internal fun shouldFetchLive(interactive: Boolean, lastFetchAgeMin: Long?): Boolean =
+    interactive || lastFetchAgeMin == null || lastFetchAgeMin >= 60

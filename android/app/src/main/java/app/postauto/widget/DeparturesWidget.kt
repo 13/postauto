@@ -277,8 +277,10 @@ class DeparturesWidget : GlanceAppWidget() {
                 val p = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
                 val target = WidgetState.resolve(context, p)
                 val data = WidgetState.data(p, target)
-                if (target != null && !WidgetState.loading(p) && (data == null || data.runningLow(now))) low += id
-                edit(context, id) {}
+                val needsLoad = target != null && !WidgetState.loading(p) && (data == null || data.runningLow(now))
+                if (needsLoad) low += id
+                // Loading is set before update() so provideGlance does not start a second refresh.
+                edit(context, id) { if (needsLoad) WidgetState.setLoading(it) }
             }
             if (low.isEmpty()) WidgetTicker.schedule(context) else WidgetUpdateWorker.refreshNow(context, low)
         }

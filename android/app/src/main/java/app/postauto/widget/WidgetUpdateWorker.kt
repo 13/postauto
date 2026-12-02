@@ -1,11 +1,14 @@
 package app.postauto.widget
 
 import android.content.Context
+import android.os.PowerManager
+import androidx.core.content.edit
 import app.postauto.PostautoApp
 import androidx.glance.GlanceId
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
@@ -23,7 +26,14 @@ class WidgetUpdateWorker(context: Context, params: WorkerParameters) : Coroutine
     override suspend fun doWork(): Result {
         val appWidgetIds = inputData.getIntArray(KEY_IDS)
         if (appWidgetIds == null) {
+            val pm = applicationContext.getSystemService(Context.POWER_SERVICE) as PowerManager
+            val last = lastFetch(applicationContext)
+            val ageMin = if (last == 0L) null else (System.currentTimeMillis() - last) / 60_000
+            // Screen off (night): no polling; WidgetTicker redraws on wake, and an hour-old fetch is refreshed anyway.
+            if (!shouldFetchLive(pm.isInteractive, ageMin)) return Result.success()
             DeparturesWidget.refreshAll(applicationContext)
+            applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit { putLong(KEY_LAST_FETCH, System.currentTimeMillis()) }
         } else {
             val manager = GlanceAppWidgetManager(applicationContext)
             // A widget removed in the meantime has no GlanceId any more.
@@ -47,6 +57,12 @@ class WidgetUpdateWorker(context: Context, params: WorkerParameters) : Coroutine
     companion object {
         private const val NAME = "widget-refresh"
         private const val KEY_IDS = "app_widget_ids"
+        private const val PREFS = "widget_worker"
+        private const val KEY_LAST_FETCH = "last_periodic_fetch"
+
+        /** Epoch millis of the last periodic fetch of all widgets; 0 if none yet. */
+        private fun lastFetch(context: Context) =
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getLong(KEY_LAST_FETCH, 0L)
 
         fun schedule(context: Context) {
             val req = PeriodicWorkRequestBuilder<WidgetUpdateWorker>(15, TimeUnit.MINUTES).build()
@@ -59,9 +75,11 @@ class WidgetUpdateWorker(context: Context, params: WorkerParameters) : Coroutine
         fun refreshNow(context: Context, ids: Collection<GlanceId>) {
             if (ids.isEmpty()) return
             val manager = GlanceAppWidgetManager(context)
-            val appWidgetIds = ids.map(manager::getAppWidgetId).toIntArray()
-            val req = OneTimeWorkRequestBuilder<WidgetUpdateWorker>().setInputData(workDataOf(KEY_IDS to appWidgetIds)).build()
-            WorkManager.getInstance(context).enqueue(req)
+            // One refresh per widget at a time: taps while it runs are ignored (KEEP).
+            ids.map(manager::getAppWidgetId).forEach { id ->
+                val one = OneTimeWorkRequestBuilder<WidgetUpdateWorker>().setInputData(workDataOf(KEY_IDS to intArrayOf(id))).build()
+                WorkManager.getInstance(context).enqueueUniqueWork("widget-now-$id", ExistingWorkPolicy.KEEP, one)
+            }
         }
     }
 }
