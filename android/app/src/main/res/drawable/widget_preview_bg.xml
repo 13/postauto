@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Background of the static widget-picker preview (Android 12–14; 15+ gets a generated one). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#FFF7F2FA" />
+    <corners android:radius="20dp" />
+</shape>

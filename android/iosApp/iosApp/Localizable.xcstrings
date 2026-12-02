@@ -2190,25 +2190,25 @@
         }
       }
     },
-    "widget_config_empty" : {
+    "widget_config_search" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Markiere zuerst eine Haltestelle in postauto mit Stern oder wähle „Automatisch“."
+            "value" : "Beliebige Haltestelle suchen"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Star a stop in postauto first, or use “Automatic”."
+            "value" : "Search any stop"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Prima aggiungi una fermata ai preferiti in postauto, oppure scegli “Automatico”."
+            "value" : "Cerca una fermata qualsiasi"
           }
         }
       }
@@ -2259,6 +2259,29 @@
         }
       }
     },
+    "widget_failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisierung fehlgeschlagen · %1$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update failed · %1$@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiornamento non riuscito · %1$@"
+          }
+        }
+      }
+    },
     "widget_name" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2305,6 +2328,98 @@
         }
       }
     },
+    "widget_preview_dest1" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meran"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merano"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merano"
+          }
+        }
+      }
+    },
+    "widget_preview_dest2" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Brixen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bressanone"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bressanone"
+          }
+        }
+      }
+    },
+    "widget_preview_dest3" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trient"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trento"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trento"
+          }
+        }
+      }
+    },
+    "widget_preview_stop" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bozen Bahnhof"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bolzano Station"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bolzano Stazione"
+          }
+        }
+      }
+    },
     "widget_refresh" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2328,6 +2443,29 @@
         }
       }
     },
+    "widget_stale" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stand %1$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updated %1$@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiornato alle %1$@"
+          }
+        }
+      }
+    },
     "widget_tap_to_setup" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2347,6 +2485,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cerca una fermata in postauto (o aggiungila ai preferiti) per vederla qui"
+          }
+        }
+      }
+    },
+    "widget_then" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "danach %1$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "then %1$@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "poi %1$@"
+          }
+        }
+      }
+    },
+    "widget_updating" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird aktualisiert…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updating…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiornamento…"
           }
         }
       }

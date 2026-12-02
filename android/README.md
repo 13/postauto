@@ -18,13 +18,13 @@ The iOS app is written but **not yet built** — Swift needs a Mac (see `iosApp/
 
 - The offline timetable is the official STA GTFS feed (CC0) from Open Data Hub. It downloads automatically on Wi-Fi the first time (about 70 MB, or tap "Download now"), then refreshes weekly through WorkManager. It's imported into a compact SQLite database of about 41 MB.
 - The timetable result is shown **instantly**; live data replaces it as soon as it arrives (header: "Offline timetable · live data loading…"). Live requests have a hard 10 s deadline, so a weak signal never means a long spinner. The header always shows the source: "Live · 15:27" or "Offline timetable". If a refresh of live data fails, the old live result stays and is marked "not current".
-- **Home-screen widget** ("Departures"): shows the first favourite, or the last search if there are no favourites. It is live when possible and falls back to the timetable, refreshes every 15 min and via its ↻ button, and opens the app on that search when tapped.
+- **Home-screen widget** ("Departures"): place as many as you like, each showing its own stop or route. It is live when possible and falls back to the timetable. It loads every 15 min and via its ↻ button (with a spinner), and opens the app on that search when tapped. Departed buses drop off on the minute without any network use, and a failed update keeps the last rows and says so. At 1 row tall it shows the next bus large plus "then …".
 - The app reopens on your last search. You can star stops or From→To pairs and reach them with one tap.
 
 - **Stops near me**: "Nearest stop" on the start screen and a "Nearby" list in the stop picker. One-shot location while the app is open; only stops with a departure in the next 24 h.
 - **Service notices** from the live data (diversions, closed stops, strikes) as a collapsible card; affected departures get a ⚠.
 - **Departure reminders**: "Remind me 5 min before" in the details sheet. Re-checks the live time, follows delays, announces cancellations, survives reboots. Uses `USE_EXACT_ALARM`; review this against the Play Store exact-alarm policy before publishing there.
-- **Widget**: each widget shows a stop or route chosen when it is placed (or "automatic"); long-press → reconfigure.
+- **Widget**: when you place it, pick a favourite, a recent stop, any stop via search, or "automatic" (first favourite, else last search); long-press → reconfigure. Live delays older than 30 min are labelled "Updated hh:mm" instead of "Live". On Android 15+ the widget picker shows a rendered preview.
 - **Languages**: German, Italian (stop names Italian-first), English.
 - **Backups** contain only settings and favourites; the timetable is re-downloaded. Scheduled updates skip the 70 MB download when the feed size is unchanged.
 - **Release signing**: `keystore.properties` (gitignored) points to `~/.config/postauto/release.jks`; without it the release build falls back to the debug key.
@@ -45,6 +45,7 @@ The iOS app is written but **not yet built** — Swift needs a Mac (see `iosApp/
 ./gradlew :app:assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:assembleRelease      # minified (~3 MB)
 ./gradlew :shared:jvmTest           # all tests on the JVM (shared ones in commonTest + JVM-only ones in jvmTest)
+./gradlew :app:testDebugUnitTest      # app JVM tests (widget model)
 ./gradlew :shared:connectedAndroidDeviceTest   # commonTest + androidDeviceTest on a running emulator/device
 ./gradlew :app:connectedDebugAndroidTest       # app device tests (bundled stop names)
 ./gradlew -p buildSrc test                     # String Catalog generator
@@ -65,7 +66,7 @@ The iOS app is written but **not yet built** — Swift needs a Mac (see `iosApp/
 - `shared/.../presentation/`: `MainViewModel` (all screen logic), display values each UI puts into words (`countdownMinutes`, `DurationParts`, `DayKind`, `lineColorArgb` so a line has the same colour everywhere). `iosMain` adds `IosApp` (entry point) and `Bridge`/typed `watch…` functions for Swift.
 - `app/.../ui/`: Jetpack Compose with Material 3, dynamic colour (Android 12+) and dark mode.
 - `iosApp/iosApp/`: SwiftUI views over an `@Observable` mirror of the view model.
-- `app/.../widget/`: Glance widget (`DeparturesWidget`) and its 15-minute `WidgetUpdateWorker`; `app/.../data/UpdateWorker` runs the weekly background refresh.
+- `app/.../widget/`: Glance widget (`DeparturesWidget`). Each widget's last data lives in its own Glance state (`WidgetModel`, unit-tested in `app/src/test`). `WidgetUpdateWorker` loads every 15 min or on demand; `WidgetTicker` sets a non-waking alarm for the next departure so departed rows drop off without a load. `app/.../data/UpdateWorker` runs the weekly background refresh.
 
 ## Refreshing bundled stop names
 

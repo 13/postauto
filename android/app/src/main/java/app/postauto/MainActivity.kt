@@ -14,7 +14,7 @@ import app.postauto.data.UpdateWorker
 import app.postauto.presentation.AppActions
 import app.postauto.presentation.MainViewModel
 import app.postauto.ui.PostautoApp
-import app.postauto.widget.updateAllWidgets
+import app.postauto.widget.DeparturesWidget
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -69,6 +69,6 @@ private class AndroidActions(private val app: PostautoApp) : AppActions {
     override fun wifiOnlyChanged(wifiOnly: Boolean) = UpdateWorker.schedulePeriodic(app, wifiOnly)
 
     override fun favoritesChanged() {
-        app.appScope.launch { updateAllWidgets(app) }
+        app.appScope.launch { DeparturesWidget.refreshAutomatic(app) }
     }
 }

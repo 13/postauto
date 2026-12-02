@@ -105,9 +105,17 @@
     <string name="widget_config_title">Cosa deve mostrare il widget?</string>
     <string name="widget_auto">Automatico</string>
     <string name="widget_auto_hint">Il tuo primo preferito o l’ultima ricerca</string>
-    <string name="widget_config_empty">Prima aggiungi una fermata ai preferiti in postauto, oppure scegli “Automatico”.</string>
     <string name="decimal_separator">,</string>
     <!-- Home-screen widget -->
     <string name="widget_name">Partenze</string>
     <string name="widget_description">Prossime partenze da una fermata a tua scelta</string>
+    <string name="widget_config_search">Cerca una fermata qualsiasi</string>
+    <string name="widget_updating">Aggiornamento…</string>
+    <string name="widget_stale">Aggiornato alle %1$s</string>
+    <string name="widget_failed">Aggiornamento non riuscito · %1$s</string>
+    <string name="widget_then">poi %1$s</string>
+    <string name="widget_preview_stop">Bolzano Stazione</string>
+    <string name="widget_preview_dest1">Merano</string>
+    <string name="widget_preview_dest2">Bressanone</string>
+    <string name="widget_preview_dest3">Trento</string>
 </resources>

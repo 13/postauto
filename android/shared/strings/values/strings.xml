@@ -104,9 +104,17 @@
     <string name="widget_config_title">What should the widget show?</string>
     <string name="widget_auto">Automatic</string>
     <string name="widget_auto_hint">Your first favourite, or the last search</string>
-    <string name="widget_config_empty">Star a stop in postauto first, or use “Automatic”.</string>
     <string name="decimal_separator">.</string>
     <!-- Home-screen widget -->
     <string name="widget_name">Departures</string>
     <string name="widget_description">Next departures for a stop of your choice</string>
+    <string name="widget_config_search">Search any stop</string>
+    <string name="widget_updating">Updating…</string>
+    <string name="widget_stale">Updated %1$s</string>
+    <string name="widget_failed">Update failed · %1$s</string>
+    <string name="widget_then">then %1$s</string>
+    <string name="widget_preview_stop">Bolzano Station</string>
+    <string name="widget_preview_dest1">Merano</string>
+    <string name="widget_preview_dest2">Bressanone</string>
+    <string name="widget_preview_dest3">Trento</string>
 </resources>

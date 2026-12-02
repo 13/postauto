@@ -103,9 +103,17 @@
     <string name="widget_config_title">Was soll das Widget zeigen?</string>
     <string name="widget_auto">Automatisch</string>
     <string name="widget_auto_hint">Dein erster Favorit oder die letzte Suche</string>
-    <string name="widget_config_empty">Markiere zuerst eine Haltestelle in postauto mit Stern oder wähle „Automatisch“.</string>
     <string name="decimal_separator">,</string>
     <!-- Home-screen widget -->
     <string name="widget_name">Abfahrten</string>
     <string name="widget_description">Nächste Abfahrten für eine Haltestelle deiner Wahl</string>
+    <string name="widget_config_search">Beliebige Haltestelle suchen</string>
+    <string name="widget_updating">Wird aktualisiert…</string>
+    <string name="widget_stale">Stand %1$s</string>
+    <string name="widget_failed">Aktualisierung fehlgeschlagen · %1$s</string>
+    <string name="widget_then">danach %1$s</string>
+    <string name="widget_preview_stop">Bozen Bahnhof</string>
+    <string name="widget_preview_dest1">Meran</string>
+    <string name="widget_preview_dest2">Brixen</string>
+    <string name="widget_preview_dest3">Trient</string>
 </resources>

@@ -59,6 +59,11 @@
             </intent-filter>
         </receiver>
 
+        <!-- Redraws widgets when the next bus leaves (no network). -->
+        <receiver
+            android:name=".widget.WidgetTickReceiver"
+            android:exported="false" />
+
         <receiver
             android:name=".widget.DeparturesWidgetReceiver"
             android:exported="true"
