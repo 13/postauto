@@ -1,0 +1,63 @@
+package app.postauto
+
+import app.postauto.core.log
+import app.postauto.data.AppGraph
+import app.postauto.data.IosPlatform
+import app.postauto.data.IosReminderAlarms
+import app.postauto.presentation.AppActions
+import app.postauto.presentation.MainViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/** Entry point for the SwiftUI app: `IosApp.shared.start()`, then `IosApp.shared.viewModel`. */
+@Suppress("unused")
+object IosApp {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val alarms = IosReminderAlarms(scope)
+
+    private val graph: AppGraph by lazy {
+        AppGraph(IosPlatform(), alarms).also { alarms.lookup = it.reminders::find }
+    }
+
+    val viewModel: MainViewModel by lazy { MainViewModel(graph, Actions) }
+
+    private var started = false
+
+    /** Call once at launch (main thread): opens the database and fetches the timetable if missing or older than 6 days. */
+    fun start() {
+        if (started) return
+        started = true
+        alarms.refreshAuthorization()
+        scope.launch {
+            graph.repository.init()
+            // No background scheduler on iOS: refresh at start when needed.
+            update(force = false)
+        }
+    }
+
+    /** After the user answered the notification permission prompt. */
+    fun notificationPermissionChanged() = alarms.refreshAuthorization()
+
+    private suspend fun update(force: Boolean) {
+        try {
+            graph.store.update(force)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("timetable update failed: $e")
+        }
+    }
+
+    private object Actions : AppActions {
+        override fun downloadTimetable() {
+            scope.launch { update(force = true) }
+        }
+
+        override fun wifiOnlyChanged(wifiOnly: Boolean) = Unit
+
+        override fun favoritesChanged() = Unit
+    }
+}
