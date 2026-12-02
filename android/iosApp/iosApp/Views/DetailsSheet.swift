@@ -21,8 +21,21 @@ struct DetailsSheet: View {
                         legHeader(ls.leg)
                         if ls.leg.mode != Mode.walk {
                             let stops = ls.stops.isEmpty ? [ls.leg.from, ls.leg.to].filter { $0.planned != nil } : ls.stops
+                            let color = Color(argb: Bridge.shared.lineColor(line: ls.leg.line, mode: ls.leg.mode))
+                            let vehicle = Bridge.shared.vehicle(d: d, leg: Int32(i))
+                            if let vehicle {
+                                Text(Texts.vehicle(vehicle, mode: ls.leg.mode, now: model.now))
+                                    .font(.subheadline).foregroundStyle(.secondary)
+                                    .listRowSeparator(.hidden)
+                            }
+                            let vehicleAt = vehicle.map { Int(Bridge.shared.vehicleStopIndex(stops: stops, state: $0.state)) } ?? -1
+                            let stopped = vehicle?.state.status == VehicleStatus.stoppedAt
                             ForEach(Array(stops.enumerated()), id: \.offset) { j, st in
-                                StopRow(st: st, first: j == 0, last: j == stops.count - 1, color: Color(argb: Bridge.shared.lineColor(line: ls.leg.line, mode: ls.leg.mode)), live: model.live)
+                                if !stopped && j == vehicleAt {
+                                    VehicleBetween(mode: ls.leg.mode, color: color, first: j == 0)
+                                }
+                                StopRow(st: st, mode: ls.leg.mode, first: j == 0, last: j == stops.count - 1, color: color, live: model.live,
+                                        vehicleMode: stopped && j == vehicleAt ? ls.leg.mode : nil)
                             }
                             if ls.stops.isEmpty && !d.loading && ls.leg.stops.isEmpty && stops.count < 2 {
                                 Text(L("no_stop_list")).font(.footnote).foregroundStyle(.secondary)
@@ -95,10 +108,12 @@ struct DetailsSheet: View {
 /// One stop on the line: time, a line dot (open circle at the ends) and the name.
 private struct StopRow: View {
     let st: StopTime
+    let mode: Mode
     let first: Bool
     let last: Bool
     let color: Color
     let live: Bool
+    var vehicleMode: Mode? = nil
 
     var body: some View {
         let planned = last ? (st.arrPlanned ?? st.depPlanned) : (st.depPlanned ?? st.arrPlanned)
@@ -116,12 +131,14 @@ private struct StopRow: View {
                 }
                 Circle().fill(color).frame(width: endpoint ? 14 : 9)
                 if endpoint { Circle().fill(.white).frame(width: 8) }
+                if let vehicleMode { VehicleMark(mode: vehicleMode, color: color) }
             }
             .frame(width: 20)
             VStack(alignment: .leading, spacing: 1) {
                 Text(st.name).font(endpoint ? .body.weight(.semibold) : .subheadline)
                 if endpoint, let p = st.platform {
-                    Text(L("platform", p)).font(.caption).foregroundStyle(.secondary)
+                    Text(Texts.platform(mode, p, planned: st.plannedPlatform)).font(.caption)
+                        .foregroundStyle(Bridge.shared.platformChanged(platform: p, plannedPlatform: st.plannedPlatform) ? Color.late : Color.secondary)
                 }
             }
             Spacer()
@@ -129,5 +146,44 @@ private struct StopRow: View {
         .listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
         .frame(minHeight: endpoint ? 44 : 32)
+    }
+}
+
+/// The vehicle marker: a coloured disc with the mode's symbol.
+private struct VehicleMark: View {
+    let mode: Mode
+    let color: Color
+
+    var body: some View {
+        Image(systemName: mode.symbol)
+            .font(.system(size: 11))
+            .foregroundStyle(.white)
+            .frame(width: 22, height: 22)
+            .background(color, in: Circle())
+    }
+}
+
+/// The vehicle on the line between the previous stop and the one it is heading to.
+private struct VehicleBetween: View {
+    let mode: Mode
+    let color: Color
+    let first: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Spacer().frame(width: 48)
+            ZStack {
+                VStack(spacing: 0) {
+                    Rectangle().fill(first ? .clear : color).frame(width: 4)
+                    Rectangle().fill(color).frame(width: 4)
+                }
+                VehicleMark(mode: mode, color: color)
+            }
+            .frame(width: 20)
+            Spacer()
+        }
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+        .frame(height: 28)
     }
 }

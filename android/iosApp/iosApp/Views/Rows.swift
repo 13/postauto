@@ -42,13 +42,33 @@ struct TimeColumn: View {
     }
 }
 
+/// "No live data" for a row that is due soon but not tracked by the live feed.
+private struct NoLiveDataText: View {
+    var body: some View { Text(L("no_live_data")).font(.caption).foregroundStyle(.secondary) }
+}
+
+/// Platform label, in the warning colour when the platform changed.
+private struct PlatformText: View {
+    let mode: Mode
+    let platform: String
+    let planned: String?
+    var font: Font = .caption
+
+    var body: some View {
+        let changed = Bridge.shared.platformChanged(platform: platform, plannedPlatform: planned)
+        Text(Texts.platform(mode, platform, planned: planned)).font(font).foregroundStyle(changed ? Color.late : Color.secondary)
+    }
+}
+
 struct DepartureRow: View {
     let d: Departure
     let now: Kotlinx_datetimeLocalDateTime
     let live: Bool
+    let timeChosen: Bool
     let notice: Bool
 
     var body: some View {
+        let noLive = Bridge.shared.showNoLiveData(tracked: d.tracked, cancelled: d.cancelled, departs: d.estimated ?? d.planned, now: now, liveBoard: live, timeChosen: timeChosen)
         HStack(alignment: .top, spacing: 12) {
             TimeColumn(planned: d.planned, estimated: d.estimated, cancelled: d.cancelled)
                 .frame(width: 60, alignment: .leading)
@@ -61,14 +81,14 @@ struct DepartureRow: View {
                 HStack(spacing: 8) {
                     if d.cancelled {
                         Text(L("cancelled")).font(.caption.weight(.bold)).foregroundStyle(Color.late)
-                    } else if live, let delay = Bridge.shared.delayMinutes(d: d)?.int64Value {
+                    } else if noLive {
+                        NoLiveDataText()
+                    } else if live || d.tracked, let delay = Bridge.shared.delayMinutes(d: d)?.int64Value {
                         Text(delay == 0 ? L("on_time") : (delay > 0 ? "+\(delay)" : "\(delay)"))
                             .font(.caption.weight(.bold))
                             .foregroundStyle(delay > 0 ? Color.late : Color.onTime)
                     }
-                    if let p = d.platform {
-                        Text(L(d.mode == Mode.train ? "track" : "platform", p)).font(.caption).foregroundStyle(.secondary)
-                    }
+                    if let p = d.platform { PlatformText(mode: d.mode, platform: p, planned: d.plannedPlatform) }
                 }
             }
             Spacer(minLength: 4)
@@ -85,18 +105,25 @@ struct ConnectionRow: View {
     let c: Connection
     let now: Kotlinx_datetimeLocalDateTime
     let live: Bool
+    let timeChosen: Bool
     let notice: Bool
 
     var body: some View {
+        let firstRide = c.legs.first { $0.mode != Mode.walk }
+        let tracked = firstRide?.tracked ?? false
+        let departs = c.departure.estimated ?? c.departure.planned
+        let noLive = departs.map {
+            Bridge.shared.showNoLiveData(tracked: tracked, cancelled: c.cancelled, departs: $0, now: now, liveBoard: live, timeChosen: timeChosen)
+        } ?? false
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     if let dep = c.departure.planned {
-                        TimeColumn(planned: dep, estimated: live ? c.departure.estimated : nil, cancelled: c.cancelled)
+                        TimeColumn(planned: dep, estimated: live || tracked ? c.departure.estimated : nil, cancelled: c.cancelled)
                     }
                     Image(systemName: "arrow.right").font(.caption).foregroundStyle(.secondary)
                     if let arr = c.arrival.planned {
-                        TimeColumn(planned: arr, estimated: live ? c.arrival.estimated : nil, cancelled: c.cancelled)
+                        TimeColumn(planned: arr, estimated: live || tracked ? c.arrival.estimated : nil, cancelled: c.cancelled)
                     }
                 }
                 HStack(spacing: 4) {
@@ -108,7 +135,14 @@ struct ConnectionRow: View {
                 Text([Texts.duration(c), Texts.transfers(c.transfers)].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                if c.cancelled { Text(L("cancelled")).font(.caption.weight(.bold)).foregroundStyle(Color.late) }
+                if c.cancelled {
+                    Text(L("cancelled")).font(.caption.weight(.bold)).foregroundStyle(Color.late)
+                } else if noLive {
+                    NoLiveDataText()
+                }
+                if let firstRide, let p = firstRide.from.platform {
+                    PlatformText(mode: firstRide.mode, platform: p, planned: firstRide.from.plannedPlatform)
+                }
             }
             Spacer(minLength: 4)
             if !c.cancelled, let dep = c.departure.estimated ?? c.departure.planned, let cd = Texts.countdown(now: now, to: dep) {
@@ -124,6 +158,7 @@ struct StationRow: View {
     let station: Station
     let symbol: String
     var trailing: String? = nil
+    var alert: String? = nil
 
     var body: some View {
         HStack(spacing: 12) {
@@ -133,6 +168,7 @@ struct StationRow: View {
                 if !station.altName.isEmpty && station.altName != station.name {
                     Text(station.altName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
+                if let alert { Text(alert).font(.caption).foregroundStyle(Color.late).lineLimit(2) }
             }
             Spacer()
             if let trailing { Text(trailing).font(.subheadline).foregroundStyle(.secondary).monospacedDigit() }

@@ -51,6 +51,36 @@ enum Texts {
         }
     }
 
+    /// "Platform 5" / "Track 5", or "Platform 5 (instead of 3)" when the platform changed.
+    static func platform(_ mode: Mode, _ platform: String, planned: String?) -> String {
+        if Bridge.shared.platformChanged(platform: platform, plannedPlatform: planned), let planned {
+            return L(mode == Mode.train ? "track_changed" : "platform_changed", platform, planned)
+        }
+        return L(mode == Mode.train ? "track" : "platform", platform)
+    }
+
+    /// The app language ("de", "it", "en") for texts that come in several languages from the feed.
+    static var language: String { Bundle.main.preferredLocalizations.first.map { String($0.prefix(2)) } ?? "en" }
+
+    /// "⚠ <title>" (+ " · until <date>") for a stop-level service alert, nil when the stop has none.
+    static func stationAlert(_ vm: MainViewModel, _ station: Station, now: Kotlinx_datetimeLocalDateTime) -> String? {
+        guard let alert = vm.stationAlert(id: station.id) else { return nil }
+        let until = Bridge.shared.alertUntil(a: alert, now: now).map { " · " + L("alert_until", shortDate($0)) } ?? ""
+        return "⚠ " + Bridge.shared.alertTitle(a: alert, lang: language) + until
+    }
+
+    /// Where the vehicle of a ride is: "Bus is 2 stops away", "Train is at X" or "Bus is heading to X".
+    static func vehicle(_ v: VehicleView, mode: Mode, now: Kotlinx_datetimeLocalDateTime) -> String {
+        let name = L(mode == Mode.train ? "vehicle_train" : (mode == Mode.cableway ? "vehicle_cableway" : "vehicle_bus"))
+        let line: String
+        switch Bridge.shared.vehicleLine(v: v) {
+        case .stopsAway: line = L("vehicle_stops_away", name, Int64(v.stopsAway))
+        case .at: line = L("vehicle_at", name, v.state.name)
+        default: line = L("vehicle_heading", name, v.state.name)
+        }
+        return Bridge.shared.positionIsOld(state: v.state, now: now) ? line + " " + L("position_time", time(v.state.at)) : line
+    }
+
     /// Header of the result list: where the times come from.
     static func source(_ s: UiState, validTo: Kotlinx_datetimeLocalDate?) -> String? {
         if s.source == Source.live {
@@ -58,7 +88,7 @@ enum Texts {
             return L("live_updated", t) + (s.stale ? " · " + L("live_stale") : "")
         }
         guard s.source == Source.offline || s.liveLoading else { return nil }
-        var text = L("offline_timetable")
+        var text = s.delaysAt.map { L("offline_with_delays", time($0)) } ?? L("offline_timetable")
         if s.liveLoading { text += " · " + L("live_loading") } else if let v = validTo { text += " · " + L("valid_until", shortDate(v)) }
         return text
     }

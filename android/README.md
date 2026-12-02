@@ -25,6 +25,13 @@ The iOS app is written but **not yet built** — Swift needs a Mac (see `iosApp/
 - **Service notices** from the live data (diversions, closed stops, strikes) as a collapsible card; affected departures get a ⚠.
 - **Departure reminders**: "Remind me 5 min before" in the details sheet. Re-checks the live time, follows delays, announces cancellations, survives reboots. Uses `USE_EXACT_ALARM`; review this against the Play Store exact-alarm policy before publishing there.
 - **Widget**: when you place it, pick a favourite, a recent stop, any stop via search, or "automatic" (first favourite, else last search); long-press → reconfigure. Live delays older than 30 min are labelled "Updated hh:mm" instead of "Live". On Android 15+ the widget picker shows a rendered preview.
+- **Realtime extras** (from the südtirolmobil GTFS-RT feeds, no key needed):
+  - *Tracked marking*: the timetable knows which trips the live feed controls. A tracked departure without a delay is on time; an untracked one due within 15 min shows "No live data" instead of looking punctual (not on boards for a chosen time).
+  - *Platform changes*: "Platform 5 (instead of 3)" in the warning colour, on rows and in the stop list.
+  - *Bus position*: in the details sheet, "Bus is 2 stops away" / "is at …" / "is heading to …" and a vehicle marker on the line; polled while the sheet is open.
+  - *Stored alerts*: stop-level service alerts are kept on the device (and refreshed in the background) and shown under the stop in the picker, with "until <date>" when they end soon.
+  - *Backup delays*: when the EFA live request fails, the offline timetable is shown with GTFS-RT delays applied ("Offline timetable · delays hh:mm"); the widget does the same.
+  - **One-time re-download**: the offline timetable database format changed to carry the trip/route identifiers these features need, so the first start after updating downloads the timetable again (about 70 MB).
 - **Languages**: German, Italian (stop names Italian-first), English.
 - **Backups** contain only settings and favourites; the timetable is re-downloaded. Scheduled updates skip the 70 MB download when the feed size is unchanged.
 - **Release signing**: `keystore.properties` (gitignored) points to `~/.config/postauto/release.jks`; without it the release build falls back to the debug key.
@@ -60,10 +67,10 @@ The iOS app is written but **not yet built** — Swift needs a Mac (see `iosApp/
 ## Code map
 
 - `shared/.../core/`: platform-free Kotlin.
-  - `GtfsImporter` loads a GTFS zip (own ZIP64-capable `ZipArchive`) into SQLite; `OfflineTimetable` runs departures, connections and trip stops; `JourneyPlanner` finds journeys with changes (Connection Scan Algorithm: 2 min to change, walks ≤ 400 m, latest departure for each arrival).
+  - `GtfsRt.kt` (GTFS-RT feeds: trip updates, vehicle positions, alerts; parser and client), `Realtime.kt` (matching feed data to departures and trips: tracked marking, backup delays, vehicle position), `GtfsImporter` loads a GTFS zip (own ZIP64-capable `ZipArchive`) into SQLite; `OfflineTimetable` runs departures, connections and trip stops; `JourneyPlanner` finds journeys with changes (Connection Scan Algorithm: 2 min to change, walks ≤ 400 m, latest departure for each arrival).
   - `EfaClient`/`EfaParser` handle the live API over Ktor; `StationIndex` does German/Italian stop search (accent-insensitive); `ServiceCalendar` applies GTFS calendar rules; times are kotlinx-datetime in Europe/Rome.
-- `shared/.../data/`: `TimetableStore` handles download, import and atomic swap; `Repository` decides live vs. offline; `Prefs` holds favorites and recents; `Reminders` plans reminders. Each platform supplies a `Platform` (folders, settings, language) and `ReminderAlarms`.
-- `shared/.../presentation/`: `MainViewModel` (all screen logic), display values each UI puts into words (`countdownMinutes`, `DurationParts`, `DayKind`, `lineColorArgb` so a line has the same colour everywhere). `iosMain` adds `IosApp` (entry point) and `Bridge`/typed `watch…` functions for Swift.
+- `shared/.../data/`: `TimetableStore` handles download, import and atomic swap; `Repository` decides live vs. offline; `AlertStore` keeps service alerts on the device and refreshes them with back-off; `Prefs` holds favorites and recents; `Reminders` plans reminders. Each platform supplies a `Platform` (folders, settings, language) and `ReminderAlarms`.
+- `shared/.../presentation/`: `MainViewModel` (all screen logic), display values each UI puts into words (`countdownMinutes`, `DurationParts`, `DayKind`, `lineColorArgb` so a line has the same colour everywhere), `RealtimeText.kt` (decisions behind the realtime texts: no live data, platform change, vehicle line, alert end date). `iosMain` adds `IosApp` (entry point) and `Bridge`/typed `watch…` functions for Swift.
 - `app/.../ui/`: Jetpack Compose with Material 3, dynamic colour (Android 12+) and dark mode.
 - `iosApp/iosApp/`: SwiftUI views over an `@Observable` mirror of the view model.
 - `app/.../widget/`: Glance widget (`DeparturesWidget`). Each widget's last data lives in its own Glance state (`WidgetModel`, unit-tested in `app/src/test`). `WidgetUpdateWorker` loads every 15 min or on demand; `WidgetTicker` sets a non-waking alarm for the next departure so departed rows drop off without a load. `app/.../data/UpdateWorker` runs the weekly background refresh.

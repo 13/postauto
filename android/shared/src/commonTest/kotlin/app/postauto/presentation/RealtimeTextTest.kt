@@ -1,4 +1,4 @@
-package app.postauto.ui
+package app.postauto.presentation
 
 import app.postauto.core.Alert
 import app.postauto.core.StopTime
