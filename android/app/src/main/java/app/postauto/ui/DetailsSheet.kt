@@ -95,11 +95,13 @@ fun DetailsSheet(
                 }
                 val vehicleAt = vehicle?.let { vehicleStopIndex(shown, it.state) }
                 val stopped = vehicle?.state?.status == VehicleStatus.STOPPED_AT
+                // Estimates also from backup delays (GTFS-RT) on a timetable board, as the row showed them.
+                val legLive = live || d.departure?.tracked == true || leg.tracked
                 itemsIndexed(shown, key = { i, _ -> "s$li-$i" }) { i, st ->
                     Column {
                         if (!stopped && i == vehicleAt) VehicleBetween(leg.mode, color, first = i == 0)
                         StopRow(
-                            st, leg.mode, first = i == 0, last = i == shown.lastIndex, color = color, live = live,
+                            st, leg.mode, first = i == 0, last = i == shown.lastIndex, color = color, live = legLive,
                             vehicleMode = leg.mode.takeIf { stopped && i == vehicleAt },
                         )
                     }

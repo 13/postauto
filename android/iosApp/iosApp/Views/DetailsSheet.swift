@@ -30,11 +30,13 @@ struct DetailsSheet: View {
                             }
                             let vehicleAt = vehicle.map { Int(Bridge.shared.vehicleStopIndex(stops: stops, state: $0.state)) } ?? -1
                             let stopped = vehicle?.state.status == VehicleStatus.stoppedAt
+                            // Estimates also from backup delays (GTFS-RT) on a timetable board, as the row showed them.
+                            let legLive = model.live || (d.departure?.tracked ?? false) || ls.leg.tracked
                             ForEach(Array(stops.enumerated()), id: \.offset) { j, st in
                                 if !stopped && j == vehicleAt {
                                     VehicleBetween(mode: ls.leg.mode, color: color, first: j == 0)
                                 }
-                                StopRow(st: st, mode: ls.leg.mode, first: j == 0, last: j == stops.count - 1, color: color, live: model.live,
+                                StopRow(st: st, mode: ls.leg.mode, first: j == 0, last: j == stops.count - 1, color: color, live: legLive,
                                         vehicleMode: stopped && j == vehicleAt ? ls.leg.mode : nil)
                             }
                             if ls.stops.isEmpty && !d.loading && ls.leg.stops.isEmpty && stops.count < 2 {
