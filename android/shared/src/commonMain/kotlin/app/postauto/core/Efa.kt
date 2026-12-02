@@ -9,7 +9,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import io.ktor.client.HttpClient
-import io.ktor.client.request.get
+import io.ktor.client.request.prepareGet
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.http.HttpStatusCode
@@ -51,12 +51,14 @@ class EfaClient(
     )
 
     private suspend fun get(endpoint: String, params: Map<String, String>): String {
-        val res = http.get("$baseUrl$endpoint") {
+        // prepareGet + execute streams the body; a plain get() would first save all of it in memory.
+        return http.prepareGet("$baseUrl$endpoint") {
             params.forEach { (k, v) -> parameter(k, v) }
             header("Accept", "application/json")
+        }.execute { res ->
+            if (res.status != HttpStatusCode.OK) throw IOException("EFA HTTP ${res.status.value}")
+            res.boundedText()
         }
-        if (res.status != HttpStatusCode.OK) throw IOException("EFA HTTP ${res.status.value}")
-        return res.boundedText()
     }
 }
 

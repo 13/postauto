@@ -31,7 +31,10 @@ val sharedHttpClient: HttpClient by lazy {
 /** Largest response body read into memory; the realtime and EFA answers are far below this. */
 const val MAX_BODY_BYTES = 8L * 1024 * 1024
 
-/** The body as UTF-8 text; a body over [MAX_BODY_BYTES] is refused before or while it is read. */
+/**
+ * The body as UTF-8 text; a body over [MAX_BODY_BYTES] is refused before or while it is read. This bounds memory
+ * only on a streamed response (inside `prepareGet(…).execute { }`): a plain `get()` has already saved the whole body.
+ */
 suspend fun HttpResponse.boundedText(): String {
     val declared = contentLength()
     if (declared != null && declared > MAX_BODY_BYTES) throw IOException("response too large")

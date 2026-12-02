@@ -1,7 +1,7 @@
 package app.postauto.core
 
 import io.ktor.client.HttpClient
-import io.ktor.client.request.get
+import io.ktor.client.request.prepareGet
 import io.ktor.client.request.header
 import io.ktor.http.HttpStatusCode
 import kotlinx.datetime.LocalDate
@@ -79,11 +79,13 @@ class RealtimeClient(
     suspend fun alertsRaw(): String = get("service-alerts")
 
     private suspend fun get(feed: String): String {
-        val res = http.get("$baseUrl$feed") {
+        // prepareGet + execute streams the body; a plain get() would first save all of it in memory.
+        return http.prepareGet("$baseUrl$feed") {
             header("Accept", "application/json")
+        }.execute { res ->
+            if (res.status != HttpStatusCode.OK) throw IOException("GTFS-RT HTTP ${res.status.value}")
+            res.boundedText()
         }
-        if (res.status != HttpStatusCode.OK) throw IOException("GTFS-RT HTTP ${res.status.value}")
-        return res.boundedText()
     }
 }
 

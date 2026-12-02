@@ -133,7 +133,9 @@ internal class JourneyPlanner(
             if (svc.isEmpty()) continue
             val off = (gtfsBaseEpochSecond(d) - base).toInt()
             // GtfsImporter stores `dep ?: arr` (GtfsImporter.kt, `ins.exec(trip, seq, station, arr ?: dep, dep ?: arr, ...)`),
-            // so st.dep is NULL only when both times are; a plain `st.dep BETWEEN` loses nothing and can use an index.
+            // so st.dep is NULL only when both times are; a plain `st.dep BETWEEN` loses nothing. It is no faster for
+            // an index: none leads with dep (st(station, dep) needs a station), so this is a filter on scanned rows.
+            // The planner's speed-up comes from the primitive sort of hops below, not from this query.
             // Rows of one trip inside a time range are contiguous (times only increase along a trip), so pairs of
             // consecutive returned rows are real hops even where the window cuts a trip.
             var prevTrip = -1
