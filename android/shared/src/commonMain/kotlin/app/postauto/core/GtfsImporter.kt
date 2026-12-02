@@ -1,5 +1,6 @@
 package app.postauto.core
 
+import androidx.sqlite.SQLiteException
 import okio.Buffer
 import okio.BufferedSource
 import okio.ForwardingSource
@@ -42,17 +43,36 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
             "trips.txt" to listOf("route_id", "service_id", "trip_id"),
             "stop_times.txt" to listOf("trip_id", "stop_id", "stop_sequence"),
         )
+
+        /** Files where at least one of the listed columns must be present (a stop_times without times is useless). */
+        val REQUIRED_ANY: Map<String, List<String>> = mapOf(
+            "stop_times.txt" to listOf("arrival_time", "departure_time"),
+        )
     }
 
     private class StationAcc(val id: Int, var name: String, var lat: Double, var lon: Double, var n: Int)
 
+    /** Throws [FeedRejected] for any problem with the feed's content; other exceptions are local failures. */
     fun import(zip: ZipArchive, sourceUrl: String, importedAt: String) {
-        fun open(name: String): BufferedSource? = zip.read(name)
+        var file = ""
+        try {
+            importInto(zip, sourceUrl, importedAt) { file = it }
+        } catch (e: NumberFormatException) {
+            throw FeedRejected("$file: bad number: ${e.message}")
+        } catch (e: SQLiteException) {
+            if (e.message?.contains("constraint", ignoreCase = true) == true) throw FeedRejected("$file: ${e.message}")
+            throw e
+        }
+    }
+
+    private fun importInto(zip: ZipArchive, sourceUrl: String, importedAt: String, inFile: (String) -> Unit) {
+        fun open(name: String): BufferedSource? = zip.read(name).also { inFile(name) }
 
         for ((file, columns) in REQUIRED) {
             val src = zip.read(file) ?: throw FeedRejected("$file: file missing")
             val r = src.use { CsvReader(it) }
             columns.firstOrNull { !r.has(it) }?.let { throw FeedRejected("$file: missing column $it") }
+            REQUIRED_ANY[file]?.let { any -> if (any.none(r::has)) throw FeedRejected("$file: missing column ${any.first()} or ${any.last()}") }
         }
 
         SCHEMA.forEach(sql::execute)
@@ -96,7 +116,7 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
             val cType = r.col("route_type")
             r.forEach { row ->
                 val id = routes.size + 1
-                routes[row.at(cId)] = id
+                if (routes.put(row.at(cId), id) != null) throw FeedRejected("routes.txt: duplicate route_id ${row.at(cId)}")
                 val short = row.at(cShort).ifBlank { row.at(cLong) }
                 routeRows += arrayOf(id, short, row.at(cType).trim().toIntOrNull() ?: 3, row.at(cId))
             }
@@ -112,7 +132,9 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
             val cId = r.col("service_id")
             val cStart = r.col("start_date")
             val cEnd = r.col("end_date")
+            val seen = HashSet<String>()
             r.forEach { row ->
+                if (!seen.add(row.at(cId))) throw FeedRejected("calendar.txt: duplicate service_id ${row.at(cId)}")
                 var mask = 0
                 days.forEachIndexed { i, c -> if (row.at(c) == "1") mask = mask or (1 shl i) }
                 weekly += intArrayOf(svc(row.at(cId)), mask, row.at(cStart).trim().toInt(), row.at(cEnd).trim().toInt())
@@ -140,7 +162,7 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
             val cSvc = r.col("service_id")
             val cHead = r.col("trip_headsign")
             r.forEach { row ->
-                trips[row.at(cId)] = trips.size + 1
+                if (trips.put(row.at(cId), trips.size + 1) != null) throw FeedRejected("trips.txt: duplicate trip_id ${row.at(cId)}")
                 tripRoute += routes[row.at(cRoute)] ?: 0
                 tripService += svc(row.at(cSvc))
                 tripHeadsign += row.at(cHead)
@@ -154,6 +176,7 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
 
         // ---- stop_times (the bulk)
         var stRows = 0L
+        inFile("stop_times.txt")
         sql.transaction {
             sql.prepare("INSERT INTO st VALUES(?,?,?,?,?,?)").use { ins ->
                 val total = (zip.size("stop_times.txt") ?: error("GTFS without stop_times.txt")).coerceAtLeast(1)

@@ -210,6 +210,50 @@ class TimetableStoreTest {
         assertTrue(e.message!!.contains("stop_times.txt") && e.message!!.contains("stop_id"))
     }
 
+    @Test fun duplicateTripIdRejected() = runBlocking {
+        val files = baseFiles().toMutableMap()
+        files["trips.txt"] = files["trips.txt"]!! + "\nr,D,t1,Merano"
+        val (_, e) = rejected(files)
+        assertTrue(e.message!!.contains("duplicate trip_id"))
+    }
+
+    @Test fun duplicateRouteIdRejected() = runBlocking {
+        val files = baseFiles().toMutableMap()
+        files["routes.txt"] = files["routes.txt"]!! + "\nr,221,3"
+        val (_, e) = rejected(files)
+        assertTrue(e.message!!.contains("duplicate route_id"))
+    }
+
+    @Test fun timelessStopTimesRejected() = runBlocking {
+        val files = baseFiles().toMutableMap()
+        files["stop_times.txt"] = files["stop_times.txt"]!!.replaceFirst("arrival_time,departure_time", "arr,dep")
+        val (_, e) = rejected(files)
+        assertTrue(e.message!!.contains("arrival_time"))
+    }
+
+    @Test fun blankIntFieldRejected() = runBlocking {
+        store().update(force = true)
+        meta("imported_at" to "2020-01-01T00:00:00")
+        val s = store().also { it.open() }
+        val files = baseFiles().toMutableMap()
+        val cal = files["calendar.txt"]!!.lines()
+        files["calendar.txt"] = cal[0] + "\n" + cal[1].split(",").toMutableList().also { it[8] = "" }.joinToString(",")
+        feed = feed(files)
+        assertThrows<FeedRejected> { s.update(force = true) }
+        requests.clear()
+        s.update(force = false)
+        assertEquals(listOf(HttpMethod.Head), requests, "only the size check, no second download")
+        Unit
+    }
+
+    @Test fun crlfAndBomFeedImports() = runBlocking {
+        val plain = store().also { it.update(force = true) }.lines()
+        feed = feed(baseFiles().mapValues { (_, v) -> "\uFEFF" + v.replace("\n", "\r\n") })
+        val s = store()
+        s.update(force = true)
+        assertEquals(plain, s.lines())
+    }
+
     private fun meta(vararg kv: Pair<String, String>) =
         openSql((dir.path.toPath() / "data" / TimetableStore.DB_NAME).toString()).use { db ->
             kv.forEach { (k, v) -> db.execute("INSERT OR REPLACE INTO meta VALUES('$k','$v')") }
