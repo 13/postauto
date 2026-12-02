@@ -216,7 +216,7 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
 
     fun routeShortByGid(gid: String): String? =
         if (!hasRealtimeIds) null
-        else sql.query("SELECT short FROM route WHERE gid = '${gid.replace("'", "''")}'") { it.str(0) }.firstOrNull()
+        else sql.query("SELECT short FROM route WHERE gid = ?", listOf(gid)) { it.str(0) }.firstOrNull()
 
     /** Every stop of the whole trip (ignores the ref's from/to range). */
     fun tripStations(ref: OfflineTripRef): List<TripStation> =

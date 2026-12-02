@@ -227,4 +227,43 @@ class OfflineTimetableTest {
             assertEquals(2, tt.departures("it:1:10", LocalDateTime(2026, 12, 1, 11, 0), 2).size)
         }
     }
+
+    private fun stationCoords(): Pair<Double, Double> {
+        val sql = openSql(":memory:")
+        GtfsImporter(sql).import(ZipArchive.open(FileSystem.SYSTEM, zipFile.path.toPath()), "test", "now")
+        return sql.query("SELECT lat, lon FROM station WHERE gid = 'it:1:10'") { it.double(0) to it.double(1) }.single()
+    }
+
+    @Test fun blankCoordinatesIgnoredInStationAverage() {
+        feed(base + ("stops.txt" to """
+            stop_id,stop_name,stop_lat,stop_lon,location_type,parent_station
+            "it:1:10:0:1","Tirolo, Autostazione","46.69","11.17","",""
+            "it:1:10:0:2","Tirolo, Autostazione","","","",""
+            "it:1:20:0:1","Merano, Stazione","46.67","11.15","",""
+            "it:1:30:0:1","Bolzano, Stazione","46.49","11.36","",""
+        """))
+        val (la, lo) = stationCoords()
+        assertEquals(46.69, la, 1e-9)
+        assertEquals(11.17, lo, 1e-9)
+    }
+
+    @Test fun paddedIntegersImport() {
+        feed(base + ("stop_times.txt" to """
+            trip_id,arrival_time,departure_time,stop_id,stop_sequence,pickup_type,drop_off_type
+            "t1","11:17:00","11:17:00","it:1:10:0:1"," 1 ","0","0"
+            "t1","11:35:00","11:35:00","it:1:20:0:1"," 2","0","0"
+        """))
+        load().use { tt ->
+            val ref = tt.departures("it:1:10", LocalDateTime(2026, 12, 1, 11, 0), 1)[0].offlineRef!!
+            assertEquals(2, tt.tripStations(ref).size)
+        }
+    }
+
+    @Test fun routeShortByGidIsBound() {
+        feed(base)
+        load().use { tt ->
+            assertNull(tt.routeShortByGid("x' OR '1'='1"))
+            assertEquals("221", tt.routeShortByGid("r221"))
+        }
+    }
 }
