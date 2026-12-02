@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Python checks
+        run: |
+          python3 -m py_compile sta.py tools/harvest_names.py tools/check_tests_ran.py
+          python3 -m unittest discover -s tests
+
+      - name: Unit tests and lint
+        working-directory: android
+        run: ./gradlew :shared:jvmTest :app:testDebugUnitTest :app:lintRelease
+
+      - name: Test-execution guard
+        run: python3 -I tools/check_tests_ran.py
+
+      - name: buildSrc tests
+        working-directory: android
+        run: ./gradlew -p buildSrc test
+
+      - name: Release build (unsigned, CI only)
+        working-directory: android
+        run: ./gradlew :app:assembleRelease -Ppostauto.allowUnsignedRelease=true
+
+      - name: Upload reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports
+          if-no-files-found: ignore
+          path: |
+            android/shared/build/reports/
+            android/shared/build/test-results/
+            android/app/build/reports/
+            android/app/build/test-results/
+            android/buildSrc/build/reports/
+            android/buildSrc/build/test-results/
