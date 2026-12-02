@@ -84,13 +84,14 @@ class Repository(
         store.onOpened = { tt -> rebuildIndex(tt) }
     }
 
+    /** Opens the timetable, then reads the stored alerts; a first board only waits for the timetable. */
     suspend fun init() = withContext(IO) {
         try {
             rebuildIndex(null)
             store.open()
-            alertStore.load()
         } finally {
             ready.complete(Unit)
+            alertStore.load() // never throws; also when the timetable could not be opened
         }
     }
 

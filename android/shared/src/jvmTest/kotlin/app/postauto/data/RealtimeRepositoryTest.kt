@@ -21,14 +21,19 @@ import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import okio.Buffer
 import okio.BufferedSource
+import okio.FileMetadata
 import okio.FileSystem
+import okio.ForwardingFileSystem
 import okio.Path
 import okio.Path.Companion.toPath
 import org.junit.jupiter.api.BeforeEach
@@ -36,6 +41,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -229,6 +235,32 @@ class RealtimeRepositoryTest {
         val again = AppGraph(platform, ReminderAlarms.None, http = http).repository
         assertNull(again.stationAlert("it:1:5"))
         again.init()
+        assertEquals("stopE", again.stationAlert("it:1:5")?.id)
+    }
+
+    @Test fun readyBeforeStoredAlertsLoaded() = runBlocking {
+        bodies["service-alerts"] = alertsFeed(stopAlertE)
+        repo.refreshAlerts() // a stored alerts.json to read
+        val gate = CountDownLatch(1)
+        val blocking = object : ForwardingFileSystem(FileSystem.SYSTEM) {
+            override fun metadataOrNull(path: Path): FileMetadata? {
+                if (path.name == "alerts.json") gate.await()
+                return super.metadataOrNull(path)
+            }
+        }
+        val again = Repository(
+            platform, TimetableStore(platform.dataDir, platform.cacheDir, platform.settings("timetable_store"), http = http), http,
+            alertStore = AlertStore(platform.dataDir, blocking, RealtimeClient(http)),
+        )
+        val init = launch(Dispatchers.Default) { again.init() }
+        try {
+            // awaitReady gives up after 5 s on its own; ready must come well before, while alerts are still blocked.
+            assertNotNull(withTimeoutOrNull(2_000) { again.awaitReady() })
+            assertNull(again.stationAlert("it:1:5"))
+        } finally {
+            gate.countDown()
+        }
+        init.join()
         assertEquals("stopE", again.stationAlert("it:1:5")?.id)
     }
 
