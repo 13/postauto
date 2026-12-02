@@ -141,6 +141,36 @@ class OfflineTimetableTest {
         }
     }
 
+    @Test fun findTripStrictForRealtime() {
+        feed(base)
+        load().use { tt ->
+            val at = LocalDateTime(2026, 12, 1, 11, 47)
+            // Normal case: one same-line candidate.
+            assertEquals(tt.findTrip("it:1:10", "221", Mode.BUS, at), tt.findTrip("it:1:10", "221", Mode.BUS, at, strict = true))
+            assertNotNull(tt.findTrip("it:1:10", "221", Mode.BUS, at, strict = true))
+            // Line mismatch: the lenient lookup takes the single bus, the strict one does not.
+            assertNotNull(tt.findTrip("it:1:10", "999", Mode.BUS, at))
+            assertNull(tt.findTrip("it:1:10", "999", Mode.BUS, at, strict = true))
+        }
+    }
+
+    @Test fun findTripStrictRejectsTwoSameLineCandidates() {
+        // t3 (also line 221, other direction) leaves the same station at the same second as t1.
+        feed(
+            base + mapOf(
+                "trips.txt" to base["trips.txt"]!!.trimEnd() + "\n            \"r221\",\"WK\",\"t3\",\"Bolzano\"",
+                "stop_times.txt" to base["stop_times.txt"]!!.trimEnd() +
+                    "\n            \"t3\",\"11:17:00\",\"11:17:00\",\"it:1:10:0:2\",\"1\",\"0\",\"0\"" +
+                    "\n            \"t3\",\"11:50:00\",\"11:50:00\",\"it:1:30:0:1\",\"2\",\"0\",\"0\"",
+            ),
+        )
+        load().use { tt ->
+            val at = LocalDateTime(2026, 12, 1, 11, 17)
+            assertNotNull(tt.findTrip("it:1:10", "221", Mode.BUS, at)) // stop list: first one is good enough
+            assertNull(tt.findTrip("it:1:10", "221", Mode.BUS, at, strict = true))
+        }
+    }
+
     @Test fun displayNameOverride() {
         feed(base)
         load().use { tt ->

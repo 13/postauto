@@ -225,8 +225,12 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
             TripStation(r.int(0), stationGids.getOrElse(sid) { "" }, nameOf(sid), at(ref.serviceDay, secs))
         }
 
-    /** Finds the timetable trip behind a (live) departure so its stops can be shown. */
-    fun findTrip(stationGid: String, line: String, mode: Mode, planned: LocalDateTime): OfflineTripRef? {
+    /**
+     * Finds the timetable trip behind a (live) departure so its stops can be shown: the first same-line candidate,
+     * else the only one of the same mode. With [strict] (realtime: never the wrong bus), only exactly one same-line
+     * candidate is accepted; two same-line trips at the same second, or none, give null.
+     */
+    fun findTrip(stationGid: String, line: String, mode: Mode, planned: LocalDateTime, strict: Boolean = false): OfflineTripRef? {
         val station = stationIds[stationGid] ?: return null
         data class Cand(val ref: OfflineTripRef, val line: String, val mode: Mode)
         val cands = ArrayList<Cand>()
@@ -239,7 +243,9 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
                    WHERE st.station = $station AND st.dep = $sec AND t.service IN (${inList(svc)})""",
             ) { Cand(OfflineTripRef(it.int(0), day, it.int(1), null), it.str(2) ?: "", modeOfRouteType(it.int(3))) }
         }
-        return (cands.firstOrNull { it.line.equals(line, ignoreCase = true) } ?: cands.singleOrNull { it.mode == mode })?.ref
+        val sameLine = cands.filter { it.line.equals(line, ignoreCase = true) }
+        if (strict) return sameLine.singleOrNull()?.ref
+        return (sameLine.firstOrNull() ?: cands.singleOrNull { it.mode == mode })?.ref
     }
 
     override fun close() = sql.close()

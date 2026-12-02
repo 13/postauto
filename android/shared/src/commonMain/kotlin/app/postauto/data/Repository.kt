@@ -290,12 +290,12 @@ class Repository(
     /** A timetable trip run with its GTFS identity. */
     private class Resolved(val ref: OfflineTripRef, val key: TripKey)
 
-    /** The ride's timetable trip ([ref], else looked up by station, line and time) and its GTFS ids; null without ids. */
+    /** The ride's timetable trip ([ref], else strictly looked up by station, line and time) and its GTFS ids; null without ids. */
     private fun OfflineTimetable.resolve(ref: OfflineTripRef?, stationId: String?, line: String?, mode: Mode, planned: LocalDateTime?): Resolved? {
         if (!hasRealtimeIds || mode == Mode.WALK) return null
         val r = ref ?: run {
             if (stationId == null || planned == null) return null
-            findTrip(stationId, line.orEmpty(), mode, planned)
+            findTrip(stationId, line.orEmpty(), mode, planned, strict = true)
         } ?: return null
         val trip = tripGid(r) ?: return null
         val route = routeGidOfTrip(r) ?: return null
