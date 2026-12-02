@@ -87,9 +87,22 @@ class Reminders(private val sp: Settings, private val repo: Repository, val alar
         alarms.cancel(key)
     }
 
+    /**
+     * Drops reminders whose departure (planned, or the last live estimate if later) is more than [GRACE_MINUTES]
+     * in the past. Anything newer is kept so a reminder that fell due during a reboot is still checked.
+     */
+    fun prunePast(now: LocalDateTime = nowLocal()) {
+        val cutoff = now.minusMinutes(GRACE_MINUTES)
+        val (keep, drop) = load().partition { maxOf(it.planned, it.estimate ?: it.planned) >= cutoff }
+        if (drop.isEmpty()) return
+        save(keep)
+        drop.forEach { alarms.cancel(it.key) }
+    }
+
     /** After a reboot alarms are gone: plan them again (past ones are checked immediately). */
     fun rescheduleAll() {
         val now = nowLocal()
+        prunePast(now)
         load().forEach { r -> alarms.schedule(r.key, maxOf(now, r.planned.minusMinutes(r.leadMinutes + 10L))) }
     }
 
@@ -132,6 +145,7 @@ class Reminders(private val sp: Settings, private val repo: Repository, val alar
 
     companion object {
         private const val KEY = "items"
+        private const val GRACE_MINUTES = 10L
 
         /** 0.2 kept the reminders as a string set (key "list"), which only Android can read; it hands them over here. */
         fun migrateLegacy(sp: Settings, legacy: Set<String>?) {

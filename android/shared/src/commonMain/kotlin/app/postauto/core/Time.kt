@@ -16,6 +16,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 /*
  * java.time-style helpers over kotlinx-datetime. Arithmetic on LocalDateTime is wall-clock arithmetic
@@ -49,6 +50,9 @@ val DayOfWeek.value: Int get() = isoDayNumber
 
 /** Wall-clock difference b − a (like java.time.Duration.between for LocalDateTime). */
 fun between(a: LocalDateTime, b: LocalDateTime): Duration = b.toInstant(TimeZone.UTC) - a.toInstant(TimeZone.UTC)
+
+/** Real seconds from [now] until the wall-clock time [at] in [zone] (DST-correct, unlike [between]). Negative if past. */
+fun secondsUntil(now: Instant, at: LocalDateTime, zone: TimeZone = ZONE): Long = (at.toInstant(zone) - now).inWholeSeconds
 
 private fun Int.pad2() = toString().padStart(2, '0')
 
