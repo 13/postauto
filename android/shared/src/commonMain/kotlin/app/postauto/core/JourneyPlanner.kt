@@ -132,6 +132,8 @@ internal class JourneyPlanner(
             val svc = calendar.active(d)
             if (svc.isEmpty()) continue
             val off = (gtfsBaseEpochSecond(d) - base).toInt()
+            // GtfsImporter stores `dep ?: arr` (GtfsImporter.kt, `ins.exec(trip, seq, station, arr ?: dep, dep ?: arr, ...)`),
+            // so st.dep is NULL only when both times are; a plain `st.dep BETWEEN` loses nothing and can use an index.
             // Rows of one trip inside a time range are contiguous (times only increase along a trip), so pairs of
             // consecutive returned rows are real hops even where the window cuts a trip.
             var prevTrip = -1
@@ -144,7 +146,7 @@ internal class JourneyPlanner(
                 """SELECT st.trip, st.seq, st.station, st.arr, st.dep, st.flags
                    FROM st JOIN trip t ON t.id = st.trip
                    WHERE t.service IN (${svc.joinToString(",")})
-                     AND COALESCE(st.dep, st.arr) BETWEEN ${lo - off - 3600} AND ${hi - off}
+                     AND st.dep BETWEEN ${lo - off - 3600} AND ${hi - off}
                    ORDER BY st.trip, st.seq""",
             ) { r ->
                 val tr = r.int(0)
@@ -167,10 +169,23 @@ internal class JourneyPlanner(
             }
         }
         // Sort by departure; ties by arrival, then by position in the trip so a trip's hops stay in order.
+        // Hops were appended in (service day, trip, seq) order, so for equal dep and arr the index itself is the
+        // (trip, seqFrom) order: one primitive sort of packed keys replaces a boxed 4-key comparator.
+        // Keys are relative to the smallest time seen (not `lo - 3600`: an arrival can precede the window's lower
+        // bound when a stop has a long dwell or odd data), so both offsets are non-negative by construction.
         val n = dep.n
-        val order = (0 until n).sortedWith(
-            compareBy<Int>({ dep[it] }, { arr[it] }, { trip[it] }, { seqFrom[it] }),
-        )
+        require(n < (1 shl 22)) { "too many connections in one window: $n" }
+        var minT = Int.MAX_VALUE
+        for (i in 0 until n) minT = minOf(minT, dep[i], arr[i])
+        val keys = LongArray(n)
+        for (i in 0 until n) {
+            val d = dep[i] - minT
+            val a = arr[i] - minT
+            require(d in 0 until (1 shl 20) && a in 0 until (1 shl 20)) { "connection time out of range: $d, $a" }
+            keys[i] = (d.toLong() shl 43) or (a.toLong() shl 22) or i.toLong()
+        }
+        keys.sort()
+        val order = IntArray(n) { (keys[it] and 0x3FFFFF).toInt() }
         fun IntList.sorted() = IntArray(n) { this[order[it]] }
         return Timeline(
             day, lo, hi,
