@@ -174,7 +174,7 @@ fun HomeScreen(vm: MainViewModel) {
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.weight(1f),
                         )
-                        SourceBadge(s.source, s.fetchedAt, validTo, liveLoading = s.liveLoading, stale = s.stale)
+                        SourceBadge(s.source, s.fetchedAt, validTo, liveLoading = s.liveLoading, stale = s.stale, delaysAt = s.delaysAt)
                     }
                 }
                 s.problem?.let { p ->
@@ -191,12 +191,12 @@ fun HomeScreen(vm: MainViewModel) {
                 val noticeLines = s.notices.flatMap { it.lines }.toSet()
                 if (s.to == null) {
                     items(s.departures) { d ->
-                        DepartureRow(d, now, live, notice = d.line in noticeLines) { vm.showDetails(d) }
+                        DepartureRow(d, now, live, s.time != null, notice = d.line in noticeLines) { vm.showDetails(d) }
                         HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     }
                 } else {
                     items(s.connections) { c ->
-                        ConnectionRow(c, now, live, notice = c.legs.any { it.line in noticeLines }) { vm.showDetails(c) }
+                        ConnectionRow(c, now, live, s.time != null, notice = c.legs.any { it.line in noticeLines }) { vm.showDetails(c) }
                         HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     }
                 }

@@ -92,6 +92,7 @@ fun SourceBadge(
     modifier: Modifier = Modifier,
     liveLoading: Boolean = false,
     stale: Boolean = false,
+    delaysAt: LocalDateTime? = null,
 ) {
     if (source == null) return
     val live = source == Source.LIVE
@@ -110,7 +111,7 @@ fun SourceBadge(
         } else if (liveLoading) {
             stringResource(R.string.offline_timetable) + " · " + stringResource(R.string.live_loading)
         } else {
-            stringResource(R.string.offline_timetable) + (validTo?.let { " · " + stringResource(R.string.valid_until, it) } ?: "")
+            (if (delaysAt != null) stringResource(R.string.offline_with_delays, delaysAt.hm()) else stringResource(R.string.offline_timetable)) + (validTo?.let { " · " + stringResource(R.string.valid_until, it) } ?: "")
         }
         Text(text, style = MaterialTheme.typography.labelMedium, color = color)
     }
@@ -153,12 +154,40 @@ fun DelayText(minutes: Long?, live: Boolean) {
 }
 
 @Composable
-fun DepartureRow(d: Departure, now: LocalDateTime, live: Boolean, notice: Boolean = false, onClick: () -> Unit) {
+fun NoLiveDataText() {
+    Text(stringResource(R.string.no_live_data), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** "Platform 5" / "Track 5", or "Platform 5 (instead of 3)" in the warning colour when the platform changed. */
+@Composable
+fun PlatformText(mode: Mode, platform: String, plannedPlatform: String?) {
+    val changed = platformChanged(platform, plannedPlatform)
+    Text(
+        platformLabel(mode, platform, plannedPlatform),
+        style = MaterialTheme.typography.labelMedium,
+        color = if (changed) StatusColors.late() else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+fun platformLabel(mode: Mode, platform: String, plannedPlatform: String?): String = when {
+    platformChanged(platform, plannedPlatform) ->
+        stringResource(if (mode == Mode.TRAIN) R.string.track_changed else R.string.platform_changed, platform, plannedPlatform.orEmpty())
+    else -> stringResource(if (mode == Mode.TRAIN) R.string.track else R.string.platform, platform)
+}
+
+@Composable
+fun DepartureRow(d: Departure, now: LocalDateTime, live: Boolean, timeChosen: Boolean, notice: Boolean = false, onClick: () -> Unit) {
     val cd = countdown(now, d.effective)
     val noticeLabel = stringResource(R.string.notice)
+    val noLive = showNoLiveData(d.tracked, d.cancelled, d.effective, now, live, timeChosen)
+    val noLiveLabel = stringResource(R.string.no_live_data)
+    val platformDesc = d.platform?.let { platformLabel(d.mode, it, d.plannedPlatform) }
     val desc = buildString {
         append(d.line).append(" → ").append(d.destination).append(", ").append(d.planned.hm())
         if (cd != null) append(", ").append(cd)
+        if (noLive) append(", ").append(noLiveLabel)
+        if (platformDesc != null) append(", ").append(platformDesc)
         if (notice) append(", ").append(noticeLabel)
     }
     Row(
@@ -185,16 +214,12 @@ fun DepartureRow(d: Departure, now: LocalDateTime, live: Boolean, notice: Boolea
                 if (notice) NoticeMark()
                 if (d.cancelled) {
                     Text(stringResource(R.string.cancelled), color = StatusColors.late(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                } else if (noLive) {
+                    NoLiveDataText()
                 } else {
-                    DelayText(d.delayMinutes, live)
+                    DelayText(d.delayMinutes, live || d.tracked)
                 }
-                d.platform?.let {
-                    Text(
-                        stringResource(if (d.mode == Mode.TRAIN) R.string.track else R.string.platform, it),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                d.platform?.let { PlatformText(d.mode, it, d.plannedPlatform) }
             }
         }
         if (cd != null && !d.cancelled) {
@@ -209,12 +234,15 @@ fun DepartureRow(d: Departure, now: LocalDateTime, live: Boolean, notice: Boolea
 }
 
 @Composable
-fun ConnectionRow(c: Connection, now: LocalDateTime, live: Boolean, notice: Boolean = false, onClick: () -> Unit) {
+fun ConnectionRow(c: Connection, now: LocalDateTime, live: Boolean, timeChosen: Boolean, notice: Boolean = false, onClick: () -> Unit) {
     val dep = c.departure
     val arr = c.arrival
     val depPlanned = dep.planned ?: return
     val arrPlanned = arr.planned ?: return
     val cd = countdown(now, dep.estimated ?: depPlanned)
+    val firstRide = c.legs.firstOrNull { it.mode != Mode.WALK }
+    val tracked = firstRide?.tracked ?: false
+    val noLive = showNoLiveData(tracked, c.cancelled, dep.estimated ?: depPlanned, now, live, timeChosen)
     Row(
         Modifier
             .fillMaxWidth()
@@ -250,19 +278,14 @@ fun ConnectionRow(c: Connection, now: LocalDateTime, live: Boolean, notice: Bool
                 if (notice) NoticeMark(Modifier.align(Alignment.CenterVertically))
                 if (c.cancelled) {
                     Text(stringResource(R.string.cancelled), color = StatusColors.late(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                } else if (noLive) {
+                    NoLiveDataText()
                 } else {
                     val delay = dep.estimated?.let { between(depPlanned, it).inWholeMinutes }
-                    DelayText(delay, live)
+                    DelayText(delay, live || tracked)
                 }
             }
-            c.legs.firstOrNull { it.mode != Mode.WALK }?.from?.platform?.let {
-                val mode = c.legs.first { l -> l.mode != Mode.WALK }.mode
-                Text(
-                    stringResource(if (mode == Mode.TRAIN) R.string.track else R.string.platform, it),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            firstRide?.from?.platform?.let { PlatformText(firstRide.mode, it, firstRide.from.plannedPlatform) }
         }
         if (cd != null && !c.cancelled) {
             Text(cd, style = MaterialTheme.typography.titleMedium.merge(Tabular), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)

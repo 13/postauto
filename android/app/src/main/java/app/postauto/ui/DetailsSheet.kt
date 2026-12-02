@@ -4,6 +4,11 @@ import app.postauto.presentation.*
 import app.postauto.R
 import app.postauto.core.*
 import app.postauto.data.Reminder
+import app.postauto.data.VehicleView
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -21,6 +26,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -83,8 +89,20 @@ fun DetailsSheet(
                 if (leg.mode == Mode.WALK) return@forEachIndexed
                 val shown = stops.ifEmpty { listOf(leg.from, leg.to).filter { it.planned != null } }
                 val color = lineColor(leg.line, leg.mode)
+                val vehicle = d.vehicles[li]
+                if (vehicle != null) {
+                    item(key = "v$li") { VehicleSummary(vehicle, leg.mode, now) }
+                }
+                val vehicleAt = vehicle?.let { vehicleStopIndex(shown, it.state) }
+                val stopped = vehicle?.state?.status == VehicleStatus.STOPPED_AT
                 itemsIndexed(shown, key = { i, _ -> "s$li-$i" }) { i, st ->
-                    StopRow(st, first = i == 0, last = i == shown.lastIndex, color = color, live = live)
+                    Column {
+                        if (!stopped && i == vehicleAt) VehicleBetween(leg.mode, color, first = i == 0)
+                        StopRow(
+                            st, leg.mode, first = i == 0, last = i == shown.lastIndex, color = color, live = live,
+                            vehicleMode = leg.mode.takeIf { stopped && i == vehicleAt },
+                        )
+                    }
                 }
                 if (stops.isEmpty() && !d.loading && leg.stops.isEmpty() && shown.size < 2) {
                     item(key = "n$li") {
@@ -166,7 +184,52 @@ private fun LegHeader(leg: Leg) {
 }
 
 @Composable
-private fun StopRow(st: StopTime, first: Boolean, last: Boolean, color: Color, live: Boolean) {
+private fun VehicleSummary(v: VehicleView, mode: Mode, now: LocalDateTime) {
+    val name = stringResource(
+        when (mode) {
+            Mode.TRAIN -> R.string.vehicle_train
+            Mode.CABLEWAY -> R.string.vehicle_cableway
+            else -> R.string.vehicle_bus
+        },
+    )
+    val line = when (vehicleLine(v)) {
+        VehicleLine.STOPS_AWAY -> pluralStringResource(R.plurals.vehicle_stops_away, v.stopsAway, name, v.stopsAway)
+        VehicleLine.AT -> stringResource(R.string.vehicle_at, name, v.state.name)
+        VehicleLine.HEADING -> stringResource(R.string.vehicle_heading, name, v.state.name)
+    }
+    val text = if (positionIsOld(v.state, now)) line + " " + stringResource(R.string.position_time, v.state.at.hm()) else line
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 8.dp),
+    )
+}
+
+/** The vehicle on the line between the previous stop and the one it is heading to. */
+@Composable
+private fun VehicleBetween(mode: Mode, color: Color, first: Boolean) {
+    Row(Modifier.fillMaxWidth().height(28.dp).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.width(48.dp))
+        Box(Modifier.width(24.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val cx = size.width / 2
+                drawLine(color, Offset(cx, if (first) size.height / 2 else 0f), Offset(cx, size.height), 4.dp.toPx())
+            }
+            VehicleMark(mode, color)
+        }
+    }
+}
+
+@Composable
+private fun VehicleMark(mode: Mode, color: Color) {
+    Box(Modifier.size(22.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
+        Icon(mode.icon(), null, tint = Color.White, modifier = Modifier.size(14.dp))
+    }
+}
+
+@Composable
+private fun StopRow(st: StopTime, mode: Mode, first: Boolean, last: Boolean, color: Color, live: Boolean, vehicleMode: Mode? = null) {
     val planned = (if (last) st.arrPlanned ?: st.depPlanned else st.depPlanned ?: st.arrPlanned)
     val est = if (last) st.arrEstimated ?: st.depEstimated else st.depEstimated ?: st.arrEstimated
     val endpoint = first || last
@@ -174,15 +237,19 @@ private fun StopRow(st: StopTime, first: Boolean, last: Boolean, color: Color, l
         Box(Modifier.width(48.dp)) {
             if (planned != null) TimeWithDelay(planned, if (live) est else null, cancelled = false, big = false)
         }
-        Canvas(Modifier.width(24.dp).fillMaxHeight().padding(vertical = 0.dp)) {
-            val cx = size.width / 2
-            val cy = size.height / 2
-            val stroke = 4.dp.toPx()
-            if (!first) drawLine(color, Offset(cx, 0f), Offset(cx, cy), stroke)
-            if (!last) drawLine(color, Offset(cx, cy), Offset(cx, size.height), stroke)
-            val r = if (endpoint) 7.dp.toPx() else 4.5.dp.toPx()
-            drawCircle(color, r, Offset(cx, cy))
-            if (endpoint) drawCircle(Color.White, r - 3.dp.toPx(), Offset(cx, cy))
+        Box(Modifier.width(24.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val cx = size.width / 2
+                val cy = size.height / 2
+                val stroke = 4.dp.toPx()
+                if (!first) drawLine(color, Offset(cx, 0f), Offset(cx, cy), stroke)
+                if (!last) drawLine(color, Offset(cx, cy), Offset(cx, size.height), stroke)
+                val r = if (endpoint) 7.dp.toPx() else 4.5.dp.toPx()
+                drawCircle(color, r, Offset(cx, cy))
+                if (endpoint) drawCircle(Color.White, r - 3.dp.toPx(), Offset(cx, cy))
+            }
+            // Drawn over the stop dot: the vehicle is standing at this stop.
+            if (vehicleMode != null) VehicleMark(vehicleMode, color)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f).padding(vertical = if (endpoint) 10.dp else 6.dp), verticalArrangement = Arrangement.Center) {
@@ -192,7 +259,12 @@ private fun StopRow(st: StopTime, first: Boolean, last: Boolean, color: Color, l
                 fontWeight = if (endpoint) FontWeight.SemiBold else FontWeight.Normal,
             )
             st.platform?.takeIf { endpoint }?.let {
-                Text(stringResource(R.string.platform, it), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val changed = platformChanged(it, st.plannedPlatform)
+                Text(
+                    platformLabel(mode, it, st.plannedPlatform),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (changed) StatusColors.late() else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
