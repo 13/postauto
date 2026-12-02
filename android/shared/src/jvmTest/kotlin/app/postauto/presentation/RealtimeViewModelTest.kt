@@ -213,6 +213,35 @@ class RealtimeViewModelTest {
         assertNull(vm.details.value)
     }
 
+    @Test fun noPollingWhileNotVisible() {
+        bodies["vehicle-positions"] = positions("it:1:1:0:1")
+        board()
+        val d = vm.state.value.departures.first { it.line == "221" }
+        vm.setVisible(false) // app in the background before the sheet opens: no request at all
+        vm.showDetails(d)
+        settle { vm.details.value?.loading == false }
+        scheduler.advanceTimeBy(120_000)
+        idle()
+        assertEquals(0, count("vehicle-positions"))
+
+        vm.setVisible(true) // back: polls right away
+        scheduler.runCurrent()
+        settle { vm.details.value?.vehicles?.isNotEmpty() == true }
+        assertEquals(1, count("vehicle-positions"))
+
+        vm.setVisible(false) // leaves again: position cleared, no more requests
+        scheduler.runCurrent()
+        assertTrue(vm.details.value!!.vehicles.isEmpty())
+        scheduler.advanceTimeBy(120_000)
+        idle()
+        assertEquals(1, count("vehicle-positions"))
+        assertTrue(vm.details.value!!.vehicles.isEmpty())
+
+        vm.setVisible(true) // shown again right away (from the repository's 20 s cache here)
+        scheduler.runCurrent()
+        settle { vm.details.value?.vehicles?.isNotEmpty() == true }
+    }
+
     @Test fun newDetailsReplaceThePoll() {
         board()
         val d = vm.state.value.departures.first { it.line == "221" }

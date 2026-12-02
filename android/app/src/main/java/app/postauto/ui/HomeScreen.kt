@@ -100,13 +100,18 @@ fun HomeScreen(vm: MainViewModel) {
     val details by vm.details.collectAsStateWithLifecycle()
     var showTime by remember { mutableStateOf(false) }
 
-    // Live refresh every 30 s while the app is visible.
+    // Live refresh every 30 s while the app is visible; bus positions are only polled then, too.
     val owner = LocalLifecycleOwner.current
     LaunchedEffect(owner) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                delay(30_000)
-                vm.autoRefresh()
+            vm.setVisible(true)
+            try {
+                while (true) {
+                    delay(30_000)
+                    vm.autoRefresh()
+                }
+            } finally {
+                vm.setVisible(false)
             }
         }
     }

@@ -21,6 +21,8 @@ struct PostautoApp: App {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { IosApp.shared.resumed() }
+            // Bus positions are only polled while the app is on screen.
+            model.vm.setVisible(visible: phase == .active)
         }
     }
 }

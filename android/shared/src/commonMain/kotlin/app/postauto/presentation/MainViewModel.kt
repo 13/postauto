@@ -27,9 +27,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalDateTime
 
 enum class Problem { NO_DATA_OFFLINE, OUT_OF_RANGE, FAILED }
@@ -106,6 +108,9 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
 
     /** Loads the stops of the open details and polls its vehicles; replaced by each new details request. */
     private var detailsJob: Job? = null
+
+    /** See [setVisible]; true until the UI says otherwise. */
+    private val visible = MutableStateFlow(true)
 
     init {
         prefs.lastSearch?.let { _state.value = UiState(from = it.from, to = it.to) }
@@ -426,7 +431,8 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     /**
      * Shows [initial], then its stops. While the sheet stays open and the device is online, the vehicle of each ride
      * leg ([rides], by leg index) is looked up now and every [VEHICLE_POLL_MS]; only for rides planned today, since
-     * the feed has no position for another day. A new details request or [hideDetails] ends it.
+     * the feed has no position for another day. Paused while the app is not visible ([setVisible]). A new details
+     * request or [hideDetails] ends it.
      */
     private fun openDetails(
         initial: Details,
@@ -445,10 +451,12 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
             }
             if (!poll) return@launch
             while (isActive) {
+                visible.first { it } // in the background: wait, then poll right away
                 // Offline: no request, and a position that can no longer be refreshed is not kept.
                 val vehicles = if (repo.isOnline()) rides.keys.mapNotNull { i -> vehicle(i)?.let { i to it } }.toMap() else emptyMap()
-                _details.update { it?.copy(vehicles = vehicles) }
-                delay(VEHICLE_POLL_MS)
+                _details.update { it?.copy(vehicles = if (visible.value) vehicles else emptyMap()) }
+                // The next poll, or earlier when the app leaves the screen.
+                withTimeoutOrNull(VEHICLE_POLL_MS) { visible.first { !it } }
             }
         }
     }
@@ -472,6 +480,15 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
 
     fun toggleReminder(r: Reminder) {
         if (r.key in reminders.value) reminderStore.remove(r.key) else reminderStore.add(r)
+    }
+
+    /**
+     * The app is on screen (Android: started; iOS: scene active). While it is not, the details sheet does not poll
+     * vehicle positions (no mobile data in the background) and shows none, since they would go stale.
+     */
+    fun setVisible(visible: Boolean) {
+        this.visible.value = visible
+        if (!visible) _details.update { it?.copy(vehicles = emptyMap()) }
     }
 
     fun hideDetails() {
