@@ -144,10 +144,11 @@ class TimetableStoreTest {
         val stop = java.util.concurrent.atomic.AtomicBoolean(false)
         val failures = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
         var queries = 0
+        val nullsAfterFirst = java.util.concurrent.atomic.AtomicInteger()
         val reader = Thread {
             while (!stop.get()) {
                 try {
-                    s.read { tt -> tt.departures("it:1:10", midnight, 1) }
+                    if (s.read { tt -> tt.departures("it:1:10", midnight, 1) } == null) nullsAfterFirst.incrementAndGet()
                     queries++
                 } catch (t: Throwable) {
                     failures += t
@@ -159,6 +160,7 @@ class TimetableStoreTest {
         reader.join()
         assertTrue(failures.isEmpty(), "query failed during update: ${failures.firstOrNull()}")
         assertTrue(queries > 0)
+        assertEquals(0, nullsAfterFirst.get(), "a query saw no timetable during a swap")
     }
 
     @Test fun isStaleWithoutTimetable() = assertTrue(store().isStale())

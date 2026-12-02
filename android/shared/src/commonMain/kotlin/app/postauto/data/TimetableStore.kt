@@ -121,7 +121,14 @@ class TimetableStore(
             return
         }
         val tt = try {
-            OfflineTimetable(openSql(f.toString())).also { tt ->
+            val sql = openSql(f.toString())
+            val opened = try {
+                OfflineTimetable(sql)
+            } catch (e: Throwable) {
+                sql.close()
+                throw e
+            }
+            opened.also { tt ->
                 if (tt.meta["schema"] != GtfsImporter.SCHEMA_VERSION) {
                     tt.close()
                     fs.delete(f)
@@ -242,9 +249,13 @@ class TimetableStore(
                     }
                     verifyImported(sql, previousStRows)
                 }
-                swap(null)
-                fs.atomicMove(tmp, dbFile)
-                openLocked()
+                // One locked step: a reader never sees "no timetable" between closing the old database and opening
+                // the new one. The old connection is closed before the move (Android keeps its -shm file open).
+                lock.withLock {
+                    swap(null)
+                    fs.atomicMove(tmp, dbFile)
+                    openLocked()
+                }
                 _interrupted.value = false
                 sp.putLong(KEY_FEED_SIZE, size)
                 sp.remove(KEY_CHECKED_AT)
