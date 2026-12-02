@@ -8,7 +8,7 @@ import okio.buffer
 import okio.use
 
 /** The downloaded feed is unusable; the existing timetable must be kept. */
-class FeedRejected(message: String) : Exception(message)
+open class FeedRejected(message: String) : Exception(message)
 
 /**
  * Imports a GTFS zip into a compact SQLite schema (integer ids, no shapes).

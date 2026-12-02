@@ -149,12 +149,16 @@ class TimetableStore(
      */
     private suspend fun unchangedOnServer(url: String): Boolean {
         if (timetable == null) return false
-        val known = sp.getLongOrNull(KEY_FEED_SIZE)?.takeIf { it > 0 } ?: return false
+        val known = sp.getLongOrNull(KEY_FEED_SIZE)?.takeIf { it > 0 }
+        // A feed that was rejected is not downloaded again automatically; only a forced (user) update retries it,
+        // which is also how the shrink rule's third attempt (KEY_SHRINK_REJECTS) is ever reached.
+        val rejected = sp.getLongOrNull(KEY_REJECTED_SIZE)?.takeIf { it > 0 }
+        if (known == null && rejected == null) return false
         return try {
             val res = withTimeoutOrNull(stallTimeout) {
                 http.head(url) { timeout { connectTimeoutMillis = 15_000; socketTimeoutMillis = 15_000 } }
             } ?: return false
-            res.status == HttpStatusCode.OK && res.contentLength() == known
+            res.status == HttpStatusCode.OK && res.contentLength().let { it != null && (it == known || it == rejected) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -173,16 +177,22 @@ class TimetableStore(
             }
             val zip = cacheDir / "gtfs.zip"
             val tmp = dataDir / "timetable.tmp.db"
+            var size = 0L
             try {
                 _lastError.value = null
                 _progress.value = Progress(Phase.DOWNLOADING, null)
                 fs.createDirectories(cacheDir)
-                val size = download(url, zip) { _progress.value = Progress(Phase.DOWNLOADING, it) }
+                size = download(url, zip) { _progress.value = Progress(Phase.DOWNLOADING, it) }
                 _progress.value = Progress(Phase.IMPORTING, 0f)
                 fs.createDirectories(dataDir)
                 fs.delete(tmp)
                 fs.delete(dataDir / "timetable.tmp.db-journal")
-                val previousStRows = read { it.meta["st_rows"]?.toLongOrNull() }
+                // No shrink check against a database that is expired (or absent): a smaller feed beats no data. A feed
+                // of the same size already rejected twice for shrinking is accepted on the third attempt, so a
+                // permanent cut by the provider cannot lock updates out forever.
+                val today = nowLocal().date
+                var previousStRows = read { tt -> tt.meta["st_rows"]?.toLongOrNull()?.takeUnless { tt.validTo.let { it != null && it < today } } }
+                if (sp.getLongOrNull(KEY_SHRINK_SIZE) == size && (sp.getIntOrNull(KEY_SHRINK_REJECTS) ?: 0) >= 2) previousStRows = null
                 openSql(tmp.toString()).use { sql ->
                     // Through execute (one step), not query: androidx.sqlite's Android driver (2.7.1) wraps journal_mode
                     // statements and crashes when stepped past their single row.
@@ -199,7 +209,18 @@ class TimetableStore(
                 openLocked()
                 sp.putLong(KEY_FEED_SIZE, size)
                 sp.remove(KEY_CHECKED_AT)
+                sp.remove(KEY_REJECTED_SIZE)
+                sp.remove(KEY_SHRINK_SIZE)
+                sp.remove(KEY_SHRINK_REJECTS)
             } catch (e: Exception) {
+                if (e is FeedRejected && size > 0) {
+                    sp.putLong(KEY_REJECTED_SIZE, size)
+                    if (e is ShrinkRejected) {
+                        val same = sp.getLongOrNull(KEY_SHRINK_SIZE) == size
+                        sp.putLong(KEY_SHRINK_SIZE, size)
+                        sp.putInt(KEY_SHRINK_REJECTS, if (same) (sp.getIntOrNull(KEY_SHRINK_REJECTS) ?: 0) + 1 else 1)
+                    }
+                }
                 if (e !is CancellationException) _lastError.value = e.message ?: e::class.simpleName
                 fs.delete(tmp)
                 if (timetable == null) openLocked()
@@ -219,7 +240,7 @@ class TimetableStore(
         val stRows = sql.query("SELECT value FROM meta WHERE key=?", listOf("st_rows")) { it.str(0) }.singleOrNull()?.toLongOrNull() ?: 0L
         if (stRows == 0L) throw FeedRejected("Imported timetable has no stop times")
         if (previousStRows != null && stRows < previousStRows / 2.0) {
-            throw FeedRejected("Imported timetable shrank to $stRows stop times (was $previousStRows)")
+            throw ShrinkRejected("Imported timetable shrank to $stRows stop times (was $previousStRows)")
         }
         val validTo = sql.query("SELECT value FROM meta WHERE key=?", listOf("valid_to")) { it.str(0) }.singleOrNull()?.toIntOrNull() ?: 0
         val today = nowLocal().date.let { it.year * 10000 + (it.month.ordinal + 1) * 100 + it.day }
@@ -266,6 +287,12 @@ class TimetableStore(
         const val DB_NAME = "timetable.db"
         private const val KEY_FEED_SIZE = "feed_size"
         private const val KEY_CHECKED_AT = "checked_at"
+        private const val KEY_REJECTED_SIZE = "rejected_size"
+        private const val KEY_SHRINK_SIZE = "shrink_size"
+        private const val KEY_SHRINK_REJECTS = "shrink_rejects"
         const val GTFS_URL = "https://gtfs.api.opendatahub.com/v1/dataset/sta-time-tables/raw"
     }
 }
+
+/** A feed rejected only because it is much smaller than the current one. */
+internal class ShrinkRejected(message: String) : FeedRejected(message)

@@ -183,12 +183,56 @@ class TimetableStoreTest {
         assertTrue(e.message!!.contains("stop_times.txt") && e.message!!.contains("stop_id"))
     }
 
-    @Test fun shrunkFeedRejected() = runBlocking {
+    private fun meta(vararg kv: Pair<String, String>) =
+        openSql((dir.path.toPath() / "data" / TimetableStore.DB_NAME).toString()).use { db ->
+            kv.forEach { (k, v) -> db.execute("INSERT OR REPLACE INTO meta VALUES('$k','$v')") }
+        }
+
+    /** Imports the good feed, pretends it had [rows] stop times (and [extra] meta), reopens, then switches to a 2-row feed. */
+    private suspend fun storeWithBigHistory(vararg extra: Pair<String, String>): TimetableStore {
         store().update(force = true)
-        openSql((dir.path.toPath() / "data" / TimetableStore.DB_NAME).toString()).use { it.execute("INSERT OR REPLACE INTO meta VALUES('st_rows','1000')") }
-        val s = store().also { it.open() }
-        assertThrows<FeedRejected> { s.update(force = true) }
+        meta("st_rows" to "1000", *extra)
+        return store().also { it.open() }
+    }
+
+    @Test fun shrunkFeedRejected() = runBlocking {
+        val s = storeWithBigHistory()
+        val e = assertThrows<FeedRejected> { s.update(force = true) }
         assertEquals(listOf("221"), s.lines())
+        assertTrue(s.lastError.value!!.contains("shrank"), s.lastError.value)
+        assertEquals(e.message, s.lastError.value)
+    }
+
+    @Test fun shrunkFeedAcceptedWhenCurrentExpired() = runBlocking {
+        val s = storeWithBigHistory("valid_to" to "20200101")
+        s.update(force = true)
+        assertEquals(listOf("221"), s.lines())
+        assertEquals(null, s.lastError.value)
+    }
+
+    @Test fun shrunkFeedAcceptedOnThirdAttempt() = runBlocking {
+        val s = storeWithBigHistory()
+        repeat(2) { assertThrows<FeedRejected> { s.update(force = true) } }
+        s.update(force = true)
+        assertEquals(null, s.lastError.value)
+        // Success resets the lockout: a later shrink is rejected again.
+        meta("st_rows" to "1000")
+        val again = store().also { it.open() }
+        assertThrows<FeedRejected> { again.update(force = true) }
+        Unit
+    }
+
+    @Test fun rejectedFeedNotDownloadedAgainAutomatically() = runBlocking {
+        store().update(force = true)
+        meta("imported_at" to "2020-01-01T00:00:00") // stale, so scheduled updates reach the server
+        val s = store().also { it.open() }
+        feed = feed(baseFiles() - "stops.txt")
+        assertThrows<FeedRejected> { s.update(force = true) }
+        requests.clear()
+        s.update(force = false)
+        assertEquals(listOf(HttpMethod.Head), requests, "only the size check, no second download")
+        assertThrows<FeedRejected> { s.update(force = true) } // a user update still tries
+        Unit
     }
 
     @Test fun expiredFeedRejected() = runBlocking {
@@ -196,8 +240,8 @@ class TimetableStoreTest {
         val files = baseFiles().toMutableMap()
         files["calendar.txt"] = "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
             "D,1,1,1,1,1,1,1,20200101,${ymd(yesterday)}"
-        rejected(files)
-        Unit
+        val (s, _) = rejected(files)
+        assertTrue(s.lastError.value!!.contains("expired"), s.lastError.value)
     }
 
     @Test fun calendarDatesOnlyFeedAccepted() = runBlocking {
