@@ -137,7 +137,7 @@ class OfflineTimetableTest {
         load().use { tt ->
             val ref = tt.findTrip("it:1:10", "221", Mode.BUS, LocalDateTime(2026, 12, 1, 11, 47))
             assertNotNull(ref)
-            assertEquals(2, tt.tripStops(ref!!).size)
+            assertEquals(listOf(1, 2), tt.tripStops(ref!!).map { it.seq }) // sequences for the vehicle row
         }
     }
 

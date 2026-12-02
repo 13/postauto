@@ -53,6 +53,20 @@ class RealtimeTextTest {
     }
 
     @Test
+    fun stopIndexBySequenceOnLoop() {
+        // Loop trip: it:22021:1 (seq 2) → b (seq 3) → it:22021:1 (seq 4); the vehicle is at seq 4, the second visit.
+        val v = VehicleState("it:22021:1", 4, "Bozen", VehicleStatus.STOPPED_AT, now)
+        val stops = listOf(
+            StopTime("it:22021:1", "x", null, null, null, null, seq = 2),
+            StopTime("b", "x", null, null, null, null, seq = 3),
+            StopTime("it:22021:1", "x", null, null, null, null, seq = 4),
+        )
+        assertEquals(2, vehicleStopIndex(stops, v))
+        // Not in the list by sequence (before the boarding stop): no row, even though the station is listed.
+        assertNull(vehicleStopIndex(stops, v.copy(seq = 1)))
+    }
+
+    @Test
     fun alertUntilWithin60Days() {
         assertEquals(LocalDate(2026, 12, 10), alertUntil(alert(null to LocalDateTime(2026, 12, 10, 8, 0)), now))
         assertEquals(LocalDate(2026, 12, 20), alertUntil(alert(null to LocalDateTime(2026, 12, 5, 8, 0), now to LocalDateTime(2026, 12, 20, 8, 0)), now))

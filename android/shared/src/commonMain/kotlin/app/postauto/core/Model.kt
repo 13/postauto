@@ -25,6 +25,8 @@ data class StopTime(
     val depEstimated: LocalDateTime?,
     val platform: String? = null,
     val plannedPlatform: String? = null,
+    /** Stop sequence within its timetable trip (stop lists from the offline timetable); null when unknown. */
+    val seq: Int? = null,
 ) {
     val planned: LocalDateTime? get() = depPlanned ?: arrPlanned
     val estimated: LocalDateTime? get() = depEstimated ?: arrEstimated

@@ -190,7 +190,7 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
     fun tripStops(ref: OfflineTripRef): List<StopTime> {
         val upper = ref.toSeq ?: Int.MAX_VALUE
         return sql.query(
-            "SELECT station, arr, dep FROM st WHERE trip = ${ref.trip} AND seq >= ${ref.fromSeq} AND seq <= $upper ORDER BY seq",
+            "SELECT station, arr, dep, seq FROM st WHERE trip = ${ref.trip} AND seq >= ${ref.fromSeq} AND seq <= $upper ORDER BY seq",
         ) { r ->
             val sid = r.int(0)
             StopTime(
@@ -200,6 +200,7 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
                 arrEstimated = null,
                 depPlanned = r.intOrNull(2)?.let { at(ref.serviceDay, it) },
                 depEstimated = null,
+                seq = r.int(3),
             )
         }
     }

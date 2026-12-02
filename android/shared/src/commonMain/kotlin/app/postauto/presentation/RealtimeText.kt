@@ -27,9 +27,14 @@ fun vehicleLine(v: VehicleView): VehicleLine = when {
 /** Shows when the position was reported once it is older than two minutes. */
 fun positionIsOld(state: VehicleState, now: LocalDateTime): Boolean = between(state.at, now) > 2.minutes
 
-/** Index of the stop-list row the vehicle belongs to; null when it is not in the list (e.g. before the boarding stop). */
-fun vehicleStopIndex(stops: List<StopTime>, state: VehicleState): Int? =
-    stops.indexOfFirst { it.stationId == state.stationGid }.takeIf { it >= 0 }
+/**
+ * Index of the stop-list row the vehicle belongs to; null when it is not in the list (e.g. before the boarding stop).
+ * Matched by trip sequence when the list has one (a loop visits a station twice), else by station.
+ */
+fun vehicleStopIndex(stops: List<StopTime>, state: VehicleState): Int? {
+    val bySeq = stops.any { it.seq != null }
+    return stops.indexOfFirst { if (bySeq) it.seq == state.seq else it.stationId == state.stationGid }.takeIf { it >= 0 }
+}
 
 /** End date of an alert when it ends within 60 days from [now]; null for open or far-off ends. */
 fun alertUntil(alert: Alert, now: LocalDateTime): LocalDate? {
