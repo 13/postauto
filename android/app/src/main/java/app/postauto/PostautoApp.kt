@@ -2,6 +2,7 @@ package app.postauto
 
 import android.app.Application
 import android.os.Build
+import android.os.StrictMode
 import androidx.core.content.edit
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import app.postauto.widget.DeparturesWidgetReceiver
@@ -28,6 +29,8 @@ class PostautoApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        if (BuildConfig.DEBUG) enableStrictMode()
+        AndroidReminderAlarms.ensureChannel(this)
         graph = AppGraph(AndroidPlatform(this), AndroidReminderAlarms(this))
         appScope.launch {
             repository.init()
@@ -36,6 +39,24 @@ class PostautoApp : Application() {
             if (!repository.store.hasTimetable || repository.store.needsRealtimeIds) UpdateWorker.runNow(this@PostautoApp, anyNetwork = false, force = false)
         }
         appScope.launch { publishWidgetPreview() }
+    }
+
+    /**
+     * Debug builds only: log (never crash on) disk/network use on the main thread and leaked closeables.
+     *
+     * Known, accepted violations (cold start, board, details sheet and settings checked on API 35; the
+     * board, sheet and settings screens log none). All are in Application.onCreate while the app graph is built:
+     * - AndroidPlatform.<init> getDatabasePath/getCacheDir: a directory-exists check, ~1 ms, the graph needs the paths.
+     * - AndroidPlatform.settings (x3, AppGraph) and Prefs.readFavorites: the first SharedPreferences load; the
+     *   UI reads these values on its first frame, so they cannot move off the main thread without restructuring.
+     */
+    private fun enableStrictMode() {
+        StrictMode.setThreadPolicy(
+            StrictMode.ThreadPolicy.Builder().detectDiskReads().detectDiskWrites().detectNetwork().penaltyLog().build(),
+        )
+        StrictMode.setVmPolicy(
+            StrictMode.VmPolicy.Builder().detectLeakedClosableObjects().detectLeakedSqlLiteObjects().penaltyLog().build(),
+        )
     }
 
     /** Android 15+: a rendered widget preview for the picker, once per app version (the call is rate-limited). */

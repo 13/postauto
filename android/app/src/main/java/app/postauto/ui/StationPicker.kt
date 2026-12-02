@@ -1,6 +1,6 @@
 package app.postauto.ui
 
-import java.util.Locale
+import androidx.compose.ui.platform.LocalLocale
 import app.postauto.presentation.*
 import app.postauto.R
 import app.postauto.core.*
@@ -145,9 +145,10 @@ fun StationPickerScreen(vm: MainViewModel, target: PickTarget) {
 @Composable
 private fun pickerAlert(vm: MainViewModel, station: Station): String? {
     val now by vm.now.collectAsStateWithLifecycle()
+    val language = LocalLocale.current.platformLocale.language
     val alert = vm.stationAlert(station.id) ?: return null
     val until = alertUntil(alert, now)?.shortDate()?.let { " · " + stringResource(R.string.alert_until, it) }.orEmpty()
-    return "⚠ " + alert.title(Locale.getDefault().language) + until
+    return "⚠ " + alert.title(language) + until
 }
 
 @Composable

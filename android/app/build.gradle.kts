@@ -50,13 +50,21 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Without keystore.properties (e.g. a fresh checkout) fall back to the debug key.
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            // Never the debug key: without keystore.properties a release build fails (see below) or, if
+            // explicitly allowed, produces an unsigned APK.
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
     buildFeatures {
         compose = true
+        buildConfig = true
+    }
+
+    lint {
+        warningsAsErrors = false
+        abortOnError = true
+        checkReleaseBuilds = true
     }
 
     testOptions {
@@ -68,6 +76,14 @@ android {
         targetCompatibility = JavaVersion.VERSION_25
     }
 
+}
+
+// A release build must be signed with the release key. CI opts out with -Ppostauto.allowUnsignedRelease=true
+// (unsigned APK).
+if (keystoreProps == null && findProperty("postauto.allowUnsignedRelease") != "true") {
+    tasks.matching { it.name in setOf("assembleRelease", "bundleRelease", "packageRelease") }.configureEach {
+        doFirst { throw GradleException("keystore.properties missing: release builds must be signed with the release key") }
+    }
 }
 
 kotlin {
