@@ -103,20 +103,27 @@ object EfaParser {
             ?: loc.str("disassembledName")?.takeIf { loc.str("type") == "platform" && it.length <= 4 }
     }
 
+    /** The scheduled platform, only when it is known and differs from the live one. */
+    private fun plannedPlatform(loc: JsonElement?, live: String?): String? =
+        loc.obj("properties").str("plannedPlatformName")?.takeIf { it.isNotBlank() && it != live }
+
     fun departures(body: String, stationId: String): List<Departure> {
         val root = json.parseToJsonElement(body)
         return root.arr("stopEvents").orEmpty().mapNotNull { e ->
             val planned = time(e.str("departureTimePlanned")) ?: return@mapNotNull null
             val t = e.obj("transportation")
+            val platform = platform(e.obj("location"))
             Departure(
                 planned = planned,
                 estimated = time(e.str("departureTimeEstimated")),
                 line = lineLabel(t),
                 mode = mode(t.obj("product").int("class")),
                 destination = t.obj("destination").str("name").orEmpty(),
-                platform = platform(e.obj("location")),
+                platform = platform,
                 cancelled = cancelled(e),
                 stationId = stationId,
+                tracked = e.bool("isRealtimeControlled"),
+                plannedPlatform = plannedPlatform(e.obj("location"), platform),
             )
         }
     }
@@ -147,6 +154,7 @@ object EfaParser {
     private fun stopTime(o: JsonElement?): StopTime {
         val id = o.str("id")
         val parentId = o.obj("parent").str("id")
+        val platform = platform(o)
         return StopTime(
             stationId = (parentId?.takeIf { it.startsWith("it:") || it.startsWith("at:") } ?: id)?.let(::stationOf),
             name = o.obj("parent").str("name") ?: o.str("name").orEmpty(),
@@ -154,7 +162,8 @@ object EfaParser {
             arrEstimated = time(o.str("arrivalTimeEstimated")),
             depPlanned = time(o.str("departureTimePlanned")),
             depEstimated = time(o.str("departureTimeEstimated")),
-            platform = platform(o),
+            platform = platform,
+            plannedPlatform = plannedPlatform(o, platform),
         )
     }
 
@@ -172,6 +181,7 @@ object EfaParser {
                     to = stopTime(l.obj("destination")),
                     stops = l.arr("stopSequence").orEmpty().map { stopTime(it) },
                     cancelled = cancelled(l),
+                    tracked = l.bool("isRealtimeControlled"),
                 )
             }
             if (legs.isEmpty()) null else Connection(legs)

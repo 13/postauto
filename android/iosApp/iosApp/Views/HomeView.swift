@@ -175,14 +175,14 @@ struct HomeView: View {
             if s.to == nil {
                 ForEach(Array(s.departures.enumerated()), id: \.offset) { _, d in
                     Button { model.vm.showDetails(d: d) } label: {
-                        DepartureRow(d: d, now: model.now, live: model.live, notice: noticeLines.contains(d.line))
+                        DepartureRow(d: d, now: model.now, live: model.live, timeChosen: s.time != nil, notice: noticeLines.contains(d.line))
                     }
                     .foregroundStyle(.primary)
                 }
             } else {
                 ForEach(Array(s.connections.enumerated()), id: \.offset) { _, c in
                     Button { model.vm.showDetails(c: c) } label: {
-                        ConnectionRow(c: c, now: model.now, live: model.live, notice: c.legs.contains { $0.line.map(noticeLines.contains) ?? false })
+                        ConnectionRow(c: c, now: model.now, live: model.live, timeChosen: s.time != nil, notice: c.legs.contains { $0.line.map(noticeLines.contains) ?? false })
                     }
                     .foregroundStyle(.primary)
                 }

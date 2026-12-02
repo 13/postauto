@@ -2,7 +2,9 @@ package app.postauto.core
 
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.File
@@ -135,7 +137,37 @@ class OfflineTimetableTest {
         load().use { tt ->
             val ref = tt.findTrip("it:1:10", "221", Mode.BUS, LocalDateTime(2026, 12, 1, 11, 47))
             assertNotNull(ref)
-            assertEquals(2, tt.tripStops(ref!!).size)
+            assertEquals(listOf(1, 2), tt.tripStops(ref!!).map { it.seq }) // sequences for the vehicle row
+        }
+    }
+
+    @Test fun findTripStrictForRealtime() {
+        feed(base)
+        load().use { tt ->
+            val at = LocalDateTime(2026, 12, 1, 11, 47)
+            // Normal case: one same-line candidate.
+            assertEquals(tt.findTrip("it:1:10", "221", Mode.BUS, at), tt.findTrip("it:1:10", "221", Mode.BUS, at, strict = true))
+            assertNotNull(tt.findTrip("it:1:10", "221", Mode.BUS, at, strict = true))
+            // Line mismatch: the lenient lookup takes the single bus, the strict one does not.
+            assertNotNull(tt.findTrip("it:1:10", "999", Mode.BUS, at))
+            assertNull(tt.findTrip("it:1:10", "999", Mode.BUS, at, strict = true))
+        }
+    }
+
+    @Test fun findTripStrictRejectsTwoSameLineCandidates() {
+        // t3 (also line 221, other direction) leaves the same station at the same second as t1.
+        feed(
+            base + mapOf(
+                "trips.txt" to base["trips.txt"]!!.trimEnd() + "\n            \"r221\",\"WK\",\"t3\",\"Bolzano\"",
+                "stop_times.txt" to base["stop_times.txt"]!!.trimEnd() +
+                    "\n            \"t3\",\"11:17:00\",\"11:17:00\",\"it:1:10:0:2\",\"1\",\"0\",\"0\"" +
+                    "\n            \"t3\",\"11:50:00\",\"11:50:00\",\"it:1:30:0:1\",\"2\",\"0\",\"0\"",
+            ),
+        )
+        load().use { tt ->
+            val at = LocalDateTime(2026, 12, 1, 11, 17)
+            assertNotNull(tt.findTrip("it:1:10", "221", Mode.BUS, at)) // stop list: first one is good enough
+            assertNull(tt.findTrip("it:1:10", "221", Mode.BUS, at, strict = true))
         }
     }
 
@@ -156,6 +188,43 @@ class OfflineTimetableTest {
             val served = tt.nearby(46.69, 11.17, limit = 5, maxMeters = 100_000, servedFrom = LocalDateTime(2026, 12, 1, 10, 0))
             assertEquals(listOf("it:1:10", "it:1:20", "it:1:30"), all.map { it.stationId })
             assertEquals(listOf("it:1:10", "it:1:20"), served.map { it.stationId })
+        }
+    }
+
+    private fun refOf(tt: OfflineTimetable) =
+        tt.departures("it:1:10", LocalDateTime(2026, 12, 1, 11, 0), 1)[0].offlineRef!!
+
+    @Test fun keepsGtfsIds() {
+        feed(base)
+        load().use { tt ->
+            val ref = refOf(tt)
+            assertTrue(tt.hasRealtimeIds)
+            assertEquals("t1", tt.tripGid(ref))
+            assertEquals("r221", tt.routeGidOfTrip(ref))
+            assertEquals("221", tt.routeShortByGid("r221"))
+        }
+    }
+
+    @Test fun tripStationsWholeTrip() {
+        feed(base)
+        load().use { tt ->
+            val ref = tt.findTrip("it:1:20", "221", Mode.BUS, LocalDateTime(2026, 12, 1, 11, 35))!!.copy(fromSeq = 2)
+            assertEquals(listOf(1, 2), tt.tripStations(ref).map { it.seq })
+            assertEquals(LocalDateTime(2026, 12, 1, 11, 17), tt.tripStations(ref)[0].planned)
+        }
+    }
+
+    @Test fun oldDatabaseWithoutIds() {
+        feed(base)
+        val sql = openSql(":memory:")
+        GtfsImporter(sql).import(ZipArchive.open(FileSystem.SYSTEM, zipFile.path.toPath()), "test", "now")
+        sql.execute("DELETE FROM meta WHERE key='rt_ids'")
+        OfflineTimetable(sql).use { tt ->
+            val ref = refOf(tt)
+            assertFalse(tt.hasRealtimeIds)
+            assertNull(tt.tripGid(ref))
+            assertNull(tt.routeShortByGid("r221"))
+            assertEquals(2, tt.departures("it:1:10", LocalDateTime(2026, 12, 1, 11, 0), 2).size)
         }
     }
 }

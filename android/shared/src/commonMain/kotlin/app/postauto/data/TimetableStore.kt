@@ -130,7 +130,12 @@ class TimetableStore(
     private val checkedAt: LocalDateTime?
         get() = sp.getStringOrNull(KEY_CHECKED_AT)?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() }
 
+    /** A timetable imported before GTFS ids were kept cannot be matched to realtime data: re-import it. */
+    val needsRealtimeIds: Boolean
+        get() = status.value is Status.Ready && timetable?.hasRealtimeIds == false
+
     fun isStale(maxAge: Duration = 6.days): Boolean {
+        if (needsRealtimeIds) return true
         val s = status.value as? Status.Ready ?: return true
         val last = listOfNotNull(s.importedAt, checkedAt).maxOrNull() ?: return true
         return between(last, nowLocal()) > maxAge
@@ -160,7 +165,7 @@ class TimetableStore(
         mutex.withLock {
             // Checked under the lock: a job that waited for a concurrent update must not download again.
             if (!force && !isStale()) return@withLock
-            if (!force && unchangedOnServer(url)) {
+            if (!force && !needsRealtimeIds && unchangedOnServer(url)) {
                 sp.putString(KEY_CHECKED_AT, nowSeconds().toString())
                 return@withLock
             }

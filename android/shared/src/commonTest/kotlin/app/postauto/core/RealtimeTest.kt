@@ -1,0 +1,129 @@
+package app.postauto.core
+
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class RealtimeTest {
+    private val day = LocalDate(2026, 12, 2)
+    private fun t(h: Int, m: Int, d: LocalDate = day) = LocalDateTime(d, kotlinx.datetime.LocalTime(h, m))
+    private val key = TripKey("T1", "R1", day)
+
+    private fun st(seq: Int, gid: String, h: Int, m: Int, d: LocalDate = day) =
+        TripStation(seq, gid, gid, t(h, m, d))
+
+    private val stations = listOf(
+        st(1, "it:1:1", 10, 0), st(2, "it:1:2", 10, 5), st(3, "it:1:3", 10, 10),
+        st(4, "it:1:4", 10, 15), st(5, "it:1:5", 10, 20),
+    )
+
+    private fun vp(
+        stop: String? = "it:1:3:0:1", status: VehicleStatus = VehicleStatus.STOPPED_AT,
+        at: LocalDateTime = t(10, 8), trip: String = "T1", route: String = "R1", start: LocalDate = day,
+    ) = VehiclePosition(trip, route, start, stop, status, at)
+
+    private fun feed(vararg v: VehiclePosition) = Feed(t(10, 9), v.toList())
+
+    @Test fun vehicleExactMatch() {
+        val s = vehicleOn(key, stations, feed(vp()), t(10, 9))
+        assertEquals(VehicleState("it:1:3", 3, "it:1:3", VehicleStatus.STOPPED_AT, t(10, 8)), s)
+    }
+
+    @Test fun vehicleWrongRouteOrDateIgnored() {
+        assertNull(vehicleOn(key, stations, feed(vp(route = "R2")), t(10, 9)))
+        assertNull(vehicleOn(key, stations, feed(vp(trip = "T2")), t(10, 9)))
+        assertNull(vehicleOn(key, stations, feed(vp(start = day.plusDays(1))), t(10, 9)))
+    }
+
+    @Test fun vehicleOlderThanFiveMinutesIgnored() {
+        assertNotNull(vehicleOn(key, stations, feed(vp(at = t(10, 4))), t(10, 9)))
+        assertNull(vehicleOn(key, stations, feed(vp(at = t(10, 3))), t(10, 9)))
+        assertNull(vehicleOn(key, stations, feed(vp(stop = "it:9:9:0:1")), t(10, 9)))
+        assertNull(vehicleOn(key, stations, feed(vp(stop = null)), t(10, 9)))
+    }
+
+    @Test fun vehicleMatchesPreviousServiceDay() {
+        val prev = LocalDate(2026, 12, 1)
+        val k = TripKey("T1", "R1", prev)
+        val sts = listOf(st(1, "it:1:1", 23, 50, prev), st(2, "it:1:2", 0, 20, day))
+        val now = t(0, 22)
+        val f = feed(vp(stop = "it:1:2:0:1", at = t(0, 21), start = prev))
+        assertEquals(2, vehicleOn(k, sts, f, now)?.seq)
+        assertNull(vehicleOn(k, sts, feed(vp(stop = "it:1:2:0:1", at = t(0, 21), start = day)), now))
+    }
+
+    @Test fun loopLinePicksNearestOccurrence() {
+        val sts = listOf(st(2, "it:1:7", 10, 5), st(9, "it:1:7", 10, 40))
+        val s = vehicleOn(key, sts, feed(vp(stop = "it:1:7:0:1", at = t(10, 38))), t(10, 39))
+        assertEquals(9, s?.seq)
+        val s2 = vehicleOn(key, sts, feed(vp(stop = "it:1:7:0:1", at = t(10, 6))), t(10, 7))
+        assertEquals(2, s2?.seq)
+    }
+
+    @Test fun duplicateVehiclesNewestWins() {
+        val s = vehicleOn(
+            key, stations,
+            feed(vp(stop = "it:1:2:0:1", at = t(10, 6)), vp(stop = "it:1:4:0:1", at = t(10, 8)), vp(stop = "it:1:1:0:1", at = t(10, 5))),
+            t(10, 9),
+        )
+        assertEquals(4, s?.seq)
+    }
+
+    @Test fun stopsAwayCounts() {
+        fun v(seq: Int, status: VehicleStatus) = VehicleState("g", seq, "n", status, t(10, 0))
+        assertEquals(3, stopsAway(5, v(2, VehicleStatus.STOPPED_AT), stations))
+        assertEquals(3, stopsAway(5, v(3, VehicleStatus.IN_TRANSIT_TO), stations))
+        assertEquals(0, stopsAway(5, v(5, VehicleStatus.STOPPED_AT), stations))
+        assertTrue(stopsAway(3, v(5, VehicleStatus.IN_TRANSIT_TO), stations) <= 0)
+    }
+
+    private fun tu(cancelled: Boolean = false, vararg s: StopUpdate) =
+        TripUpdate("T1", "R1", day, cancelled, s.toList())
+
+    private fun su(seq: Int?, arr: Int? = null, dep: Int? = null, skipped: Boolean = false) =
+        StopUpdate(seq, null, arr, dep, skipped)
+
+    @Test fun delayExactAndPropagated() {
+        val f = Feed(t(10, 0), listOf(tu(false, su(2, dep = 120, arr = 60), su(5, arr = 300))))
+        assertEquals(RtDelay(120, false), delayAt(key, 4, f))
+        assertEquals(RtDelay(120, false), delayAt(key, 2, f))
+        assertEquals(RtDelay(300, false), delayAt(key, 5, f))
+        assertEquals(RtDelay(null, false), delayAt(key, 1, f))
+        assertNull(delayAt(TripKey("X", "R1", day), 2, f))
+    }
+
+    @Test fun arrivalDelayPreferredForArrival() {
+        val f = Feed(t(10, 0), listOf(tu(false, su(2, dep = 120, arr = 60), su(5, arr = 300))))
+        assertEquals(RtDelay(60, false), delayAt(key, 2, f, arrival = true))
+        assertEquals(RtDelay(300, false), delayAt(key, 5, f, arrival = true))
+        // Propagated from an earlier stop: that stop's departure delay carries on.
+        assertEquals(RtDelay(120, false), delayAt(key, 4, f, arrival = true))
+        assertEquals(RtDelay(120, false), delayAt(TripKey("T1", "R1", day), 2, Feed(t(10, 0), listOf(tu(false, su(2, dep = 120)))), arrival = true))
+    }
+
+    @Test fun delayCancelledTripAndSkippedStop() {
+        assertEquals(RtDelay(null, true), delayAt(key, 3, Feed(t(10, 0), listOf(tu(true)))))
+        val f = Feed(t(10, 0), listOf(tu(false, su(2, dep = 60), su(3, skipped = true))))
+        assertEquals(RtDelay(null, true), delayAt(key, 3, f))
+        assertEquals(RtDelay(60, false), delayAt(key, 2, f))
+    }
+
+    private fun alert(stops: Set<String> = emptySet(), routes: Set<String> = emptySet(), periods: List<Pair<LocalDateTime?, LocalDateTime?>> = emptyList()) =
+        Alert("a", periods, stops, routes, "X", mapOf("de" to "t"), emptyMap())
+
+    @Test fun alertOpenEndedAndOtherStation() {
+        val a = alert(stops = setOf("it:22021:47:1:1564"))
+        assertEquals(listOf(a), alertsFor(listOf(a), "it:22021:47", emptySet(), t(10, 0)))
+        assertTrue(alertsFor(listOf(a), "it:22021:470", emptySet(), t(10, 0)).isEmpty())
+        val open = alert(stops = setOf("it:22021:47:1:1564"), periods = listOf(t(9, 0) to null))
+        assertEquals(1, alertsFor(listOf(open), "it:22021:47", emptySet(), t(10, 0)).size)
+        assertTrue(alertsFor(listOf(open), "it:22021:47", emptySet(), t(8, 0)).isEmpty())
+        val byRoute = alert(routes = setOf("R1"))
+        assertEquals(1, alertsFor(listOf(byRoute), null, setOf("R1"), t(10, 0)).size)
+        assertTrue(alertsFor(listOf(byRoute), null, setOf("R2"), t(10, 0)).isEmpty())
+    }
+}

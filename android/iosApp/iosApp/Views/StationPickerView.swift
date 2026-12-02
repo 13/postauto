@@ -73,7 +73,7 @@ struct StationPickerView: View {
 
     private func pickRow(_ st: Station, symbol: String, trailing: String? = nil) -> some View {
         Button { model.vm.pick(target: target, station: st) } label: {
-            StationRow(station: st, symbol: symbol, trailing: trailing)
+            StationRow(station: st, symbol: symbol, trailing: trailing, alert: Texts.stationAlert(model.vm, st, now: model.now))
         }
         .foregroundStyle(.primary)
     }

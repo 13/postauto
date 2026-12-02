@@ -64,6 +64,38 @@ class WidgetModelTest {
     }
 
     @Test
+    fun encodeDecodeKeepsTrackedAndDelaysAt() {
+        val d = data.copy(
+            rows = listOf(row(10, 0).copy(tracked = true), row(10, 10)),
+            source = Source.OFFLINE,
+            delaysAt = t(9, 45),
+        )
+        val back = WidgetData.decode(d.encode())!!
+        assertEquals(d, back)
+        assertTrue(back.rows[0].tracked)
+        assertEquals(t(9, 45), back.delaysAt)
+    }
+
+    @Test
+    fun oldEncodingDecodesWithDefaults() {
+        val old = """{"k":"a|","s":"OFFLINE","at":"2026-12-02T09:50","r":[{"p":"2026-12-02T10:00","e":null,"a":null,""" +
+            """"l":"201","m":"BUS","t":"Meran","c":false,"x":0}]}"""
+        val d = WidgetData.decode(old)!!
+        assertFalse(d.rows[0].tracked)
+        assertNull(d.delaysAt)
+    }
+
+    @Test
+    fun backupDelaysGoStale() {
+        val offline = data.copy(source = Source.OFFLINE, delaysAt = t(9, 50))
+        assertFalse(offline.isStale(t(10, 20)))
+        assertTrue(offline.isStale(t(10, 21)))
+        assertEquals(t(10, 20), offline.nextChange(t(10, 17)))
+        // Without delays an offline board never goes stale.
+        assertFalse(offline.copy(delaysAt = null).isStale(t(12, 0)))
+    }
+
+    @Test
     fun unreadableDataIsNull() {
         assertNull(WidgetData.decode(null))
         assertNull(WidgetData.decode("{}"))

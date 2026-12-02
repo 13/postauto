@@ -153,7 +153,9 @@ private class WidgetTexts(
     private val failedPattern: String,
     private val thenPattern: String,
     val offline: String,
+    private val offlineDelaysPattern: String,
 ) {
+    fun offlineDelays(time: String) = offlineDelaysPattern.replace(ARG, time)
     fun live(time: String) = livePattern.replace(ARG, time)
     fun stale(time: String) = stalePattern.replace(ARG, time)
     fun failed(time: String) = failedPattern.replace(ARG, time)
@@ -173,6 +175,7 @@ private class WidgetTexts(
             context.getString(R.string.widget_failed, ARG),
             context.getString(R.string.widget_then, ARG),
             context.getString(R.string.offline_timetable),
+            context.getString(R.string.widget_offline_delays, ARG),
         )
     }
 }
@@ -302,9 +305,9 @@ class DeparturesWidget : GlanceAppWidget() {
                     if (t.toId == null) {
                         val b = repo.departures(t.fromId, null, limit = 16)
                         val rows = b.items.map {
-                            WidgetRow(it.planned, it.estimated, null, it.line, it.mode, it.destination, it.cancelled)
+                            WidgetRow(it.planned, it.estimated, null, it.line, it.mode, it.destination, it.cancelled, tracked = it.tracked)
                         }
-                        WidgetData(t.key, rows, b.source, b.fetchedAt)
+                        WidgetData(t.key, rows, b.source, b.fetchedAt, b.delaysAt)
                     } else {
                         val b = repo.connections(t.fromId, t.toId, null)
                         val rows = b.items.mapNotNull { c ->
@@ -319,9 +322,10 @@ class DeparturesWidget : GlanceAppWidget() {
                                 ride.direction,
                                 c.cancelled,
                                 c.transfers,
+                                ride.tracked,
                             )
                         }
-                        WidgetData(t.key, rows, b.source, b.fetchedAt)
+                        WidgetData(t.key, rows, b.source, b.fetchedAt, b.delaysAt)
                     }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -532,6 +536,8 @@ private fun Footer(data: WidgetData?, failed: Boolean, now: LocalDateTime, z: Si
     val (text, color: GlanceColor) = when {
         data == null -> return
         failed -> texts.failed(data.fetchedAt.hm()) to LATE
+        data.delaysAt != null && data.source == Source.OFFLINE && data.isStale(now) -> texts.stale(data.delaysAt.hm()) to colors.onSurfaceVariant
+        data.delaysAt != null && data.source == Source.OFFLINE -> texts.offlineDelays(data.delaysAt.hm()) to colors.onSurfaceVariant
         data.source == Source.OFFLINE -> texts.offline + " · " + data.fetchedAt.hm() to colors.onSurfaceVariant
         data.isStale(now) -> texts.stale(data.fetchedAt.hm()) to colors.onSurfaceVariant
         else -> texts.live(data.fetchedAt.hm()) to ON_TIME
@@ -544,11 +550,12 @@ private fun RowLine(r: WidgetRow, live: Boolean, z: Sizes) {
     val colors = GlanceTheme.colors
     val context = LocalContext.current
     val strike = if (r.cancelled) TextDecoration.LineThrough else null
-    val delay = r.delayMinutes?.takeIf { live && it != 0L && !r.cancelled }
+    val showDelay = live || r.tracked
+    val delay = r.delayMinutes?.takeIf { showDelay && it != 0L && !r.cancelled }
     Row(GlanceModifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         // The time the bus actually leaves (rows are in that order); the delay next to it says why it moved.
         Text(
-            (if (live && !r.cancelled) r.effective else r.planned).hm(),
+            (if (showDelay && !r.cancelled) r.effective else r.planned).hm(),
             style = TextStyle(
                 color = if (r.cancelled || (delay ?: 0) > 0) LATE else colors.onSurface,
                 fontWeight = FontWeight.Bold,

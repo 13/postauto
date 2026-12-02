@@ -24,6 +24,9 @@ data class StopTime(
     val depPlanned: LocalDateTime?,
     val depEstimated: LocalDateTime?,
     val platform: String? = null,
+    val plannedPlatform: String? = null,
+    /** Stop sequence within its timetable trip (stop lists from the offline timetable); null when unknown. */
+    val seq: Int? = null,
 ) {
     val planned: LocalDateTime? get() = depPlanned ?: arrPlanned
     val estimated: LocalDateTime? get() = depEstimated ?: arrEstimated
@@ -31,6 +34,9 @@ data class StopTime(
 
 /** Reference to a trip in the offline timetable, used to load its stops on demand. */
 data class OfflineTripRef(val trip: Int, val serviceDay: LocalDate, val fromSeq: Int, val toSeq: Int?)
+
+/** One stop of a whole timetable trip; [planned] is departure, else arrival. */
+data class TripStation(val seq: Int, val stationGid: String, val name: String, val planned: LocalDateTime)
 
 data class Departure(
     val planned: LocalDateTime,
@@ -42,6 +48,10 @@ data class Departure(
     val cancelled: Boolean = false,
     val stationId: String,
     val offlineRef: OfflineTripRef? = null,
+    /** True when the live feed controls this departure, so a missing delay means on time rather than unknown. */
+    val tracked: Boolean = false,
+    /** Scheduled platform when the live platform differs. */
+    val plannedPlatform: String? = null,
 ) {
     val delayMinutes: Long? get() = estimated?.let { between(planned, it).inWholeMinutes }
     val effective: LocalDateTime get() = estimated ?: planned
@@ -56,6 +66,7 @@ data class Leg(
     val stops: List<StopTime> = emptyList(),
     val cancelled: Boolean = false,
     val offlineRef: OfflineTripRef? = null,
+    val tracked: Boolean = false,
 )
 
 data class Connection(val legs: List<Leg>) {

@@ -1,5 +1,6 @@
 package app.postauto.ui
 
+import java.util.Locale
 import app.postauto.presentation.*
 import app.postauto.R
 import app.postauto.core.*
@@ -109,15 +110,15 @@ fun StationPickerScreen(vm: MainViewModel, target: PickTarget) {
     ) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize().imePadding()) {
             if (q.isBlank()) {
-                nearbyItems(nearby, locate) { vm.pick(target, it) }
+                nearbyItems(nearby, locate, alertOf = { pickerAlert(vm, it) }) { vm.pick(target, it) }
                 val favStations = favorites.flatMap { listOfNotNull(it.from, it.to) }.distinctBy { it.id }
                 if (favStations.isNotEmpty()) {
                     item { SectionTitle(stringResource(R.string.favorites)) }
-                    items(favStations, key = { "f" + it.id }) { StationRow(it, Icons.Default.Star) { vm.pick(target, it) } }
+                    items(favStations, key = { "f" + it.id }) { StationRow(it, Icons.Default.Star, alert = pickerAlert(vm, it)) { vm.pick(target, it) } }
                 }
                 if (recents.isNotEmpty()) {
                     item { SectionTitle(stringResource(R.string.recent)) }
-                    items(recents, key = { "r" + it.id }) { StationRow(it, AppIcons.History) { vm.pick(target, it) } }
+                    items(recents, key = { "r" + it.id }) { StationRow(it, AppIcons.History, alert = pickerAlert(vm, it)) { vm.pick(target, it) } }
                 }
                 if (favStations.isEmpty() && recents.isEmpty()) {
                     item {
@@ -129,7 +130,7 @@ fun StationPickerScreen(vm: MainViewModel, target: PickTarget) {
                     }
                 }
             } else {
-                items(results, key = { it.id }) { StationRow(it, Icons.Default.Place) { vm.pick(target, it) } }
+                items(results, key = { it.id }) { StationRow(it, Icons.Default.Place, alert = pickerAlert(vm, it)) { vm.pick(target, it) } }
                 if (results.isEmpty()) {
                     item {
                         Text(stringResource(R.string.no_stop_found), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
@@ -138,6 +139,15 @@ fun StationPickerScreen(vm: MainViewModel, target: PickTarget) {
             }
         }
     }
+}
+
+/** "⚠ <title>" (+ " · until <date>") for a stop-level service alert, in the app's language. */
+@Composable
+private fun pickerAlert(vm: MainViewModel, station: Station): String? {
+    val now by vm.now.collectAsStateWithLifecycle()
+    val alert = vm.stationAlert(station.id) ?: return null
+    val until = alertUntil(alert, now)?.shortDate()?.let { " · " + stringResource(R.string.alert_until, it) }.orEmpty()
+    return "⚠ " + alert.title(Locale.getDefault().language) + until
 }
 
 @Composable
@@ -151,7 +161,7 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-fun StationRow(station: Station, icon: ImageVector, trailing: String? = null, onClick: () -> Unit) {
+fun StationRow(station: Station, icon: ImageVector, trailing: String? = null, alert: String? = null, onClick: () -> Unit) {
     Column {
         Row(
             Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -167,6 +177,15 @@ fun StationRow(station: Station, icon: ImageVector, trailing: String? = null, on
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (alert != null) {
+                    Text(
+                        alert,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StatusColors.late(),
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }

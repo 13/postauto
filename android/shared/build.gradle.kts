@@ -77,6 +77,7 @@ tasks.named<Test>("jvmTest") {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     systemProperty("gtfs.zip", System.getProperty("gtfs.zip") ?: "")
     systemProperty("efa.live", System.getProperty("efa.live") ?: "")
+    systemProperty("gtfsrt.live", System.getProperty("gtfsrt.live") ?: "")
 }
 
 // iOS String Catalog from the single text source (shared/strings, Android format). Committed, so Xcode needs no Gradle run.

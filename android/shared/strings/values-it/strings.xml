@@ -118,4 +118,21 @@
     <string name="widget_preview_dest1">Merano</string>
     <string name="widget_preview_dest2">Bressanone</string>
     <string name="widget_preview_dest3">Trento</string>
+    <string name="no_live_data">nessun dato live</string>
+    <string name="platform_changed">Corsia %1$s (invece di %2$s)</string>
+    <string name="track_changed">Binario %1$s (invece di %2$s)</string>
+    <plurals name="vehicle_stops_away">
+        <item quantity="one">%1$s è a %2$d fermata di distanza</item>
+        <item quantity="many">%1$s è a %2$d fermate di distanza</item>
+        <item quantity="other">%1$s è a %2$d fermate di distanza</item>
+    </plurals>
+    <string name="vehicle_at">%1$s è a %2$s</string>
+    <string name="vehicle_heading">%1$s è diretto a %2$s</string>
+    <string name="vehicle_bus">Bus</string>
+    <string name="vehicle_train">Treno</string>
+    <string name="vehicle_cableway">Funivia</string>
+    <string name="position_time">· %1$s</string>
+    <string name="offline_with_delays">Orario offline · ritardi %1$s</string>
+    <string name="widget_offline_delays">Orario · ritardi %1$s</string>
+    <string name="alert_until">fino al %1$s</string>
 </resources>

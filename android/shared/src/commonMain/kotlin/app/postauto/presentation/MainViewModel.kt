@@ -15,7 +15,9 @@ import app.postauto.core.Source
 import app.postauto.core.Station
 import app.postauto.core.StopTime
 import app.postauto.core.nowLocal
+import app.postauto.core.Alert
 import app.postauto.data.Board
+import app.postauto.data.VehicleView
 import app.postauto.data.Favorite
 import app.postauto.data.Reminder
 import app.postauto.data.NoDataException
@@ -25,9 +27,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalDateTime
 
 enum class Problem { NO_DATA_OFFLINE, OUT_OF_RANGE, FAILED }
@@ -58,10 +62,18 @@ data class UiState(
     val stale: Boolean = false,
     /** Service notices that came with the live data. */
     val notices: List<Notice> = emptyList(),
+    /** Time of the GTFS-RT delays applied to the timetable on screen (EFA failed); null = none applied. */
+    val delaysAt: LocalDateTime? = null,
 )
 
-/** What the details sheet shows. */
-data class Details(val title: Leg?, val departure: Departure?, val legs: List<Pair<Leg, List<StopTime>>>, val loading: Boolean)
+/** What the details sheet shows. [vehicles]: where the vehicle of a ride leg is now, by index into [legs]. */
+data class Details(
+    val title: Leg?,
+    val departure: Departure?,
+    val legs: List<Pair<Leg, List<StopTime>>>,
+    val loading: Boolean,
+    val vehicles: Map<Int, VehicleView> = emptyMap(),
+)
 
 class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewModel() {
     val repo = graph.repository
@@ -93,6 +105,12 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
 
     private var loadJob: Job? = null
     private var loadGeneration = 0
+
+    /** Loads the stops of the open details and polls its vehicles; replaced by each new details request. */
+    private var detailsJob: Job? = null
+
+    /** See [setVisible]; true until the UI says otherwise. */
+    private val visible = MutableStateFlow(true)
 
     init {
         prefs.lastSearch?.let { _state.value = UiState(from = it.from, to = it.to) }
@@ -239,11 +257,14 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         val s = _state.value
         prefs.lastSearch = s.from?.let { Favorite(it, s.to) }
         if (prefs.favorites.value.isEmpty()) refreshWidgets()
-        _state.update { it.copy(departures = emptyList(), connections = emptyList(), source = null, problem = null, stale = false, notices = emptyList()) }
+        _state.update { it.copy(departures = emptyList(), connections = emptyList(), source = null, problem = null, stale = false, notices = emptyList(), delaysAt = null) }
         load()
     }
 
     suspend fun search(q: String): List<Station> = repo.search(q)
+
+    /** A stop-level service alert active now for this station (stop picker rows). */
+    fun stationAlert(id: String): Alert? = repo.stationAlert(id)
 
     // ---------------------------------------------------------------- loading
     fun refresh() = load(silent = false)
@@ -255,19 +276,21 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     }
 
     private fun publishDepartures(b: Board<Departure>) = _state.update {
-        it.copy(departures = b.items, connections = emptyList(), source = b.source, fetchedAt = b.fetchedAt, problem = null, stale = false, notices = b.notices)
+        it.copy(departures = b.items, connections = emptyList(), source = b.source, fetchedAt = b.fetchedAt, problem = null, stale = false, notices = b.notices, delaysAt = b.delaysAt)
     }
 
     private fun publishConnections(b: Board<Connection>) = _state.update {
-        it.copy(connections = b.items, departures = emptyList(), source = b.source, fetchedAt = b.fetchedAt, problem = null, stale = false, notices = b.notices)
+        it.copy(connections = b.items, departures = emptyList(), source = b.source, fetchedAt = b.fetchedAt, problem = null, stale = false, notices = b.notices, delaysAt = b.delaysAt)
     }
 
     /**
      * Two phases: (1) the on-device timetable, shown instantly; (2) live data, swapped in when it arrives.
      * A weak signal therefore never means waiting for a spinner. If live data fails, the timetable stays, or
-     * the last live result stays and is marked as not current.
+     * the last live result stays and is marked as not current. When EFA failed (threw, not "answered empty") and the
+     * timetable is shown, GTFS-RT delays are applied to it afterwards, as a second publish.
      */
     private fun load(silent: Boolean = false) {
+        refreshAlerts()
         val s = _state.value
         val from = s.from ?: return
         val to = s.to
@@ -278,24 +301,48 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
             try {
                 repo.awaitReady()
                 val liveOnScreen = _state.value.source == Source.LIVE
+                var efaFailed = false
+                suspend fun <T> efa(block: suspend () -> T): T = try {
+                    block()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    efaFailed = true
+                    throw e
+                }
+                // The last board published by this load, i.e. the one on screen when it ends.
+                var shownDepartures: Board<Departure>? = null
+                var shownConnections: Board<Connection>? = null
                 val outcome = if (to == null) {
                     loadTwoPhase(
                         liveOnScreen, repo.isOnline(),
-                        offline = { repo.offlineDepartures(from.id, s.time) },
-                        live = { repo.liveDepartures(from.id, s.time) },
-                        publish = ::publishDepartures,
+                        // "Now": delays downloaded by a recent refresh are applied at once (no download), so they don't flicker away.
+                        offline = { if (s.time == null) repo.backupDepartures(from.id, null, cachedOnly = true) else repo.offlineDepartures(from.id, s.time) },
+                        live = { efa { repo.liveDepartures(from.id, s.time) } },
+                        publish = { shownDepartures = it; publishDepartures(it) },
                         liveStarted = { _state.update { it.copy(liveLoading = true) } },
                         isEmpty = { it.items.isEmpty() },
                     )
                 } else {
                     loadTwoPhase(
                         liveOnScreen, repo.isOnline(),
-                        offline = { repo.offlineConnections(from.id, to.id, s.time) },
-                        live = { repo.liveConnections(from.id, to.id, s.time) },
-                        publish = ::publishConnections,
+                        offline = { if (s.time == null) repo.backupConnections(from.id, to.id, null, cachedOnly = true) else repo.offlineConnections(from.id, to.id, s.time) },
+                        live = { efa { repo.liveConnections(from.id, to.id, s.time) } },
+                        publish = { shownConnections = it; publishConnections(it) },
                         liveStarted = { _state.update { it.copy(liveLoading = true) } },
                         isEmpty = { it.items.isEmpty() },
                     )
+                }
+                if (outcome == LoadOutcome.Offline && efaFailed) {
+                    // Only onto the same board, still on screen, of the newest load (load more may have added rows).
+                    shownDepartures?.let { b ->
+                        val delayed = repo.backupDepartures(from.id, s.time)
+                        if (delayed.delaysAt != null && generation == loadGeneration && _state.value.departures === b.items) publishDepartures(delayed)
+                    }
+                    if (to != null) shownConnections?.let { b ->
+                        val delayed = repo.backupConnections(from.id, to.id, s.time)
+                        if (delayed.delaysAt != null && generation == loadGeneration && _state.value.connections === b.items) publishConnections(delayed)
+                    }
                 }
                 when (outcome) {
                     LoadOutcome.Live, LoadOutcome.Offline -> Unit
@@ -313,6 +360,19 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
             } finally {
                 // A superseded (cancelled) load must not touch the indicators of the newer one.
                 if (generation == loadGeneration) _state.update { it.copy(loading = false, liveLoading = false) }
+            }
+        }
+    }
+
+    /** Fire-and-forget: the stored service alerts are fetched when older than an hour; never awaited by a board. */
+    private fun refreshAlerts() {
+        viewModelScope.launch {
+            try {
+                repo.refreshAlerts()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // never throws by contract; a broken alert fetch must not take the app down
             }
         }
     }
@@ -351,18 +411,53 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     // ---------------------------------------------------------------- details
     fun showDetails(d: Departure) {
         val leg = Leg(d.line, d.mode, d.destination, StopTime(d.stationId, _state.value.from?.name.orEmpty(), null, null, d.planned, d.estimated), StopTime(null, d.destination, null, null, null, null))
-        _details.value = Details(leg, d, emptyList(), loading = true)
-        viewModelScope.launch {
-            val stops = repo.stopsOf(d)
-            _details.value = Details(leg, d, listOf(leg to stops), loading = false)
-        }
+        openDetails(
+            Details(leg, d, emptyList(), loading = true),
+            stops = { listOf(leg to repo.stopsOf(d)) },
+            rides = mapOf(0 to leg),
+            vehicle = { repo.vehicleFor(d) },
+        )
     }
 
     fun showDetails(c: Connection) {
-        _details.value = Details(null, null, c.legs.map { it to it.stops }, loading = true)
-        viewModelScope.launch {
-            val legs = c.legs.map { it to repo.stopsOf(it) }
-            _details.value = Details(null, null, legs, loading = false)
+        openDetails(
+            Details(null, null, c.legs.map { it to it.stops }, loading = true),
+            stops = { c.legs.map { it to repo.stopsOf(it) } },
+            rides = c.legs.withIndex().filter { it.value.mode != Mode.WALK }.associate { it.index to it.value },
+            vehicle = { i -> repo.vehicleFor(c.legs[i]) },
+        )
+    }
+
+    /**
+     * Shows [initial], then its stops. While the sheet stays open and the device is online, the vehicle of each ride
+     * leg ([rides], by leg index) is looked up now and every [VEHICLE_POLL_MS]; only for rides planned today, since
+     * the feed has no position for another day. Paused while the app is not visible ([setVisible]). A new details
+     * request or [hideDetails] ends it.
+     */
+    private fun openDetails(
+        initial: Details,
+        stops: suspend () -> List<Pair<Leg, List<StopTime>>>,
+        rides: Map<Int, Leg>,
+        vehicle: suspend (Int) -> VehicleView?,
+    ) {
+        detailsJob?.cancel()
+        _details.value = initial
+        val today = nowLocal().date
+        val poll = rides.values.any { it.from.depPlanned?.date == today || it.to.arrPlanned?.date == today }
+        detailsJob = viewModelScope.launch {
+            launch {
+                val legs = stops()
+                _details.update { it?.copy(legs = legs, loading = false) }
+            }
+            if (!poll) return@launch
+            while (isActive) {
+                visible.first { it } // in the background: wait, then poll right away
+                // Offline: no request, and a position that can no longer be refreshed is not kept.
+                val vehicles = if (repo.isOnline()) rides.keys.mapNotNull { i -> vehicle(i)?.let { i to it } }.toMap() else emptyMap()
+                _details.update { it?.copy(vehicles = if (visible.value) vehicles else emptyMap()) }
+                // The next poll, or earlier when the app leaves the screen.
+                withTimeoutOrNull(VEHICLE_POLL_MS) { visible.first { !it } }
+            }
         }
     }
 
@@ -387,7 +482,18 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         if (r.key in reminders.value) reminderStore.remove(r.key) else reminderStore.add(r)
     }
 
+    /**
+     * The app is on screen (Android: started; iOS: scene active). While it is not, the details sheet does not poll
+     * vehicle positions (no mobile data in the background) and shows none, since they would go stale.
+     */
+    fun setVisible(visible: Boolean) {
+        this.visible.value = visible
+        if (!visible) _details.update { it?.copy(vehicles = emptyMap()) }
+    }
+
     fun hideDetails() {
+        detailsJob?.cancel()
+        detailsJob = null
         _details.value = null
     }
 
@@ -397,6 +503,10 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     fun setWifiOnly(v: Boolean) {
         prefs.setWifiOnly(v)
         actions.wifiOnlyChanged(v)
+    }
+
+    private companion object {
+        const val VEHICLE_POLL_MS = 30_000L
     }
 }
 

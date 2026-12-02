@@ -4,6 +4,7 @@ import app.postauto.core.Mode
 import app.postauto.core.between
 import app.postauto.core.hm
 import app.postauto.core.plusDays
+import app.postauto.core.plusMinutes
 import app.postauto.core.truncatedToMinutes
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
@@ -17,6 +18,11 @@ fun countdownMinutes(now: LocalDateTime, t: LocalDateTime): Long? {
     val m = between(now.truncatedToMinutes(), t).inWholeMinutes
     return if (m >= 60) null else maxOf(0, m)
 }
+
+/** Whether a live board row soon due has no live data: untracked, not cancelled, and not on a board for a chosen time. */
+fun showNoLiveData(
+    tracked: Boolean, cancelled: Boolean, departs: LocalDateTime, now: LocalDateTime, liveBoard: Boolean, timeChosen: Boolean,
+): Boolean = liveBoard && !timeChosen && !tracked && !cancelled && departs <= now.plusMinutes(15)
 
 data class DurationParts(val hours: Long, val minutes: Long)
 

@@ -12,6 +12,9 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
     val validFrom: LocalDate? = meta["valid_from"]?.toIntOrNull()?.takeIf { it > 0 }?.let(::ymdToDate)
     val validTo: LocalDate? = meta["valid_to"]?.toIntOrNull()?.takeIf { it > 0 }?.let(::ymdToDate)
 
+    /** False for databases imported before GTFS ids were kept: their route/trip tables have no gid column. */
+    val hasRealtimeIds: Boolean = meta["rt_ids"] == "1"
+
     private val stationIds = HashMap<String, Int>()
     private val stationGids: Array<String>
     private val stationNames: Array<String>
@@ -187,7 +190,7 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
     fun tripStops(ref: OfflineTripRef): List<StopTime> {
         val upper = ref.toSeq ?: Int.MAX_VALUE
         return sql.query(
-            "SELECT station, arr, dep FROM st WHERE trip = ${ref.trip} AND seq >= ${ref.fromSeq} AND seq <= $upper ORDER BY seq",
+            "SELECT station, arr, dep, seq FROM st WHERE trip = ${ref.trip} AND seq >= ${ref.fromSeq} AND seq <= $upper ORDER BY seq",
         ) { r ->
             val sid = r.int(0)
             StopTime(
@@ -197,12 +200,38 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
                 arrEstimated = null,
                 depPlanned = r.intOrNull(2)?.let { at(ref.serviceDay, it) },
                 depEstimated = null,
+                seq = r.int(3),
             )
         }
     }
 
-    /** Finds the timetable trip behind a (live) departure so its stops can be shown. */
-    fun findTrip(stationGid: String, line: String, mode: Mode, planned: LocalDateTime): OfflineTripRef? {
+    /** GTFS trip_id of a trip, or null in databases without ids. */
+    fun tripGid(ref: OfflineTripRef): String? =
+        if (!hasRealtimeIds) null else sql.query("SELECT gid FROM trip WHERE id = ${ref.trip}") { it.str(0) }.firstOrNull()
+
+    /** GTFS route_id of a trip, or null in databases without ids. */
+    fun routeGidOfTrip(ref: OfflineTripRef): String? =
+        if (!hasRealtimeIds) null
+        else sql.query("SELECT r.gid FROM trip t JOIN route r ON r.id = t.route WHERE t.id = ${ref.trip}") { it.str(0) }.firstOrNull()
+
+    fun routeShortByGid(gid: String): String? =
+        if (!hasRealtimeIds) null
+        else sql.query("SELECT short FROM route WHERE gid = '${gid.replace("'", "''")}'") { it.str(0) }.firstOrNull()
+
+    /** Every stop of the whole trip (ignores the ref's from/to range). */
+    fun tripStations(ref: OfflineTripRef): List<TripStation> =
+        sql.query("SELECT seq, station, arr, dep FROM st WHERE trip = ${ref.trip} ORDER BY seq") { r ->
+            val sid = r.int(1)
+            val secs = r.intOrNull(3) ?: r.intOrNull(2) ?: 0
+            TripStation(r.int(0), stationGids.getOrElse(sid) { "" }, nameOf(sid), at(ref.serviceDay, secs))
+        }
+
+    /**
+     * Finds the timetable trip behind a (live) departure so its stops can be shown: the first same-line candidate,
+     * else the only one of the same mode. With [strict] (realtime: never the wrong bus), only exactly one same-line
+     * candidate is accepted; two same-line trips at the same second, or none, give null.
+     */
+    fun findTrip(stationGid: String, line: String, mode: Mode, planned: LocalDateTime, strict: Boolean = false): OfflineTripRef? {
         val station = stationIds[stationGid] ?: return null
         data class Cand(val ref: OfflineTripRef, val line: String, val mode: Mode)
         val cands = ArrayList<Cand>()
@@ -215,7 +244,9 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
                    WHERE st.station = $station AND st.dep = $sec AND t.service IN (${inList(svc)})""",
             ) { Cand(OfflineTripRef(it.int(0), day, it.int(1), null), it.str(2) ?: "", modeOfRouteType(it.int(3))) }
         }
-        return (cands.firstOrNull { it.line.equals(line, ignoreCase = true) } ?: cands.singleOrNull { it.mode == mode })?.ref
+        val sameLine = cands.filter { it.line.equals(line, ignoreCase = true) }
+        if (strict) return sameLine.singleOrNull()?.ref
+        return (sameLine.firstOrNull() ?: cands.singleOrNull { it.mode == mode })?.ref
     }
 
     override fun close() = sql.close()

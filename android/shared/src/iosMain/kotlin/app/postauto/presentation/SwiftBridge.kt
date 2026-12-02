@@ -1,12 +1,16 @@
 package app.postauto.presentation
 
+import app.postauto.core.Alert
 import app.postauto.core.Connection
 import app.postauto.core.Departure
 import app.postauto.core.Mode
 import app.postauto.core.Station
+import app.postauto.core.StopTime
+import app.postauto.core.VehicleState
 import app.postauto.core.hm
 import app.postauto.data.Favorite
 import app.postauto.data.TimetableStore
+import app.postauto.data.VehicleView
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
@@ -50,6 +54,27 @@ object Bridge {
     fun dayKind(date: LocalDate, today: LocalDate): DayKind = app.postauto.presentation.dayKind(date, today)
 
     fun delayMinutes(d: Departure): Long? = d.delayMinutes
+
+    fun showNoLiveData(
+        tracked: Boolean, cancelled: Boolean, departs: LocalDateTime, now: LocalDateTime, liveBoard: Boolean, timeChosen: Boolean,
+    ): Boolean = app.postauto.presentation.showNoLiveData(tracked, cancelled, departs, now, liveBoard, timeChosen)
+
+    fun platformChanged(platform: String?, plannedPlatform: String?): Boolean =
+        app.postauto.presentation.platformChanged(platform, plannedPlatform)
+
+    /** The vehicle of ride leg [leg] of the open details, if its position is known. */
+    fun vehicle(d: Details, leg: Int): VehicleView? = d.vehicles[leg]
+
+    fun vehicleLine(v: VehicleView): VehicleLine = app.postauto.presentation.vehicleLine(v)
+
+    fun positionIsOld(state: VehicleState, now: LocalDateTime): Boolean = app.postauto.presentation.positionIsOld(state, now)
+
+    /** Row of [stops] the vehicle belongs to, or -1 when it is not in the list. */
+    fun vehicleStopIndex(stops: List<StopTime>, state: VehicleState): Int = app.postauto.presentation.vehicleStopIndex(stops, state) ?: -1
+
+    fun alertTitle(a: Alert, lang: String): String = a.title(lang)
+
+    fun alertUntil(a: Alert, now: LocalDateTime): LocalDate? = app.postauto.presentation.alertUntil(a, now)
 
     fun isReady(s: TimetableStore.Status): Boolean = s is TimetableStore.Status.Ready
 }

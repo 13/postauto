@@ -1,6 +1,7 @@
 package app.postauto.data
 
 import app.postauto.core.nowLocal
+import app.postauto.core.openSql
 import com.russhwolf.settings.MapSettings
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -127,4 +128,25 @@ class TimetableStoreTest {
     }
 
     @Test fun isStaleWithoutTimetable() = assertTrue(store().isStale())
+
+    /** Simulates a database from before ids were kept, then reopens the store on it. */
+    private suspend fun storeWithoutIds(): TimetableStore {
+        store().update(force = true)
+        openSql((dir.path.toPath() / "data" / TimetableStore.DB_NAME).toString()).use { it.execute("DELETE FROM meta WHERE key='rt_ids'") }
+        return store().also { it.open() }
+    }
+
+    @Test fun staleWithoutRealtimeIds() = runBlocking {
+        val s = storeWithoutIds()
+        assertTrue(s.needsRealtimeIds)
+        assertTrue(s.isStale(), "just imported, but without ids")
+    }
+
+    @Test fun sizeShortcutSkippedWithoutIds() = runBlocking {
+        val s = storeWithoutIds()
+        requests.clear()
+        s.update(force = false)
+        assertTrue(HttpMethod.Get in requests, "downloads although the feed size is unchanged")
+        assertFalse(s.needsRealtimeIds)
+    }
 }

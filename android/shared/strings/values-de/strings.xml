@@ -116,4 +116,20 @@
     <string name="widget_preview_dest1">Meran</string>
     <string name="widget_preview_dest2">Brixen</string>
     <string name="widget_preview_dest3">Trient</string>
+    <string name="no_live_data">keine Live-Daten</string>
+    <string name="platform_changed">Steig %1$s (statt %2$s)</string>
+    <string name="track_changed">Gleis %1$s (statt %2$s)</string>
+    <plurals name="vehicle_stops_away">
+        <item quantity="one">%1$s ist %2$d Haltestelle entfernt</item>
+        <item quantity="other">%1$s ist %2$d Haltestellen entfernt</item>
+    </plurals>
+    <string name="vehicle_at">%1$s ist in %2$s</string>
+    <string name="vehicle_heading">%1$s fährt nach %2$s</string>
+    <string name="vehicle_bus">Bus</string>
+    <string name="vehicle_train">Zug</string>
+    <string name="vehicle_cableway">Seilbahn</string>
+    <string name="position_time">· %1$s</string>
+    <string name="offline_with_delays">Offline-Fahrplan · Verspätungen %1$s</string>
+    <string name="widget_offline_delays">Fahrplan · Verspätungen %1$s</string>
+    <string name="alert_until">bis %1$s</string>
 </resources>

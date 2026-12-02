@@ -40,6 +40,8 @@ data class WidgetRow(
     val text: String,
     val cancelled: Boolean,
     val transfers: Int = 0,
+    /** This row carries a real-time delay (live board, or a backup delay on the timetable). */
+    val tracked: Boolean = false,
 ) {
     val effective: LocalDateTime get() = estimated ?: planned
     val delayMinutes: Long? get() = estimated?.let { between(planned, it).inWholeMinutes }
@@ -51,12 +53,19 @@ data class WidgetRow(
 }
 
 /** The last successful load for one target. Kept in the widget's own state, so it survives process death. */
-data class WidgetData(val targetKey: String, val rows: List<WidgetRow>, val source: Source, val fetchedAt: LocalDateTime) {
+data class WidgetData(val targetKey: String, val rows: List<WidgetRow>, val source: Source,
+    val fetchedAt: LocalDateTime,
+    /** When the backup delays applied to an offline timetable were published; null if none were. */
+    val delaysAt: LocalDateTime? = null,
+) {
+
+    /** When the delays shown were current: the fetch time of live data, or of backup delays on the timetable. */
+    val delaysFrom: LocalDateTime? get() = if (source == Source.LIVE) fetchedAt else delaysAt
 
     fun upcoming(now: LocalDateTime): List<WidgetRow> = rows.filter { it.upcoming(now) }
 
     /** Live delays older than this are not trusted any more; the footer says so. */
-    fun isStale(now: LocalDateTime) = source == Source.LIVE && between(fetchedAt, now) > STALE_AFTER
+    fun isStale(now: LocalDateTime) = delaysFrom?.let { between(it, now) > STALE_AFTER } == true
 
     /**
      * When the widget next looks different without new data: the next bus leaving, or live data turning stale.
@@ -64,7 +73,7 @@ data class WidgetData(val targetKey: String, val rows: List<WidgetRow>, val sour
      */
     fun nextChange(now: LocalDateTime): LocalDateTime? {
         val leave = upcoming(now).minOfOrNull { it.leavesBy }
-        val stale = if (source == Source.LIVE) fetchedAt.plusMinutes(STALE_AFTER.inWholeMinutes).takeIf { it > now } else null
+        val stale = delaysFrom?.plusMinutes(STALE_AFTER.inWholeMinutes)?.takeIf { it > now }
         return listOfNotNull(leave, stale).minOrNull()
     }
 
@@ -76,6 +85,7 @@ data class WidgetData(val targetKey: String, val rows: List<WidgetRow>, val sour
             "k" to JsonPrimitive(targetKey),
             "s" to JsonPrimitive(source.name),
             "at" to JsonPrimitive(fetchedAt.toString()),
+            "d" to (delaysAt?.let { JsonPrimitive(it.toString()) } ?: JsonNull),
             "r" to JsonArray(
                 rows.map { r ->
                     JsonObject(
@@ -88,6 +98,7 @@ data class WidgetData(val targetKey: String, val rows: List<WidgetRow>, val sour
                             "t" to JsonPrimitive(r.text),
                             "c" to JsonPrimitive(r.cancelled),
                             "x" to JsonPrimitive(r.transfers),
+                            "tr" to JsonPrimitive(r.tracked),
                         ),
                     )
                 },
@@ -116,10 +127,12 @@ data class WidgetData(val targetKey: String, val rows: List<WidgetRow>, val sour
                             r["t"]!!.jsonPrimitive.content,
                             r["c"]!!.jsonPrimitive.boolean,
                             r["x"]?.jsonPrimitive?.int ?: 0,
+                            r["tr"]?.jsonPrimitive?.boolean ?: false,
                         )
                     },
                     Source.valueOf(o["s"]!!.jsonPrimitive.content),
                     LocalDateTime.parse(o["at"]!!.jsonPrimitive.content),
+                    o["d"]?.jsonPrimitive?.contentOrNull?.let(LocalDateTime::parse),
                 )
             }.getOrNull()
         }

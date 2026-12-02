@@ -1,0 +1,414 @@
+package app.postauto.data
+
+import app.postauto.core.Departure
+import app.postauto.core.EfaParser
+import app.postauto.core.Notice
+import app.postauto.core.RealtimeClient
+import app.postauto.core.Source
+import app.postauto.core.ZONE
+import app.postauto.core.basicIso
+import app.postauto.core.minusDays
+import app.postauto.core.minusMinutes
+import app.postauto.core.nowLocal
+import app.postauto.core.plusMinutes
+import com.russhwolf.settings.MapSettings
+import com.russhwolf.settings.Settings
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockRequestHandleScope
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.request.HttpResponseData
+import io.ktor.client.request.HttpRequestData
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.toInstant
+import kotlinx.datetime.toLocalDateTime
+import okio.Buffer
+import okio.BufferedSource
+import okio.FileMetadata
+import okio.FileSystem
+import okio.ForwardingFileSystem
+import okio.Path
+import okio.Path.Companion.toPath
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Instant
+
+/** Repository wiring of the GTFS-RT feeds: stored alerts, bus position and backup delays. */
+class RealtimeRepositoryTest {
+    @TempDir lateinit var dir: File
+
+    private class TestPlatform(root: Path) : Platform {
+        private val stores = mutableMapOf<String, Settings>()
+        var online = true
+        override val dataDir = root / "data"
+        override val cacheDir = root / "cache"
+        override fun settings(name: String) = stores.getOrPut(name) { MapSettings() }
+        override fun language() = "de"
+        override fun isOnline() = online
+        override fun bundledStations(): BufferedSource = Buffer()
+    }
+
+    private val today = nowLocal().date
+    private val ymd = today.basicIso()
+
+    /** Leaves G 5–6 minutes before now (whole minutes), daily: trip t3 (route r3, line 400) G → H 30 min later. */
+    private val lateStart: LocalDateTime = run {
+        val n = nowLocal().minusMinutes(5)
+        LocalDateTime(n.date, kotlinx.datetime.LocalTime(n.hour, n.minute))
+    }
+    private val lateMinute = lateStart.hour * 60 + lateStart.minute
+
+    private fun gtfsTime(minutes: Int) = "${(minutes / 60).toString().padStart(2, '0')}:${(minutes % 60).toString().padStart(2, '0')}:00"
+
+    /**
+     * Trip t1 (route r, line 221) runs daily A 10:00 → B 10:10 → C 10:20 → D 10:30; route r2 serves E → F;
+     * route r3 serves G → H (see [lateStart]).
+     */
+    private val gtfs: ByteArray = run {
+        val ymdOf = { d: LocalDate -> d.basicIso() }
+        val files = mapOf(
+            "stops.txt" to "stop_id,stop_name,stop_lat,stop_lon\n" +
+                "it:1:1:0:1,A,46.1,11.1\nit:1:2:0:1,B,46.2,11.2\nit:1:3:0:1,C,46.3,11.3\nit:1:4:0:1,D,46.4,11.4\n" +
+                "it:1:5:0:1,E,46.5,11.5\nit:1:6:0:1,F,46.6,11.6\nit:1:7:0:1,G,46.7,11.7\nit:1:8:0:1,H,46.8,11.8",
+            "routes.txt" to "route_id,route_short_name,route_type\nr,221,3\nr2,300,3\nr3,400,3",
+            "calendar.txt" to "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
+                "D,1,1,1,1,1,1,1,${ymdOf(today.minusDays(1))},${ymdOf(LocalDate(today.year + 1, today.month, 1))}",
+            "trips.txt" to "route_id,service_id,trip_id,trip_headsign\nr,D,t1,D\nr2,D,t2,F\nr3,D,t3,H",
+            "stop_times.txt" to "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
+                "t1,10:00:00,10:00:00,it:1:1:0:1,1\nt1,10:10:00,10:10:00,it:1:2:0:1,2\n" +
+                "t1,10:20:00,10:20:00,it:1:3:0:1,3\nt1,10:30:00,10:30:00,it:1:4:0:1,4\n" +
+                "t2,11:00:00,11:00:00,it:1:5:0:1,1\nt2,11:30:00,11:30:00,it:1:6:0:1,2\n" +
+                "t3,${gtfsTime(lateMinute)},${gtfsTime(lateMinute)},it:1:7:0:1,1\n" +
+                "t3,${gtfsTime(lateMinute + 30)},${gtfsTime(lateMinute + 30)},it:1:8:0:1,2",
+        )
+        ByteArrayOutputStream().also { bo ->
+            ZipOutputStream(bo).use { z -> files.forEach { (n, b) -> z.putNextEntry(ZipEntry(n)); z.write((b + "\n").toByteArray()); z.closeEntry() } }
+        }.toByteArray()
+    }
+
+    /** Body per realtime feed / EFA endpoint; null = HTTP 500. */
+    private val bodies = mutableMapOf<String, String?>()
+    private val requests = mutableMapOf<String, AtomicInteger>()
+
+    private fun MockRequestHandleScope.answer(req: HttpRequestData): HttpResponseData {
+        val path = req.url.encodedPath
+        val key = listOf("service-alerts", "trip-updates", "vehicle-positions", "XML_DM_REQUEST", "XML_TRIP_REQUEST2")
+            .firstOrNull { path.endsWith(it) }
+            ?: return respond(gtfs, HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, gtfs.size.toString()))
+        requests.getOrPut(key) { AtomicInteger() }.incrementAndGet()
+        val body = bodies[key] ?: return respond("boom", HttpStatusCode.InternalServerError)
+        return respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+    }
+
+    private val http = HttpClient(MockEngine { answer(it) })
+    private lateinit var platform: TestPlatform
+    private lateinit var repo: Repository
+
+    @BeforeEach fun setUp() {
+        platform = TestPlatform(dir.path.toPath())
+        val graph = AppGraph(platform, ReminderAlarms.None, http = http)
+        repo = graph.repository
+        runBlocking {
+            repo.init()
+            graph.store.update(force = true)
+        }
+        assertTrue(graph.store.read { it.hasRealtimeIds } == true)
+    }
+
+    private val at = LocalDateTime(today, kotlinx.datetime.LocalTime(9, 0))
+
+    private fun epoch(t: LocalDateTime) = t.toInstant(ZONE).epochSeconds
+
+    private fun alertJson(id: String, entity: String, title: String, end: Long? = null) = """
+        {"id":"$id","alert":{
+          ${if (end != null) "\"active_period\":[{\"start\":1,\"end\":$end}]," else ""}
+          "informed_entity":[$entity],"effect":"DETOUR",
+          "header_text":{"translation":[{"text":"$title","language":"de"},{"text":"$title-it","language":"it"}]},
+          "description_text":{"translation":[{"text":"$title text","language":"de"}]}}}
+    """
+
+    private fun alertsFeed(vararg entities: String) =
+        """{"header":{"gtfs_realtime_version":"2.0","timestamp":${epoch(nowLocal())}},"entity":[${entities.joinToString(",")}]}"""
+
+    private val stopAlertC = alertJson("stopC", """{"stop_id":"it:1:3:0:1"}""", "Haltestelle C verlegt")
+    private val routeAlertR = alertJson("routeR", """{"route_id":"r"}""", "Umleitung 221")
+    private val routeAlertR2 = alertJson("routeR2", """{"route_id":"r2"}""", "Umleitung 300")
+    private val stopAlertE = alertJson("stopE", """{"stop_id":"it:1:5:0:1"}""", "Haltestelle E gesperrt")
+
+    private fun tripUpdates(delay: Int, feedAt: Long) = """
+        {"header":{"gtfs_realtime_version":"2.0","timestamp":$feedAt},"entity":[
+          {"id":"u1","trip_update":{"trip":{"trip_id":"t1","route_id":"r","start_date":"$ymd"},
+            "stop_time_update":[{"stop_sequence":2,"stop_id":"it:1:2:0:1","departure":{"delay":$delay}}]}}]}
+    """
+
+    @Test fun offlineBoardShowsStoredAlerts() = runBlocking {
+        bodies["service-alerts"] = alertsFeed(stopAlertC, routeAlertR, routeAlertR2, stopAlertE)
+        repo.refreshAlerts()
+        val b = repo.offlineDepartures("it:1:3", at)
+        assertEquals("221", b.items.first().line)
+        assertEquals(
+            listOf(
+                Notice("Haltestelle C verlegt", "Haltestelle C verlegt text", listOf("221")),
+                Notice("Umleitung 221", "Umleitung 221 text", listOf("221")),
+            ),
+            b.notices,
+        )
+        val c = repo.offlineConnections("it:1:3", "it:1:4", at)
+        assertEquals(listOf("Haltestelle C verlegt", "Umleitung 221"), c.notices.map { it.title })
+        assertEquals(listOf("221"), c.notices[0].lines)
+    }
+
+    @Test fun liveBoardKeepsEfaNoticesOnly() = runBlocking {
+        bodies["service-alerts"] = alertsFeed(stopAlertC, routeAlertR)
+        repo.refreshAlerts()
+        val efa = javaClass.getResource("/efa/dm_bozen_notices.json")!!.readText()
+        bodies["XML_DM_REQUEST"] = efa
+        val b = repo.liveDepartures("it:1:3", at)
+        assertEquals(Source.LIVE, b.source)
+        val expected = EfaParser.notices(efa)
+        assertTrue(expected.isNotEmpty())
+        assertEquals(expected, b.notices)
+    }
+
+    @Test fun alertsRefreshedOnlyWhenOld() = runBlocking {
+        bodies["service-alerts"] = alertsFeed(stopAlertC)
+        var now = nowLocal()
+        val fs = FileSystem.SYSTEM
+        val alertDir = dir.path.toPath() / "alerts"
+        val store = AlertStore(alertDir, fs, RealtimeClient(http), clock = { now })
+        store.refreshIfOld(online = false)
+        assertEquals(null, requests["service-alerts"]?.get())
+        store.refreshIfOld(online = true)
+        store.refreshIfOld(online = true)
+        assertEquals(1, requests["service-alerts"]!!.get())
+        assertEquals(listOf("stopC"), store.alerts.value.map { it.id })
+        now = now.plusMinutes(59)
+        store.refreshIfOld(online = true)
+        assertEquals(1, requests["service-alerts"]!!.get())
+        now = now.plusMinutes(2)
+        store.refreshIfOld(online = false)
+        assertEquals(1, requests["service-alerts"]!!.get())
+        bodies["service-alerts"] = alertsFeed(stopAlertC, routeAlertR)
+        store.refreshIfOld(online = true)
+        assertEquals(2, requests["service-alerts"]!!.get())
+        assertEquals(listOf("stopC", "routeR"), store.alerts.value.map { it.id })
+        // A failed fetch keeps what was stored.
+        now = now.plusMinutes(61)
+        bodies["service-alerts"] = null
+        store.refreshIfOld(online = true)
+        assertEquals(listOf("stopC", "routeR"), store.alerts.value.map { it.id })
+        // A new store reads the saved file (and its fetch time) back.
+        val reopened = AlertStore(alertDir, fs, RealtimeClient(http), clock = { now })
+        assertEquals(emptyList(), reopened.alerts.value) // nothing read on the constructing thread
+        reopened.load()
+        assertEquals(listOf("stopC", "routeR"), reopened.alerts.value.map { it.id })
+    }
+
+    @Test fun failedAlertFetchBacksOffTenMinutes() = runBlocking {
+        bodies["service-alerts"] = null
+        var now = nowLocal()
+        val store = AlertStore(dir.path.toPath() / "alerts", FileSystem.SYSTEM, RealtimeClient(http), clock = { now })
+        store.refreshIfOld(online = true)
+        now = now.plusMinutes(9)
+        store.refreshIfOld(online = true)
+        assertEquals(1, requests["service-alerts"]!!.get())
+        now = now.plusMinutes(2)
+        store.refreshIfOld(online = true)
+        assertEquals(2, requests["service-alerts"]!!.get())
+        // After a success the hourly rule applies again.
+        bodies["service-alerts"] = alertsFeed(stopAlertC)
+        now = now.plusMinutes(11)
+        store.refreshIfOld(online = true)
+        now = now.plusMinutes(30)
+        store.refreshIfOld(online = true)
+        assertEquals(3, requests["service-alerts"]!!.get())
+        assertEquals(listOf("stopC"), store.alerts.value.map { it.id })
+    }
+
+    @Test fun storedAlertsLoadedOnInit() = runBlocking {
+        bodies["service-alerts"] = alertsFeed(stopAlertE)
+        repo.refreshAlerts()
+        val again = AppGraph(platform, ReminderAlarms.None, http = http).repository
+        assertNull(again.stationAlert("it:1:5"))
+        again.init()
+        assertEquals("stopE", again.stationAlert("it:1:5")?.id)
+    }
+
+    @Test fun readyBeforeStoredAlertsLoaded() = runBlocking {
+        bodies["service-alerts"] = alertsFeed(stopAlertE)
+        repo.refreshAlerts() // a stored alerts.json to read
+        val gate = CountDownLatch(1)
+        val blocking = object : ForwardingFileSystem(FileSystem.SYSTEM) {
+            override fun metadataOrNull(path: Path): FileMetadata? {
+                if (path.name == "alerts.json") gate.await()
+                return super.metadataOrNull(path)
+            }
+        }
+        val again = Repository(
+            platform, TimetableStore(platform.dataDir, platform.cacheDir, platform.settings("timetable_store"), http = http), http,
+            alertStore = AlertStore(platform.dataDir, blocking, RealtimeClient(http)),
+        )
+        val init = launch(Dispatchers.Default) { again.init() }
+        try {
+            // awaitReady gives up after 5 s on its own; ready must come well before, while alerts are still blocked.
+            assertNotNull(withTimeoutOrNull(2_000) { again.awaitReady() })
+            assertNull(again.stationAlert("it:1:5"))
+        } finally {
+            gate.countDown()
+        }
+        init.join()
+        assertEquals("stopE", again.stationAlert("it:1:5")?.id)
+    }
+
+    @Test fun storedAlertsDropExpired() = runBlocking {
+        val past = epoch(nowLocal()) - 3600
+        bodies["service-alerts"] = alertsFeed(stopAlertC, alertJson("old", """{"stop_id":"it:1:3:0:1"}""", "Vorbei", end = past))
+        val store = AlertStore(dir.path.toPath() / "alerts", FileSystem.SYSTEM, RealtimeClient(http))
+        store.refreshIfOld(online = true)
+        assertEquals(listOf("stopC"), store.alerts.value.map { it.id })
+    }
+
+    @Test fun stationAlertIgnoresRouteOnly() = runBlocking {
+        bodies["service-alerts"] = alertsFeed(routeAlertR, stopAlertE)
+        repo.refreshAlerts()
+        assertNull(repo.stationAlert("it:1:3")) // served by route r, but no stop-level alert
+        assertEquals("stopE", repo.stationAlert("it:1:5")?.id)
+    }
+
+    @Test fun vehicleForDeparture() = runBlocking {
+        val now = epoch(nowLocal())
+        bodies["vehicle-positions"] = """
+            {"header":{"gtfs_realtime_version":"2.0","timestamp":$now},"entity":[
+              {"id":"v1","vehicle":{"trip":{"trip_id":"t1","route_id":"r","start_date":"$ymd"},
+                "stop_id":"it:1:1:0:1","current_status":"STOPPED_AT","timestamp":$now}},
+              {"id":"v2","vehicle":{"trip":{"trip_id":"t1","route_id":"r","start_date":"20000101"},
+                "stop_id":"it:1:3:0:1","current_status":"STOPPED_AT","timestamp":$now}}]}
+        """
+        val d = repo.offlineDepartures("it:1:3", at).items.first()
+        val v = assertNotNull(repo.vehicleFor(d))
+        assertEquals("it:1:1", v.state.stationGid)
+        assertEquals(2, v.stopsAway) // B and C
+        // A live departure without a ref is matched through the timetable.
+        val live = Departure(d.planned, null, "221", d.mode, "D", stationId = "it:1:3")
+        assertEquals(2, repo.vehicleFor(live)?.stopsAway)
+        // The leg of a connection resolves the same way.
+        val leg = repo.offlineConnections("it:1:3", "it:1:4", at).items.first().legs.first()
+        assertEquals(2, repo.vehicleFor(leg)?.stopsAway)
+        // One download serves all three (20 s cache).
+        assertEquals(1, requests["vehicle-positions"]!!.get())
+    }
+
+    @Test fun vehicleForWithoutFeedIsNull() = runBlocking {
+        bodies["vehicle-positions"] = null
+        val d = repo.offlineDepartures("it:1:3", at).items.first()
+        assertNull(repo.vehicleFor(d))
+    }
+
+    @Test fun backupDelaysAppliedAfterEfaFailure() = runBlocking {
+        bodies["XML_DM_REQUEST"] = null
+        val feedAt = epoch(nowLocal())
+        bodies["trip-updates"] = tripUpdates(120, feedAt)
+        val b = repo.departures("it:1:3", at)
+        assertEquals(Source.OFFLINE, b.source)
+        val d = b.items.first { it.line == "221" && it.planned.date == today }
+        assertEquals(d.planned.plusMinutes(2), d.estimated)
+        assertTrue(d.tracked)
+        assertEquals(Instant.fromEpochSeconds(feedAt).toLocalDateTime(ZONE), b.delaysAt)
+        // Tomorrow's run is another trip instance: untouched.
+        val tomorrow = b.items.first { it.planned.date != today }
+        assertNull(tomorrow.estimated)
+
+        // Connections: boarding stop and arrival both get the propagated delay.
+        bodies["XML_TRIP_REQUEST2"] = null
+        val c = repo.connections("it:1:3", "it:1:4", at)
+        val leg = c.items.first().legs.first()
+        assertEquals(leg.from.depPlanned!!.plusMinutes(2), leg.from.depEstimated)
+        assertEquals(leg.to.arrPlanned!!.plusMinutes(2), leg.to.arrEstimated)
+        assertTrue(leg.tracked)
+        assertNotNull(c.delaysAt)
+    }
+
+    @Test fun backupDelaysConnectionArrivalPrefersArrivalDelay() = runBlocking {
+        bodies["XML_TRIP_REQUEST2"] = null
+        bodies["trip-updates"] = """
+            {"header":{"gtfs_realtime_version":"2.0","timestamp":${epoch(nowLocal())}},"entity":[
+              {"id":"u1","trip_update":{"trip":{"trip_id":"t1","route_id":"r","start_date":"$ymd"},
+                "stop_time_update":[
+                  {"stop_sequence":2,"stop_id":"it:1:2:0:1","departure":{"delay":120}},
+                  {"stop_sequence":4,"stop_id":"it:1:4:0:1","arrival":{"delay":60},"departure":{"delay":180}}]}}]}
+        """
+        val leg = repo.connections("it:1:3", "it:1:4", at).items.first().legs.first()
+        assertEquals(leg.from.depPlanned!!.plusMinutes(2), leg.from.depEstimated)
+        assertEquals(leg.to.arrPlanned!!.plusMinutes(1), leg.to.arrEstimated)
+    }
+
+    private fun lateUpdate(delay: Int) = """
+        {"header":{"gtfs_realtime_version":"2.0","timestamp":${epoch(nowLocal())}},"entity":[
+          {"id":"u3","trip_update":{"trip":{"trip_id":"t3","route_id":"r3","start_date":"${lateStart.date.basicIso()}"},
+            "stop_time_update":[{"stop_sequence":1,"stop_id":"it:1:7:0:1","departure":{"delay":$delay}}]}}]}
+    """
+
+    @Test fun backupDelaysKeepLateBusOnNowBoard() = runBlocking {
+        bodies["XML_DM_REQUEST"] = null
+        bodies["XML_TRIP_REQUEST2"] = null
+        bodies["trip-updates"] = lateUpdate(480)
+        val b = repo.departures("it:1:7", null)
+        val late = b.items.first() // due 5 min ago, leaves in about 3: first by estimated time
+        assertEquals(lateStart, late.planned)
+        assertEquals(lateStart.plusMinutes(8), late.estimated)
+        assertNotNull(b.delaysAt)
+        assertEquals(b.items.sortedBy { it.effective }, b.items)
+        val c = repo.connections("it:1:7", "it:1:8", null)
+        assertEquals(lateStart, c.items.first().departure.planned)
+        assertEquals(lateStart.plusMinutes(8), c.items.first().departure.depEstimated)
+    }
+
+    @Test fun noBackupDelaysNowBoardUnchanged() = runBlocking {
+        bodies["XML_DM_REQUEST"] = null
+        bodies["XML_TRIP_REQUEST2"] = null
+        bodies["trip-updates"] = tripUpdates(120, epoch(nowLocal())) // t1 only: nothing for G
+        val b = repo.departures("it:1:7", null)
+        assertNull(b.delaysAt)
+        assertTrue(b.items.none { it.planned == lateStart })
+        assertEquals(repo.offlineDepartures("it:1:7", null).items, b.items)
+        val c = repo.connections("it:1:7", "it:1:8", null)
+        assertTrue(c.items.none { it.departure.planned == lateStart })
+    }
+
+    @Test fun backupDelaysFeedDownLeavesBoard() = runBlocking {
+        bodies["XML_DM_REQUEST"] = null
+        bodies["trip-updates"] = null
+        val plain = repo.offlineDepartures("it:1:3", at)
+        assertEquals(plain, repo.withBackupDelays(plain))
+        val b = repo.departures("it:1:3", at)
+        assertEquals(plain, b.copy(fetchedAt = plain.fetchedAt))
+        assertNull(b.delaysAt)
+    }
+
+    @Test fun backupDelaysSkippedOffline() = runBlocking {
+        platform.online = false
+        bodies["trip-updates"] = tripUpdates(120, epoch(nowLocal()))
+        val plain = repo.offlineDepartures("it:1:3", at)
+        assertEquals(plain, repo.withBackupDelays(plain))
+        assertNull(requests["trip-updates"])
+    }
+}

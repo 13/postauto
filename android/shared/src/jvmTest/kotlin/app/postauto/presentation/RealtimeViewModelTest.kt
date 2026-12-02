@@ -1,0 +1,372 @@
+package app.postauto.presentation
+
+import androidx.lifecycle.viewModelScope
+import app.postauto.core.Source
+import app.postauto.core.Station
+import app.postauto.core.ZONE
+import app.postauto.core.basicIso
+import app.postauto.core.minusDays
+import app.postauto.core.nowLocal
+import app.postauto.core.plusMinutes
+import app.postauto.data.AppGraph
+import app.postauto.data.Platform
+import app.postauto.data.ReminderAlarms
+import com.russhwolf.settings.MapSettings
+import com.russhwolf.settings.Settings
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockRequestHandleScope
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.request.HttpRequestData
+import io.ktor.client.request.HttpResponseData
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import kotlinx.datetime.DatePeriod
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.plus
+import kotlinx.datetime.toInstant
+import okio.Buffer
+import okio.BufferedSource
+import okio.Path
+import okio.Path.Companion.toPath
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * The view model's use of the GTFS-RT feeds: bus position while a details sheet is open, backup delays after an
+ * EFA failure. Main runs on a virtual clock (the 30 s poll), network and timetable work on real threads.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class RealtimeViewModelTest {
+    @TempDir lateinit var dir: File
+
+    private class TestPlatform(root: Path) : Platform {
+        private val stores = mutableMapOf<String, Settings>()
+        override val dataDir = root / "data"
+        override val cacheDir = root / "cache"
+        override fun settings(name: String) = stores.getOrPut(name) { MapSettings() }
+        override fun language() = "de"
+        override fun isOnline() = true
+        override fun bundledStations(): BufferedSource = Buffer()
+    }
+
+    private val today = nowLocal().date
+    private val ymd = today.basicIso()
+
+    /** Trip t1 (route r, line 221) runs daily A 10:00 → B 10:10 → C 10:20 → D 10:30. */
+    private val gtfs: ByteArray = run {
+        val files = mapOf(
+            "stops.txt" to "stop_id,stop_name,stop_lat,stop_lon\n" +
+                "it:1:1:0:1,A,46.1,11.1\nit:1:2:0:1,B,46.2,11.2\nit:1:3:0:1,C,46.3,11.3\nit:1:4:0:1,D,46.4,11.4",
+            "routes.txt" to "route_id,route_short_name,route_type\nr,221,3",
+            "calendar.txt" to "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
+                "D,1,1,1,1,1,1,1,${today.minusDays(1).basicIso()},${LocalDate(today.year + 1, today.month, 1).basicIso()}",
+            "trips.txt" to "route_id,service_id,trip_id,trip_headsign\nr,D,t1,D",
+            "stop_times.txt" to "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
+                "t1,10:00:00,10:00:00,it:1:1:0:1,1\nt1,10:10:00,10:10:00,it:1:2:0:1,2\n" +
+                "t1,10:20:00,10:20:00,it:1:3:0:1,3\nt1,10:30:00,10:30:00,it:1:4:0:1,4",
+        )
+        ByteArrayOutputStream().also { bo ->
+            ZipOutputStream(bo).use { z -> files.forEach { (n, b) -> z.putNextEntry(ZipEntry(n)); z.write((b + "\n").toByteArray()); z.closeEntry() } }
+        }.toByteArray()
+    }
+
+    /** Body per realtime feed / EFA endpoint; missing or null = HTTP 500. */
+    private val bodies = ConcurrentHashMap<String, String>()
+    private val requests = ConcurrentHashMap<String, AtomicInteger>()
+
+    /** What was on screen when trip updates were requested. */
+    @Volatile private var sourceAtTripUpdates: Source? = null
+
+    init {
+        bodies["service-alerts"] = """
+            {"header":{"gtfs_realtime_version":"2.0","timestamp":${epoch(nowLocal())}},"entity":[
+              {"id":"a1","alert":{"informed_entity":[{"stop_id":"it:1:3:0:1"}],"effect":"DETOUR",
+                "header_text":{"translation":[{"text":"C verlegt","language":"de"}]}}}]}
+        """
+    }
+
+    private fun count(key: String) = requests[key]?.get() ?: 0
+
+    private fun MockRequestHandleScope.answer(req: HttpRequestData): HttpResponseData {
+        val path = req.url.encodedPath
+        val key = listOf("service-alerts", "trip-updates", "vehicle-positions", "XML_DM_REQUEST", "XML_TRIP_REQUEST2")
+            .firstOrNull { path.endsWith(it) }
+            ?: return respond(gtfs, HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, gtfs.size.toString()))
+        requests.getOrPut(key) { AtomicInteger() }.incrementAndGet()
+        if (key == "trip-updates") sourceAtTripUpdates = if (::vm.isInitialized) vm.state.value.source else null
+        val body = bodies[key] ?: return respond("boom", HttpStatusCode.InternalServerError)
+        return respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+    }
+
+    private val scheduler = TestCoroutineScheduler()
+    private lateinit var graph: AppGraph
+    private lateinit var vm: MainViewModel
+
+    @BeforeEach fun setUp() {
+        Dispatchers.setMain(StandardTestDispatcher(scheduler))
+        graph = AppGraph(TestPlatform(dir.path.toPath()), ReminderAlarms.None, http = HttpClient(MockEngine { answer(it) }))
+        runBlocking {
+            graph.repository.init()
+            graph.store.update(force = true)
+        }
+        vm = MainViewModel(graph, AppActions.None)
+        scheduler.runCurrent()
+    }
+
+    @AfterEach fun tearDown() {
+        vm.viewModelScope.cancel()
+        settle { vm.viewModelScope.coroutineContext.job.isCompleted }
+        Dispatchers.resetMain()
+    }
+
+    /** Runs Main's due work until [done] (real IO threads resume coroutines on Main meanwhile). */
+    private fun settle(done: () -> Boolean) {
+        val end = System.nanoTime() + 5_000_000_000
+        while (true) {
+            scheduler.runCurrent()
+            if (done()) return
+            check(System.nanoTime() < end) { "timed out" }
+            Thread.sleep(5)
+        }
+    }
+
+    /** Lets Main run for a while without a condition (to show that something does *not* happen). */
+    private fun idle() {
+        repeat(40) { scheduler.runCurrent(); Thread.sleep(5) }
+    }
+
+    private fun epoch(t: LocalDateTime) = t.toInstant(ZONE).epochSeconds
+
+    private fun positions(stopId: String): String {
+        val now = epoch(nowLocal())
+        return """
+            {"header":{"gtfs_realtime_version":"2.0","timestamp":$now},"entity":[
+              {"id":"v1","vehicle":{"trip":{"trip_id":"t1","route_id":"r","start_date":"$ymd"},
+                "stop_id":"$stopId","current_status":"STOPPED_AT","timestamp":$now}}]}
+        """
+    }
+
+    private fun tripUpdates(delay: Int) = """
+        {"header":{"gtfs_realtime_version":"2.0","timestamp":${epoch(nowLocal())}},"entity":[
+          {"id":"u1","trip_update":{"trip":{"trip_id":"t1","route_id":"r","start_date":"$ymd"},
+            "stop_time_update":[{"stop_sequence":2,"stop_id":"it:1:2:0:1","departure":{"delay":$delay}}]}}]}
+    """
+
+    /** Shows departures from C on [day] at 09:00 and waits for the load to finish. */
+    private fun board(day: LocalDate = today, to: Station? = null) {
+        vm.setTime(LocalDateTime(day, LocalTime(9, 0)))
+        if (to != null) vm.pick(PickTarget.TO, to)
+        vm.pick(PickTarget.FROM, Station("it:1:3", "C"))
+        scheduler.runCurrent()
+        settle { !vm.state.value.loading && vm.state.value.source != null }
+    }
+
+    @Test fun pollingStartsAndStopsWithSheet() {
+        board()
+        val d = vm.state.value.departures.first { it.line == "221" }
+        // A failed fetch is not cached, so every poll is one request.
+        vm.showDetails(d)
+        settle { count("vehicle-positions") == 1 && vm.details.value?.loading == false }
+        assertTrue(vm.details.value!!.vehicles.isEmpty())
+        idle()
+        assertEquals(1, count("vehicle-positions")) // nothing more before 30 s
+
+        bodies["vehicle-positions"] = positions("it:1:1:0:1")
+        scheduler.advanceTimeBy(30_000)
+        settle { vm.details.value?.vehicles?.isNotEmpty() == true }
+        assertEquals(2, count("vehicle-positions"))
+        val v = assertNotNull(vm.details.value!!.vehicles[0])
+        assertEquals("it:1:1", v.state.stationGid)
+        assertEquals(2, v.stopsAway)
+
+        vm.hideDetails()
+        bodies.remove("vehicle-positions")
+        scheduler.advanceTimeBy(120_000)
+        idle()
+        assertEquals(2, count("vehicle-positions"))
+        assertNull(vm.details.value)
+    }
+
+    @Test fun noPollingWhileNotVisible() {
+        bodies["vehicle-positions"] = positions("it:1:1:0:1")
+        board()
+        val d = vm.state.value.departures.first { it.line == "221" }
+        vm.setVisible(false) // app in the background before the sheet opens: no request at all
+        vm.showDetails(d)
+        settle { vm.details.value?.loading == false }
+        scheduler.advanceTimeBy(120_000)
+        idle()
+        assertEquals(0, count("vehicle-positions"))
+
+        vm.setVisible(true) // back: polls right away
+        scheduler.runCurrent()
+        settle { vm.details.value?.vehicles?.isNotEmpty() == true }
+        assertEquals(1, count("vehicle-positions"))
+
+        vm.setVisible(false) // leaves again: position cleared, no more requests
+        scheduler.runCurrent()
+        assertTrue(vm.details.value!!.vehicles.isEmpty())
+        scheduler.advanceTimeBy(120_000)
+        idle()
+        assertEquals(1, count("vehicle-positions"))
+        assertTrue(vm.details.value!!.vehicles.isEmpty())
+
+        vm.setVisible(true) // shown again right away (from the repository's 20 s cache here)
+        scheduler.runCurrent()
+        settle { vm.details.value?.vehicles?.isNotEmpty() == true }
+    }
+
+    @Test fun newDetailsReplaceThePoll() {
+        board()
+        val d = vm.state.value.departures.first { it.line == "221" }
+        vm.showDetails(d)
+        settle { count("vehicle-positions") == 1 }
+        vm.showDetails(d) // starts its own poll right away, the old one is gone
+        settle { count("vehicle-positions") == 2 }
+        scheduler.advanceTimeBy(30_000)
+        settle { count("vehicle-positions") == 3 }
+        idle()
+        assertEquals(3, count("vehicle-positions"))
+    }
+
+    @Test fun noPollingForAnotherDay() {
+        val tomorrow = today.plus(DatePeriod(days = 1))
+        board(day = tomorrow)
+        val d = vm.state.value.departures.first { it.line == "221" }
+        assertEquals(tomorrow, d.planned.date)
+        vm.showDetails(d)
+        settle { vm.details.value?.loading == false }
+        scheduler.advanceTimeBy(60_000)
+        idle()
+        assertEquals(0, count("vehicle-positions"))
+    }
+
+    @Test fun connectionDetailsPollRideLegs() {
+        bodies["vehicle-positions"] = positions("it:1:2:0:1")
+        board(to = Station("it:1:4", "D"))
+        val c = vm.state.value.connections.first()
+        vm.showDetails(c)
+        settle { vm.details.value?.vehicles?.isNotEmpty() == true }
+        assertEquals(setOf(0), vm.details.value!!.vehicles.keys)
+        assertEquals(1, vm.details.value!!.vehicles[0]!!.stopsAway)
+    }
+
+    @Test fun backupDelaysOnlyAfterEfaFailure() {
+        // EFA fails: the timetable is shown first, then the GTFS-RT delays.
+        bodies["trip-updates"] = tripUpdates(120)
+        board()
+        settle { vm.state.value.delaysAt != null }
+        assertEquals(1, count("trip-updates"))
+        assertEquals(Source.OFFLINE, sourceAtTripUpdates)
+        val s = vm.state.value
+        assertEquals(Source.OFFLINE, s.source)
+        val d = s.departures.first { it.line == "221" }
+        assertEquals(d.planned.plusMinutes(2), d.estimated)
+        assertTrue(d.tracked)
+
+        // EFA answers (with departures or empty): trip updates are never fetched, and old delays are gone.
+        bodies["XML_DM_REQUEST"] = javaClass.getResource("/efa/dm_bozen_notices.json")!!.readText()
+        vm.refresh()
+        scheduler.runCurrent()
+        settle { !vm.state.value.loading && vm.state.value.source == Source.LIVE }
+        assertNull(vm.state.value.delaysAt)
+        bodies["XML_DM_REQUEST"] = """{"stopEvents":[]}"""
+        vm.setTime(LocalDateTime(today, LocalTime(9, 1)))
+        scheduler.runCurrent()
+        settle { !vm.state.value.loading && vm.state.value.source == Source.OFFLINE }
+        idle()
+        assertEquals(1, count("trip-updates"))
+        assertNull(vm.state.value.delaysAt)
+        assertNull(vm.state.value.problem)
+    }
+
+    @Test fun nowBoardKeepsBackupDelaysAcrossRefreshes() {
+        // Delays for today's and tomorrow's run, so whichever is next from C gets one.
+        val now = epoch(nowLocal())
+        val tomorrow = today.plus(DatePeriod(days = 1)).basicIso()
+        bodies["trip-updates"] = """
+            {"header":{"gtfs_realtime_version":"2.0","timestamp":$now},"entity":[
+              {"id":"u1","trip_update":{"trip":{"trip_id":"t1","route_id":"r","start_date":"$ymd"},
+                "stop_time_update":[{"stop_sequence":2,"stop_id":"it:1:2:0:1","departure":{"delay":120}}]}},
+              {"id":"u2","trip_update":{"trip":{"trip_id":"t1","route_id":"r","start_date":"$tomorrow"},
+                "stop_time_update":[{"stop_sequence":2,"stop_id":"it:1:2:0:1","departure":{"delay":120}}]}}]}
+        """
+        vm.pick(PickTarget.FROM, Station("it:1:3", "C")) // time = now
+        scheduler.runCurrent()
+        settle { !vm.state.value.loading && !vm.state.value.liveLoading && vm.state.value.delaysAt != null }
+        assertEquals(1, count("trip-updates"))
+
+        // Every board published from here on (EFA keeps failing) must keep its delays.
+        val lost = java.util.concurrent.atomic.AtomicBoolean(false)
+        val watch = kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined).launch {
+            vm.state.collect { s -> if (s.departures.isNotEmpty() && s.delaysAt == null) lost.set(true) }
+        }
+        try {
+            repeat(2) { i ->
+                val efa = count("XML_DM_REQUEST")
+                vm.autoRefresh()
+                scheduler.runCurrent()
+                settle { count("XML_DM_REQUEST") == efa + 1 && !vm.state.value.liveLoading }
+                idle()
+                assertEquals(false, lost.get(), "refresh ${i + 1} showed the board without delays")
+            }
+        } finally {
+            watch.cancel()
+        }
+        assertEquals(1, count("trip-updates")) // cached for 60 s
+        assertNotNull(vm.state.value.delaysAt)
+    }
+
+    @Test fun realtimeFailureIsSilent() {
+        board() // EFA, trip updates and positions all answer 500
+        assertNull(vm.state.value.problem)
+        assertNull(vm.state.value.delaysAt)
+        assertEquals(Source.OFFLINE, vm.state.value.source)
+        assertTrue(vm.state.value.departures.isNotEmpty())
+        val d = vm.state.value.departures.first { it.line == "221" }
+        vm.showDetails(d)
+        settle { count("vehicle-positions") == 1 && vm.details.value?.loading == false }
+        bodies["vehicle-positions"] = "not json {"
+        scheduler.advanceTimeBy(30_000)
+        settle { count("vehicle-positions") == 2 }
+        idle()
+        assertTrue(vm.details.value!!.vehicles.isEmpty())
+        assertTrue(vm.details.value!!.legs.first().second.isNotEmpty())
+        assertNull(vm.state.value.problem)
+        scheduler.advanceTimeBy(30_000)
+        settle { count("vehicle-positions") == 3 } // still polling
+    }
+
+    @Test fun stationAlertDelegates() {
+        board() // load() refreshed the stored alerts beside the board
+        settle { vm.stationAlert("it:1:3") != null }
+        assertEquals("a1", vm.stationAlert("it:1:3")?.id)
+        assertNull(vm.stationAlert("it:1:4"))
+    }
+}
