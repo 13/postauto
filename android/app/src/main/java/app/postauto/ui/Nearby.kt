@@ -20,9 +20,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -36,21 +33,15 @@ import app.postauto.core.Station
 @Composable
 fun rememberLocationAction(vm: MainViewModel, pickFor: PickTarget?): (() -> Unit)? {
     val locator = rememberLocator() ?: return null
-    val scope = rememberCoroutineScope()
     val ask = rememberLocationPermission { granted ->
-        if (granted) scope.locateWith(vm, locator, pickFor) else vm.locationDenied()
+        if (granted) vm.locateWith(locator, pickFor) else vm.locationDenied()
     }
     return ask
 }
 
-/** Gets one position from [locator] and passes it to [vm] (ignored while a lookup is running). */
-fun CoroutineScope.locateWith(vm: MainViewModel, locator: Locator, pickFor: PickTarget?) {
-    if (!vm.locationRequested()) return
-    launch {
-        val p = locator.current()
-        if (p == null) vm.locationUnavailable() else vm.locate(p.lat, p.lon, pickFor)
-    }
-}
+/** One position from [locator], handed to the view model (which keeps the lookup alive if the screen closes). */
+fun MainViewModel.locateWith(locator: Locator, pickFor: PickTarget?) =
+    locateWith(pickFor) { locator.current()?.let { it.lat to it.lon } }
 
 @Composable
 fun nearbyProblemText(reason: NearbyState.Reason): String = stringResource(

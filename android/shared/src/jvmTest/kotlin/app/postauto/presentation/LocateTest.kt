@@ -5,7 +5,11 @@ import app.postauto.data.Platform
 import app.postauto.data.ReminderAlarms
 import com.russhwolf.settings.MapSettings
 import com.russhwolf.settings.Settings
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -79,5 +83,21 @@ class LocateTest {
         vm.locationDenied()
         assertEquals(NearbyState.Failed(NearbyState.Reason.DENIED), vm.nearby.value)
         assertTrue(vm.locationRequested())
+    }
+
+    /** Android regression: the picker started the lookup in its own scope; closing it mid-lookup left "Locating…" forever. */
+    @Test fun lookupOutlivesTheScreenThatStartedIt() {
+        val fix = CompletableDeferred<Pair<Double, Double>?>()
+        val screen = CoroutineScope(UnconfinedTestDispatcher())
+        screen.launch { vm.locateWith(null) { fix.await() } }
+        assertEquals(NearbyState.Locating, vm.nearby.value)
+        screen.cancel() // the user leaves the picker
+        fix.complete(46.69 to 11.17)
+        assertEquals(NearbyState.Failed(NearbyState.Reason.NO_TIMETABLE), settled())
+    }
+
+    @Test fun lookupWithoutFixReportsNoLocation() {
+        vm.locateWith(null) { null }
+        assertEquals(NearbyState.Failed(NearbyState.Reason.NO_LOCATION), settled())
     }
 }

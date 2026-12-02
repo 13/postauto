@@ -1,11 +1,11 @@
-# postauto — Android, desktop, iOS
+# postauto — Android and iOS
 
 Next departures from your stop, and arrival times when you add a destination, for all of South Tyrol (STA: bus, train, cable car).
 Live data with delays when online, and the on-device timetable when offline.
 
-One Kotlin Multiplatform codebase with Compose Multiplatform: the screens, data layer and offline timetable are
-shared. Android is the main target. The desktop app (Linux, macOS, Windows) is the same UI in a window. iOS
-compiles but is **untested** (see `iosApp/README.md`).
+Kotlin Multiplatform with **native UIs**: the data layer, offline timetable, journey planner and the view model are
+shared Kotlin; Android draws them with Jetpack Compose (Material 3), iOS with SwiftUI. Android is the main target.
+The iOS app is written but **not yet built** — Swift needs a Mac (see `iosApp/README.md`).
 
 ## How it works
 
@@ -14,7 +14,7 @@ compiles but is **untested** (see `iosApp/README.md`).
 | Departures from a stop | EFA live data (südtirolmobil backend), incl. delays and cancellations | GTFS timetable on the device |
 | From → To | EFA trip planner, incl. changes | On-device planner, incl. changes and short walks between nearby stops |
 | Stop list of a trip | EFA (for journeys) / timetable | Timetable |
-| Stop search | Bundled German/Italian names (`shared/src/commonMain/composeResources/files/stations.tsv`) | same |
+| Stop search | Bundled German/Italian names (`shared/bundled/stations.tsv`) | same |
 
 - The offline timetable is the official STA GTFS feed (CC0) from Open Data Hub. It downloads automatically on Wi-Fi the first time (about 70 MB, or tap "Download now"), then refreshes weekly through WorkManager. It's imported into a compact SQLite database of about 41 MB.
 - The timetable result is shown **instantly**; live data replaces it as soon as it arrives (header: "Offline timetable · live data loading…"). Live requests have a hard 10 s deadline, so a weak signal never means a long spinner. The header always shows the source: "Live · 15:27" or "Offline timetable". If a refresh of live data fails, the old live result stays and is marked "not current".
@@ -33,10 +33,11 @@ compiles but is **untested** (see `iosApp/README.md`).
 
 | Module | What it is |
 |---|---|
-| `shared` | Everything common: `core/` (GTFS import, offline queries, journey planner, EFA client), `data/` (timetable store, repository, prefs, reminders), `ui/` (all Compose screens, strings in `composeResources/`). Platform code in `androidMain`, `jvmMain` (desktop), `iosMain`. |
-| `app` | Android shell: `MainActivity`, WorkManager updates, exact-alarm reminders, Glance widget. |
-| `desktopApp` | Desktop window (`Main.kt`). Data in `~/.local/share/postauto` (macOS: `~/Library/Application Support/postauto`, Windows: `%APPDATA%\postauto`); timetable fetched at start when missing or older than 6 days. No reminders, location or widget. |
-| `iosApp` | SwiftUI shell around `MainViewController()`; Xcode setup in its README. Untested. |
+| `shared` | No UI toolkit. `core/` (GTFS import, offline queries, journey planner, EFA client), `data/` (timetable store, repository, prefs, reminders), `presentation/` (the view model, display values, a small bridge for Swift). Platform code in `androidMain` and `iosMain`; the `jvm` target only runs the fast test suite. |
+| `shared/strings` | **The one source of every text** (Android XML, `values`, `values-de`, `values-it`). The app uses it as a resource folder; `:shared:generateIosStrings` writes the iOS String Catalog. |
+| `app` | Android app: Jetpack Compose screens (`ui/`), `MainActivity`, WorkManager updates, exact-alarm reminders, Glance widget. |
+| `iosApp` | SwiftUI app (XcodeGen `project.yml`); first-build steps in its README. |
+| `buildSrc` | `XcStrings`: Android strings → Apple String Catalog. |
 
 ## Build
 
@@ -45,13 +46,14 @@ compiles but is **untested** (see `iosApp/README.md`).
 ./gradlew :app:assembleRelease      # minified (~3 MB)
 ./gradlew :shared:jvmTest           # all tests on the JVM (shared ones in commonTest + JVM-only ones in jvmTest)
 ./gradlew :shared:connectedAndroidDeviceTest   # commonTest + androidDeviceTest on a running emulator/device
+./gradlew :app:connectedDebugAndroidTest       # app device tests (bundled stop names)
+./gradlew -p buildSrc test                     # String Catalog generator
 ./gradlew :shared:iosSimulatorArm64Test        # commonTest on the iOS simulator (Mac only)
 ./gradlew :shared:jvmTest --tests '*GtfsIntegrationTest*' -Dgtfs.zip=/path/to/sta-time-tables.zip
 ./gradlew :shared:jvmTest --tests '*EfaLiveSmokeTest*' -Defa.live=1   # hits the real live API
 
-./gradlew :desktopApp:run                              # desktop app
-./gradlew :desktopApp:packageDistributionForCurrentOS  # .rpm/.deb, .dmg or .msi (a .deb needs dpkg-deb on the host)
-./gradlew :shared:compileKotlinIosArm64                # iOS check; building the app needs a Mac (iosApp/README.md)
+./gradlew :shared:generateIosStrings          # after editing shared/strings: refresh iosApp/iosApp/Localizable.xcstrings
+./gradlew :shared:compileKotlinIosArm64       # iOS Kotlin check; building the app needs a Mac (iosApp/README.md)
 ```
 
 ## Code map
@@ -60,12 +62,14 @@ compiles but is **untested** (see `iosApp/README.md`).
   - `GtfsImporter` loads a GTFS zip (own ZIP64-capable `ZipArchive`) into SQLite; `OfflineTimetable` runs departures, connections and trip stops; `JourneyPlanner` finds journeys with changes (Connection Scan Algorithm: 2 min to change, walks ≤ 400 m, latest departure for each arrival).
   - `EfaClient`/`EfaParser` handle the live API over Ktor; `StationIndex` does German/Italian stop search (accent-insensitive); `ServiceCalendar` applies GTFS calendar rules; times are kotlinx-datetime in Europe/Rome.
 - `shared/.../data/`: `TimetableStore` handles download, import and atomic swap; `Repository` decides live vs. offline; `Prefs` holds favorites and recents; `Reminders` plans reminders. Each platform supplies a `Platform` (folders, settings, language) and `ReminderAlarms`.
-- `shared/.../ui/`: Compose Multiplatform with Material 3, including dynamic colour (Android 12+) and dark mode. Location, permission prompts and date formats are `expect`/`actual`.
+- `shared/.../presentation/`: `MainViewModel` (all screen logic), display values each UI puts into words (`countdownMinutes`, `DurationParts`, `DayKind`, `lineColorArgb` so a line has the same colour everywhere). `iosMain` adds `IosApp` (entry point) and `Bridge`/typed `watch…` functions for Swift.
+- `app/.../ui/`: Jetpack Compose with Material 3, dynamic colour (Android 12+) and dark mode.
+- `iosApp/iosApp/`: SwiftUI views over an `@Observable` mirror of the view model.
 - `app/.../widget/`: Glance widget (`DeparturesWidget`) and its 15-minute `WidgetUpdateWorker`; `app/.../data/UpdateWorker` runs the weekly background refresh.
 
 ## Refreshing bundled stop names
 
 ```sh
 python3 ../sta.py update
-python3 ../tools/harvest_names.py ../data/sta.sqlite shared/src/commonMain/composeResources/files/stations.tsv
+python3 ../tools/harvest_names.py ../data/sta.sqlite shared/bundled/stations.tsv
 ```

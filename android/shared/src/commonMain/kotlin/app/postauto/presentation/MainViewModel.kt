@@ -154,6 +154,18 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         }
     }
 
+    /**
+     * For Kotlin UIs: gets a position with [fix] (lat to lon, null = none) in the view model's scope, so leaving the
+     * screen that asked does not abandon the lookup and leave "Locating…" behind. Ignored while one is running.
+     */
+    fun locateWith(pickFor: PickTarget?, fix: suspend () -> Pair<Double, Double>?) {
+        if (!locationRequested()) return
+        viewModelScope.launch {
+            val p = fix()
+            if (p == null) locationUnavailable() else locate(p.first, p.second, pickFor)
+        }
+    }
+
     /** No position could be obtained. */
     fun locationUnavailable() {
         _nearby.value = NearbyState.Failed(NearbyState.Reason.NO_LOCATION)
