@@ -53,6 +53,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.test.assertFalse
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -124,8 +125,10 @@ class RealtimeViewModelTest {
             ?: return respond(gtfs, HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, gtfs.size.toString()))
         requests.getOrPut(key) { AtomicInteger() }.incrementAndGet()
         if (key == "trip-updates") sourceAtTripUpdates = if (::vm.isInitialized) vm.state.value.source else null
-        gates[key]?.let { runBlocking { it.await() } }
-        val body = bodies[key] ?: return respond("boom", HttpStatusCode.InternalServerError)
+        // EFA departures can also be keyed per station ("XML_DM_REQUEST@it:1:3"), to tell one board from another.
+        val station = if (key == "XML_DM_REQUEST") "$key@${req.url.parameters["name_dm"]}" else key
+        (gates[station] ?: gates[key])?.let { runBlocking { it.await() } }
+        val body = bodies[station] ?: bodies[key] ?: return respond("boom", HttpStatusCode.InternalServerError)
         return respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
     }
 
@@ -337,6 +340,33 @@ class RealtimeViewModelTest {
         } finally {
             thread.uncaughtExceptionHandler = previous
         }
+    }
+
+    @Test fun loadMoreDroppedAfterStationChange() {
+        val a = Station("it:1:3", "C")
+        val b = Station("it:1:2", "B")
+        val fixture = javaClass.getResource("/efa/dm_bozen_notices.json")!!.readText()
+        // A's board is live; its next page (an hour later, so nothing is deduplicated) is held. B has no EFA: timetable.
+        bodies["XML_DM_REQUEST@${a.id}"] = fixture
+        board()
+        assertEquals(Source.LIVE, vm.state.value.source)
+        bodies["XML_DM_REQUEST@${a.id}"] = fixture.replace("T16:", "T17:")
+        val gate = CompletableDeferred<Unit>()
+        gates["XML_DM_REQUEST@${a.id}"] = gate
+        vm.loadMore()
+        scheduler.runCurrent()
+        settle { vm.state.value.loadingMore && count("XML_DM_REQUEST") == 2 }
+        vm.pick(PickTarget.FROM, b)
+        scheduler.runCurrent()
+        settle { !vm.state.value.loading && vm.state.value.source == Source.OFFLINE }
+        assertFalse(vm.state.value.loadingMore)
+        gate.complete(Unit)
+        idle()
+        val s = vm.state.value
+        assertTrue(s.departures.isNotEmpty())
+        // Rows of A come from the EFA fixture (line 221 is B's timetable): none may be on B's board.
+        assertTrue(s.departures.all { it.line == "221" }, "A's rows leaked: ${s.departures.map { it.line to it.stationId }}")
+        assertFalse(s.loadingMore)
     }
 
     @Test fun nowBoardKeepsBackupDelaysAcrossRefreshes() {
