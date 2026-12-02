@@ -23,10 +23,27 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import io.ktor.client.HttpClient
+import okio.FileSystem
 import okio.IOException
 import kotlinx.datetime.LocalDateTime
+import kotlin.jvm.JvmName
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
-data class Board<T>(val items: List<T>, val source: Source, val fetchedAt: LocalDateTime, val notices: List<Notice> = emptyList())
+/** [delaysAt]: time of the GTFS-RT trip-updates feed whose delays were applied to an offline board. */
+data class Board<T>(
+    val items: List<T>,
+    val source: Source,
+    val fetchedAt: LocalDateTime,
+    val notices: List<Notice> = emptyList(),
+    val delaysAt: LocalDateTime? = null,
+)
+
+/** Where a ride's vehicle is now; [stopsAway] ≤ 0 means at or past the boarding stop. */
+data class VehicleView(val state: VehicleState, val stopsAway: Int)
 
 /** Why nothing could be shown. */
 sealed class NoDataException(msg: String) : Exception(msg) {
@@ -39,9 +56,15 @@ sealed class NoDataException(msg: String) : Exception(msg) {
  * cancellations, journeys with changes). The UI shows the timetable first and swaps in live data when it arrives.
  * Station names everywhere come from the bundled German/Italian name list when possible.
  */
-class Repository(private val platform: Platform, val store: TimetableStore) {
+class Repository(
+    private val platform: Platform,
+    val store: TimetableStore,
+    private val http: HttpClient = sharedHttpClient,
+    private val realtime: RealtimeClient = RealtimeClient(http),
+    val alertStore: AlertStore = AlertStore(platform.dataDir, FileSystem.SYSTEM, realtime),
+) {
 
-    private val efa get() = EfaClient(language = if (italian()) "it" else "de")
+    private val efa get() = EfaClient(http, language = if (italian()) "it" else "de")
 
     private fun italian() = platform.language() == "it"
 
@@ -126,9 +149,45 @@ class Repository(private val platform: Platform, val store: TimetableStore) {
 
     suspend fun offlineDepartures(stationId: String, at: LocalDateTime?, limit: Int = 40): Board<Departure> =
         offline(at) { tt, t -> tt.departures(stationId, if (at == null) t.minusMinutes(1) else t, limit) }
+            .withStoredAlerts(stationId, at) { d -> listOf(d.offlineRef to d.line) }
 
     suspend fun offlineConnections(fromId: String, toId: String, at: LocalDateTime?): Board<Connection> =
         offline(at) { tt, t -> tt.connections(fromId, toId, t, limit = 12) }
+            .withStoredAlerts(fromId, at) { c -> c.legs.filter { it.mode != Mode.WALK }.map { it.offlineRef to it.line.orEmpty() } }
+
+    /**
+     * Stored GTFS-RT alerts active at the board's time that name the station or a route of a shown ride, as notices.
+     * A stop-level alert is attached to every shown line; a route alert to its own lines. Never throws.
+     */
+    private suspend fun <T> Board<T>.withStoredAlerts(
+        stationId: String,
+        at: LocalDateTime?,
+        rides: (T) -> List<Pair<OfflineTripRef?, String>>,
+    ): Board<T> {
+        val stored = alertStore.alerts.value
+        if (stored.isEmpty()) return this
+        return try {
+            withContext(IO) {
+                val shown = items.flatMap(rides)
+                val lines = shown.map { it.second }.filter { it.isNotEmpty() }.distinct()
+                val lang = platform.language()
+                val notices = store.read { tt ->
+                    val routes = shown.mapNotNull { it.first }.distinctBy { it.trip }.mapNotNull(tt::routeGidOfTrip).toSet()
+                    alertsFor(stored, stationId, routes, at ?: fetchedAt).map { a ->
+                        val stopLevel = a.stopIds.any { stationOf(it) == stationId }
+                        val alertLines = if (stopLevel) lines else a.routeIds.mapNotNull(tt::routeShortByGid).distinct()
+                        Notice(a.title(lang), a.text(lang), alertLines)
+                    }
+                }.orEmpty()
+                copy(notices = notices)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("alerts: notices failed (${e.message})")
+            this
+        }
+    }
 
     // ---------------------------------------------------------------- live (EFA)
 
@@ -174,6 +233,8 @@ class Repository(private val platform: Platform, val store: TimetableStore) {
 
     private companion object {
         const val LIVE_DEADLINE_MS = 10_000L
+        const val TRIP_UPDATES_DEADLINE_MS = 5_000L
+        val VEHICLE_CACHE = 20.seconds
     }
 
     // ---------------------------------------------------------------- combined (one shot: "load more", widget)
@@ -188,10 +249,10 @@ class Repository(private val platform: Platform, val store: TimetableStore) {
         }
 
     suspend fun departures(stationId: String, at: LocalDateTime?, limit: Int = 40): Board<Departure> =
-        liveElseOffline({ liveDepartures(stationId, at, limit) }, { offlineDepartures(stationId, at, limit) })
+        liveElseOffline({ liveDepartures(stationId, at, limit) }, { withBackupDelays(offlineDepartures(stationId, at, limit)) })
 
     suspend fun connections(fromId: String, toId: String, at: LocalDateTime?): Board<Connection> =
-        liveElseOffline({ liveConnections(fromId, toId, at) }, { offlineConnections(fromId, toId, at) })
+        liveElseOffline({ liveConnections(fromId, toId, at) }, { withBackupDelays(offlineConnections(fromId, toId, at)) })
 
     /** Stops near a position with their distance in metres; null without an offline timetable (no coordinates). */
     suspend fun nearby(lat: Double, lon: Double): List<Pair<Station, Int>>? = withContext(IO) {
@@ -215,4 +276,143 @@ class Repository(private val platform: Platform, val store: TimetableStore) {
         val ref = leg.offlineRef ?: return@withContext emptyList()
         store.read { it.tripStops(ref) }.orEmpty()
     }
+
+    // ---------------------------------------------------------------- realtime extras (GTFS-RT)
+
+    /** Fetches the stored service alerts if they are older than an hour. Never throws. */
+    suspend fun refreshAlerts() = alertStore.refreshIfOld(isOnline())
+
+    /** First stored alert active at [now] that names a stop point of this station; route-only alerts are ignored. */
+    fun stationAlert(stationGid: String, now: LocalDateTime = nowLocal()): Alert? =
+        alertStore.alerts.value.firstOrNull { a -> a.activeAt(now) && a.stopIds.any { stationOf(it) == stationGid } }
+
+    /** A timetable trip run with its GTFS identity. */
+    private class Resolved(val ref: OfflineTripRef, val key: TripKey)
+
+    /** The ride's timetable trip ([ref], else looked up by station, line and time) and its GTFS ids; null without ids. */
+    private fun OfflineTimetable.resolve(ref: OfflineTripRef?, stationId: String?, line: String?, mode: Mode, planned: LocalDateTime?): Resolved? {
+        if (!hasRealtimeIds || mode == Mode.WALK) return null
+        val r = ref ?: run {
+            if (stationId == null || planned == null) return null
+            findTrip(stationId, line.orEmpty(), mode, planned)
+        } ?: return null
+        val trip = tripGid(r) ?: return null
+        val route = routeGidOfTrip(r) ?: return null
+        return Resolved(r, TripKey(trip, route, r.serviceDay))
+    }
+
+    /** Runs a GTFS-RT request with a deadline; null when offline or on any failure (logged). */
+    private suspend fun <T> fetchRealtime(what: String, deadlineMs: Long, block: suspend () -> T): T? {
+        if (!isOnline()) return null
+        val call = liveScope.async { block() }
+        return try {
+            withTimeoutOrNull(deadlineMs) { call.await() } ?: run { log("realtime: $what timed out"); null }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("realtime: $what failed (${e.message})")
+            null
+        } finally {
+            call.cancel()
+        }
+    }
+
+    private val vehicleMutex = Mutex()
+    private var vehicleCache: Pair<TimeSource.Monotonic.ValueTimeMark, Feed<VehiclePosition>>? = null
+
+    /** Vehicle positions, shared for [VEHICLE_CACHE] so the legs of one ride need one download. */
+    private suspend fun vehicles(): Feed<VehiclePosition>? = vehicleMutex.withLock {
+        vehicleCache?.let { (mark, feed) -> if (mark.elapsedNow() < VEHICLE_CACHE) return@withLock feed }
+        fetchRealtime("vehicle positions", LIVE_DEADLINE_MS) { realtime.vehicles() }
+            ?.also { vehicleCache = TimeSource.Monotonic.markNow() to it }
+    }
+
+    suspend fun vehicleFor(d: Departure): VehicleView? =
+        vehicleFor(d.offlineRef, d.stationId, d.line, d.mode, d.planned)
+
+    suspend fun vehicleFor(leg: Leg): VehicleView? =
+        vehicleFor(leg.offlineRef, leg.from.stationId, leg.line, leg.mode, leg.from.depPlanned)
+
+    /** Where the vehicle of this ride is: exact trip + route + service day match only. Null on any failure. */
+    private suspend fun vehicleFor(ref: OfflineTripRef?, stationId: String?, line: String?, mode: Mode, planned: LocalDateTime?): VehicleView? {
+        try {
+            val (r, stations) = withContext(IO) {
+                store.read { tt -> tt.resolve(ref, stationId, line, mode, planned)?.let { it to tt.tripStations(it.ref) } }
+            } ?: return null
+            val feed = vehicles() ?: return null
+            val v = vehicleOn(r.key, stations, feed, nowLocal()) ?: return null
+            return VehicleView(v, stopsAway(r.ref.fromSeq, v, stations))
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("realtime: vehicle lookup failed (${e.message})")
+            return null
+        }
+    }
+
+    /** Trip updates for an offline board, or null when they cannot help (offline, no timetable ids, empty board). */
+    private suspend fun tripUpdatesFor(b: Board<*>): Feed<TripUpdate>? {
+        if (b.items.isEmpty() || !isOnline() || store.read { it.hasRealtimeIds } != true) return null
+        return fetchRealtime("trip updates", TRIP_UPDATES_DEADLINE_MS) { realtime.tripUpdates() }
+    }
+
+    private fun LocalDateTime.plus(d: RtDelay): LocalDateTime? = d.delaySeconds?.let { plusSeconds(it.toLong()) }
+
+    /**
+     * Applies GTFS-RT delays and cancellations to an offline departure board (used when EFA failed).
+     * Returns [b] unchanged when nothing applied or on any failure.
+     */
+    suspend fun withBackupDelays(b: Board<Departure>): Board<Departure> {
+        val feed = tripUpdatesFor(b) ?: return b
+        return applyDelays(b, feed) { tt, d ->
+            val r = tt.resolve(d.offlineRef, d.stationId, d.line, d.mode, d.planned) ?: return@applyDelays null
+            val delay = delayAt(r.key, r.ref.fromSeq, feed) ?: return@applyDelays null
+            val estimated = d.planned.plus(delay)
+            if (!delay.cancelled && estimated == null) return@applyDelays null
+            d.copy(estimated = estimated ?: d.estimated, tracked = true, cancelled = d.cancelled || delay.cancelled)
+        }
+    }
+
+    /** Same for connections: each ride leg's boarding stop, and its arrival when the leg's alighting stop is known. */
+    @JvmName("withBackupDelaysConnections")
+    suspend fun withBackupDelays(b: Board<Connection>): Board<Connection> {
+        val feed = tripUpdatesFor(b) ?: return b
+        return applyDelays(b, feed) { tt, c ->
+            var changed = false
+            val legs = c.legs.map { leg ->
+                val r = tt.resolve(leg.offlineRef, leg.from.stationId, leg.line, leg.mode, leg.from.depPlanned) ?: return@map leg
+                val dep = delayAt(r.key, r.ref.fromSeq, feed)
+                val arr = r.ref.toSeq?.let { delayAt(r.key, it, feed) }
+                val depAt = dep?.let { leg.from.depPlanned?.plus(it) }
+                val arrAt = arr?.let { leg.to.arrPlanned?.plus(it) }
+                val cancelled = dep?.cancelled == true || arr?.cancelled == true
+                if (!cancelled && depAt == null && arrAt == null) return@map leg
+                changed = true
+                leg.copy(
+                    from = if (depAt != null) leg.from.copy(depEstimated = depAt) else leg.from,
+                    to = if (arrAt != null) leg.to.copy(arrEstimated = arrAt) else leg.to,
+                    tracked = true,
+                    cancelled = leg.cancelled || cancelled,
+                )
+            }
+            if (changed) Connection(legs) else null
+        }
+    }
+
+    /** [apply] returns the updated item, or null when the feed had nothing for it. */
+    private suspend fun <T> applyDelays(b: Board<T>, feed: Feed<TripUpdate>, apply: (OfflineTimetable, T) -> T?): Board<T> =
+        try {
+            withContext(IO) {
+                store.read { tt ->
+                    var any = false
+                    val items = b.items.map { item -> apply(tt, item)?.also { any = true } ?: item }
+                    if (any) b.copy(items = items, delaysAt = feed.at) else b
+                } ?: b
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("realtime: backup delays failed (${e.message})")
+            b
+        }
 }

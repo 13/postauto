@@ -57,6 +57,6 @@ interface ReminderAlarms {
 class AppGraph(val platform: Platform, alarms: ReminderAlarms, http: HttpClient = sharedHttpClient) {
     val prefs = Prefs(platform.settings("postauto"))
     val store = TimetableStore(platform.dataDir, platform.cacheDir, platform.settings("timetable_store"), http = http)
-    val repository = Repository(platform, store)
+    val repository = Repository(platform, store, http)
     val reminders = Reminders(platform.settings("reminders"), repository, alarms)
 }
