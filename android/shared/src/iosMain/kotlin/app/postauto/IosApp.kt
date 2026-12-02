@@ -38,6 +38,12 @@ object IosApp {
         }
     }
 
+    /** The app came back to the foreground: fetch the timetable if it got older than 6 days meanwhile (no background refresh on iOS). */
+    fun resumed() {
+        if (!started) return
+        scope.launch { update(force = false) }
+    }
+
     /** After the user answered the notification permission prompt. */
     fun notificationPermissionChanged() = alarms.refreshAuthorization()
 

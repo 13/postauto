@@ -24,7 +24,7 @@ targets:
         CFBundleLocalizations: [en, de, it]
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSLocationWhenInUseUsageDescription: Shows the stops near you.
+        NSLocationWhenInUseUsageDescription: Shows the stops near you. # de/it: InfoPlist.xcstrings (generated)
         CADisableMinimumFrameDurationOnPhone: true
     settings:
       base:

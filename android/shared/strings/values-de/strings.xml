@@ -83,7 +83,9 @@
     <string name="nearby_no_location">Standort nicht verfügbar – ist die Standortermittlung an? Tippen zum Wiederholen.</string>
     <string name="nearby_no_timetable">Benötigt den Offline-Fahrplan (siehe Einstellungen).</string>
     <string name="nearby_none">Keine Haltestelle im Umkreis von 2 km.</string>
-    <string name="nearby_denied">Standortzugriff nicht erlaubt. Tippen, um erneut zu fragen.</string>
+    <!-- iOS location permission prompt (Info.plist) -->
+    <string name="location_reason">Zeigt die Haltestellen in deiner Nähe.</string>
+    <string name="nearby_denied">Standortzugriff nicht erlaubt. Tippen, um ihn zu erlauben.</string>
     <string name="nearest_stop">Nächste Haltestelle</string>
     <string name="notice">Hinweis</string>
     <string name="expand">Mehr anzeigen</string>

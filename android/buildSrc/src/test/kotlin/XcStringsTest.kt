@@ -74,6 +74,36 @@ $body
         assertEquals("manual", c.at("strings", "a", "extractionState"))
     }
 
+    @Test fun quotedStringsKeepTheirSpacesAndLoseTheQuotes() {
+        val c = catalog("en" to """<string name="q">"  two  spaces "</string><string name="w">a   b
+            c</string>""")
+        assertEquals("  two  spaces ", c.value("q", "en"))
+        assertEquals("a b c", c.value("w", "en"))
+    }
+
+    @Test fun unicodeEscapes() {
+        val c = catalog("en" to """<string name="u">Wait\u2026 \u00e8</string>""")
+        assertEquals("Wait\u2026 \u00e8", c.value("u", "en"))
+    }
+
+    @Test fun literalPercentBeforeLetterStaysLiteral() {
+        val c = catalog("en" to """<string name="p">100%%s and %1${'$'}s</string>""")
+        assertEquals("100%%s and %1\$@", c.value("p", "en"))
+    }
+
+    /** System texts (the location prompt) for InfoPlist.xcstrings, from named strings of the same source. */
+    @Test fun infoPlistKeysTakeTheirTextFromNamedStrings() {
+        @Suppress("UNCHECKED_CAST")
+        val c = JsonSlurper().parseText(XcStrings.infoPlist(
+            mapOf("en" to res("""<string name="location_reason">Shows stops near you.</string>"""),
+                  "de" to res("""<string name="location_reason">Zeigt Haltestellen in deiner Nähe.</string>""")),
+            mapOf("NSLocationWhenInUseUsageDescription" to "location_reason"),
+        )) as Map<String, Any?>
+        assertEquals("Zeigt Haltestellen in deiner Nähe.", c.value("NSLocationWhenInUseUsageDescription", "de"))
+        assertEquals("Shows stops near you.", c.value("NSLocationWhenInUseUsageDescription", "en"))
+        assertNull(c.at("strings", "location_reason"))
+    }
+
     /** The committed catalog must follow shared/strings (run :shared:generateIosStrings after editing the XML). */
     @Test fun committedCatalogMatchesTheStrings() {
         val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "shared/strings").isDirectory }
@@ -81,5 +111,7 @@ $body
             .mapValues { (_, dir) -> File(root, "shared/strings/$dir/strings.xml").readText() }
         assertEquals(XcStrings.convert(langs), File(root, "iosApp/iosApp/Localizable.xcstrings").readText(),
             "Localizable.xcstrings is out of date: run ./gradlew :shared:generateIosStrings")
+        assertEquals(XcStrings.infoPlist(langs, XcStrings.INFO_PLIST_KEYS), File(root, "iosApp/iosApp/InfoPlist.xcstrings").readText(),
+            "InfoPlist.xcstrings is out of date: run ./gradlew :shared:generateIosStrings")
     }
 }

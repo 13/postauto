@@ -34,7 +34,7 @@ The iOS app is written but **not yet built** — Swift needs a Mac (see `iosApp/
 | Module | What it is |
 |---|---|
 | `shared` | No UI toolkit. `core/` (GTFS import, offline queries, journey planner, EFA client), `data/` (timetable store, repository, prefs, reminders), `presentation/` (the view model, display values, a small bridge for Swift). Platform code in `androidMain` and `iosMain`; the `jvm` target only runs the fast test suite. |
-| `shared/strings` | **The one source of every text** (Android XML, `values`, `values-de`, `values-it`). The app uses it as a resource folder; `:shared:generateIosStrings` writes the iOS String Catalog. |
+| `shared/strings` | **The one source of every text** (Android XML, `values`, `values-de`, `values-it`). The app uses it as a resource folder; `:shared:generateIosStrings` writes the iOS String Catalogs (texts and the location prompt). |
 | `app` | Android app: Jetpack Compose screens (`ui/`), `MainActivity`, WorkManager updates, exact-alarm reminders, Glance widget. |
 | `iosApp` | SwiftUI app (XcodeGen `project.yml`); first-build steps in its README. |
 | `buildSrc` | `XcStrings`: Android strings → Apple String Catalog. |
@@ -52,7 +52,7 @@ The iOS app is written but **not yet built** — Swift needs a Mac (see `iosApp/
 ./gradlew :shared:jvmTest --tests '*GtfsIntegrationTest*' -Dgtfs.zip=/path/to/sta-time-tables.zip
 ./gradlew :shared:jvmTest --tests '*EfaLiveSmokeTest*' -Defa.live=1   # hits the real live API
 
-./gradlew :shared:generateIosStrings          # after editing shared/strings: refresh iosApp/iosApp/Localizable.xcstrings
+./gradlew :shared:generateIosStrings          # after editing shared/strings: refresh the iOS .xcstrings (a test fails if forgotten)
 ./gradlew :shared:compileKotlinIosArm64       # iOS Kotlin check; building the app needs a Mac (iosApp/README.md)
 ```
 

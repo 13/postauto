@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name" translatable="false">postauto</string>
     <string name="now">Now</string>
     <string name="now_short">now</string>
@@ -84,7 +84,9 @@
     <string name="nearby_no_location">Location not available – is location turned on? Tap to retry.</string>
     <string name="nearby_no_timetable">Needs the offline timetable (see Settings).</string>
     <string name="nearby_none">No stop within 2 km.</string>
-    <string name="nearby_denied">Location access not allowed. Tap to ask again.</string>
+    <!-- iOS location permission prompt (Info.plist) -->
+    <string name="location_reason" tools:ignore="UnusedResources">Shows the stops near you.</string>
+    <string name="nearby_denied">Location access not allowed. Tap to allow it.</string>
     <string name="nearest_stop">Nearest stop</string>
     <string name="notice">service notice</string>
     <string name="expand">Show more</string>

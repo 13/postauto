@@ -30,6 +30,21 @@ object XcStrings {
         return json(mapOf("sourceLanguage" to sourceLanguage, "strings" to strings, "version" to "1.0"), 0) + "\n"
     }
 
+    /** Info.plist keys (system prompts) → the string in shared/strings that holds their text. */
+    val INFO_PLIST_KEYS = mapOf("NSLocationWhenInUseUsageDescription" to "location_reason")
+
+    /** InfoPlist.xcstrings: each Info.plist key with the translations of its named string. */
+    fun infoPlist(sources: Map<String, String>, keys: Map<String, String>, sourceLanguage: String = "en"): String {
+        val parsed = sources.mapValues { parse(it.value) }
+        val strings = keys.toSortedMap().mapValues { (_, name) ->
+            val locs = parsed.keys.sorted()
+                .mapNotNull { lang -> parsed.getValue(lang)[name]?.let { lang to localization(it.first) } }
+                .toMap()
+            mapOf("extractionState" to "manual", "localizations" to locs)
+        }
+        return json(mapOf("sourceLanguage" to sourceLanguage, "strings" to strings, "version" to "1.0"), 0) + "\n"
+    }
+
     private fun localization(e: Entry): Map<String, Any> = when (e) {
         is Text -> unit(e.value)
         is Plural -> mapOf("variations" to mapOf("plural" to e.forms.toSortedMap().mapValues { unit(it.value) }))
@@ -61,27 +76,44 @@ object XcStrings {
         return out
     }
 
-    private val format = Regex("""%(\d+\$)?([sd])""")
+    /** `%%` (a literal percent) is matched first so the `%s` inside `%%s` is not taken for a placeholder. */
+    private val format = Regex("""%%|%(\d+\$)?([sd])""")
 
+    /** Android resource text rules: `"…"` keeps whitespace literally, other whitespace runs collapse, `\` escapes. */
     private fun convertText(raw: String): String {
-        val unescaped = buildString {
-            var i = 0
-            while (i < raw.length) {
-                val c = raw[i]
-                if (c == '\\' && i + 1 < raw.length) {
-                    when (val n = raw[i + 1]) {
-                        'n' -> append('\n')
-                        't' -> append('\t')
-                        else -> append(n) // \' \" \\ \@ \?
+        val chars = ArrayList<Pair<Char, Boolean>>() // (char, literal)
+        var quoted = false
+        var i = 0
+        while (i < raw.length) {
+            val c = raw[i]
+            when {
+                c == '\\' && i + 1 < raw.length -> {
+                    val n = raw[i + 1]
+                    if (n == 'u' && i + 6 <= raw.length) {
+                        chars += raw.substring(i + 2, i + 6).toInt(16).toChar() to true
+                        i += 6
+                        continue
                     }
+                    chars += when (n) {
+                        'n' -> '\n'
+                        't' -> '\t'
+                        else -> n // \' \" \\ \@ \?
+                    } to true
                     i += 2
-                } else {
-                    append(c)
-                    i++
+                    continue
                 }
+                c == '"' -> quoted = !quoted
+                c.isWhitespace() && !quoted -> if (chars.lastOrNull()?.let { it.first == ' ' && !it.second } != true) chars += ' ' to false
+                else -> chars += c to quoted
             }
+            i++
         }
-        return format.replace(unescaped) { m -> "%" + m.groupValues[1] + if (m.groupValues[2] == "s") "@" else "lld" }
+        while (chars.firstOrNull()?.let { it.first == ' ' && !it.second } == true) chars.removeAt(0)
+        while (chars.lastOrNull()?.let { it.first == ' ' && !it.second } == true) chars.removeAt(chars.size - 1)
+        val text = chars.joinToString("") { it.first.toString() }
+        return format.replace(text) { m ->
+            if (m.value == "%%") "%%" else "%" + m.groupValues[1] + if (m.groupValues[2] == "s") "@" else "lld"
+        }
     }
 
     private fun json(v: Any?, indent: Int): String {

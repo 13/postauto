@@ -1,5 +1,6 @@
 import CoreLocation
 import Shared
+import UIKit
 
 /// One position for "stops near me" (when in use only). Hands it to the shared view model, which finds the stops.
 @MainActor
@@ -19,14 +20,20 @@ final class Locator: NSObject, CLLocationManagerDelegate {
         manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways
     }
 
-    /// Asks for permission if needed, then locates. [pickFor]: use the nearest stop directly.
+    /// Locates; asks for permission the first time; after a refusal opens the app's Settings page (iOS asks only once).
+    /// [pickFor]: use the nearest stop directly.
     func locate(_ vm: MainViewModel, pickFor: PickTarget?) {
-        switch manager.authorizationStatus {
-        case .notDetermined:
+        if manager.authorizationStatus == .restricted { // parental controls: nothing the user can allow here
+            vm.locationDenied()
+            return
+        }
+        switch LocationKt.locationStep(granted: authorized, canAsk: manager.authorizationStatus == .notDetermined) {
+        case .ask:
             askedPermissionFor = (vm, pickFor)
             manager.requestWhenInUseAuthorization()
-        case .denied, .restricted:
+        case .openSettings:
             vm.locationDenied()
+            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
         default:
             start(vm, pickFor: pickFor)
         }

@@ -143,14 +143,21 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     fun locate(lat: Double, lon: Double, pickFor: PickTarget? = null) {
         _nearby.value = NearbyState.Locating
         viewModelScope.launch {
-            val stops = repo.nearby(lat, lon)
+            val stops = try {
+                repo.nearby(lat, lon)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null // unreadable timetable: same as none
+            }
             val result = when {
                 stops == null -> NearbyState.Failed(NearbyState.Reason.NO_TIMETABLE)
                 stops.isEmpty() -> NearbyState.Failed(NearbyState.Reason.NONE_CLOSE)
                 else -> NearbyState.Found(stops)
             }
             _nearby.value = result
-            if (pickFor != null && result is NearbyState.Found) pick(pickFor, result.stops.first().first)
+            // Only from the screen that asked (home): a late fix must not pull the user out of a picker.
+            if (pickFor != null && result is NearbyState.Found && _screen.value == Screen.Home) pick(pickFor, result.stops.first().first)
         }
     }
 
@@ -161,7 +168,13 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     fun locateWith(pickFor: PickTarget?, fix: suspend () -> Pair<Double, Double>?) {
         if (!locationRequested()) return
         viewModelScope.launch {
-            val p = fix()
+            val p = try {
+                fix()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null // a failing location service is "no position"
+            }
             if (p == null) locationUnavailable() else locate(p.first, p.second, pickFor)
         }
     }

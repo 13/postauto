@@ -50,13 +50,13 @@ struct DetailsSheet: View {
     private func transferWait(_ prev: Leg, _ next: Leg) -> String? {
         guard prev.mode != Mode.walk, next.mode != Mode.walk else { return nil }
         let wait = Bridge.shared.minutes(from: prev.to.planned, to: next.from.planned)?.int64Value
-        return L("transfer") + (wait.map { " · \($0) min" } ?? "")
+        return L("transfer") + (wait.map { " · " + L("minutes_short", $0) } ?? "")
     }
 
     @ViewBuilder private func legHeader(_ leg: Leg) -> some View {
         if leg.mode == Mode.walk {
             let mins = Bridge.shared.minutes(from: leg.from.planned, to: leg.to.planned)?.int64Value
-            Label(L("walk") + (mins.map { " · \($0) min" } ?? "") + " → " + leg.to.name, systemImage: "figure.walk")
+            Label(L("walk") + (mins.map { " · " + L("minutes_short", $0) } ?? "") + " → " + leg.to.name, systemImage: "figure.walk")
                 .foregroundStyle(.secondary)
         } else {
             HStack(spacing: 10) {

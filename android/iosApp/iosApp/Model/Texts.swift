@@ -39,7 +39,7 @@ enum Texts {
     }
 
     static func distance(_ meters: Int32) -> String {
-        Bridge.shared.distance(meters: meters, separator: Locale.current.decimalSeparator ?? ".")
+        Bridge.shared.distance(meters: meters, separator: L("decimal_separator")) // the app language's, as on Android
     }
 
     static func nearbyProblem(_ reason: NearbyStateReason) -> String {

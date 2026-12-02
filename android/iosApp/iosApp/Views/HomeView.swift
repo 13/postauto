@@ -3,6 +3,7 @@ import Shared
 
 struct HomeView: View {
     @Environment(AppModel.self) private var model
+    @State private var lastDetails: Details?
     @State private var showTime = false
 
     var body: some View {
@@ -42,8 +43,9 @@ struct HomeView: View {
             }
         }
         .sheet(isPresented: $showTime) { TimePickerSheet() }
+        .onChange(of: model.details) { _, d in if let d { lastDetails = d } }
         .sheet(isPresented: Binding(get: { model.details != nil }, set: { if !$0 { model.vm.hideDetails() } })) {
-            if let d = model.details { DetailsSheet(d: d) }
+            if let d = model.details ?? lastDetails { DetailsSheet(d: d) } // last one stays while the sheet slides away
         }
     }
 

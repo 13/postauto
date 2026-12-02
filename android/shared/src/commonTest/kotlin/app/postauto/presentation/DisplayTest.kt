@@ -5,6 +5,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.minutes
 
@@ -35,4 +36,10 @@ class DisplayTest {
 
     @Test fun placeholders() =
         assertEquals("Bus 221 um 10:05 · 50%", fillPlaceholders("Bus %1\$@ um %2\$s · 50%%", "221", "10:05"))
+
+    /** Its hash is Int.MIN_VALUE, whose absolute value is still negative: safe only while the palette size divides 2^31. */
+    @Test fun lineWhoseHashHasNoPositiveValueStillGetsAColour() {
+        assertEquals(Int.MIN_VALUE, "polygenelubricants".hashCode())
+        assertTrue(lineColorArgb("polygenelubricants", Mode.BUS) >= 0xFF000000)
+    }
 }

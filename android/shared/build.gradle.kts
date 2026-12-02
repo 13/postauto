@@ -82,7 +82,8 @@ tasks.named<Test>("jvmTest") {
 // iOS String Catalog from the single text source (shared/strings, Android format). Committed, so Xcode needs no Gradle run.
 tasks.register<GenerateXcStrings>("generateIosStrings") {
     group = "build"
-    description = "Writes iosApp/iosApp/Localizable.xcstrings from shared/strings"
+    description = "Writes iosApp/iosApp/Localizable.xcstrings and InfoPlist.xcstrings from shared/strings"
     sources = layout.projectDirectory.dir("strings")
     catalog = rootProject.layout.projectDirectory.file("iosApp/iosApp/Localizable.xcstrings")
+    infoPlistCatalog = rootProject.layout.projectDirectory.file("iosApp/iosApp/InfoPlist.xcstrings")
 }

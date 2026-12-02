@@ -20,23 +20,51 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.app.ActivityCompat
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.postauto.core.Station
 
 /**
- * "Locate me": asks for location permission if needed, then gets a position and hands it to the view model
- * ([pickFor] = use the nearest stop directly). Null where the platform cannot locate (the UI hides the feature).
+ * "Locate me": locates, asks for location permission, or — once Android no longer shows its prompt — opens the app's
+ * system settings, where location can be allowed. [pickFor] = use the nearest stop directly. Null where the platform
+ * cannot locate (the UI then hides the feature).
  */
 @Composable
 fun rememberLocationAction(vm: MainViewModel, pickFor: PickTarget?): (() -> Unit)? {
     val locator = rememberLocator() ?: return null
+    val context = LocalContext.current
     val ask = rememberLocationPermission { granted ->
         if (granted) vm.locateWith(locator, pickFor) else vm.locationDenied()
     }
-    return ask
+    return {
+        val refusedBefore = vm.nearby.value == NearbyState.Failed(NearbyState.Reason.DENIED)
+        val rationale = context.findActivity()?.let { a ->
+            AndroidLocator.PERMISSIONS.any { ActivityCompat.shouldShowRequestPermissionRationale(a, it) }
+        } ?: false
+        when (locationStep(locator.hasPermission(), canAsk = !refusedBefore || rationale)) {
+            LocationStep.LOCATE -> vm.locateWith(locator, pickFor)
+            LocationStep.ASK -> ask()
+            LocationStep.OPEN_SETTINGS -> context.startActivity(
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+            )
+        }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 /** One position from [locator], handed to the view model (which keeps the lookup alive if the screen closes). */

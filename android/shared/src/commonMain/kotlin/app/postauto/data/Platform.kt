@@ -1,5 +1,8 @@
 package app.postauto.data
 
+import app.postauto.core.sharedHttpClient
+import io.ktor.client.HttpClient
+
 import com.russhwolf.settings.Settings
 import kotlinx.datetime.LocalDateTime
 import okio.BufferedSource
@@ -51,9 +54,9 @@ interface ReminderAlarms {
 }
 
 /** The shared singletons of a running app. */
-class AppGraph(val platform: Platform, alarms: ReminderAlarms) {
+class AppGraph(val platform: Platform, alarms: ReminderAlarms, http: HttpClient = sharedHttpClient) {
     val prefs = Prefs(platform.settings("postauto"))
-    val store = TimetableStore(platform.dataDir, platform.cacheDir, platform.settings("timetable_store"))
+    val store = TimetableStore(platform.dataDir, platform.cacheDir, platform.settings("timetable_store"), http = http)
     val repository = Repository(platform, store)
     val reminders = Reminders(platform.settings("reminders"), repository, alarms)
 }

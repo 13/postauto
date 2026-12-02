@@ -84,7 +84,9 @@
     <string name="nearby_no_location">Posizione non disponibile – la localizzazione è attiva? Tocca per riprovare.</string>
     <string name="nearby_no_timetable">Serve l’orario offline (vedi Impostazioni).</string>
     <string name="nearby_none">Nessuna fermata entro 2 km.</string>
-    <string name="nearby_denied">Accesso alla posizione non consentito. Tocca per chiedere di nuovo.</string>
+    <!-- iOS location permission prompt (Info.plist) -->
+    <string name="location_reason">Mostra le fermate vicino a te.</string>
+    <string name="nearby_denied">Accesso alla posizione non consentito. Tocca per consentirlo.</string>
     <string name="nearest_stop">Fermata più vicina</string>
     <string name="notice">avviso</string>
     <string name="expand">Mostra di più</string>

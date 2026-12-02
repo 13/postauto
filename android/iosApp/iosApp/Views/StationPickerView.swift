@@ -8,6 +8,8 @@ struct StationPickerView: View {
     @State private var query = ""
     @State private var results: [Station] = []
     @State private var pending: (any Shared.Cancellable)?
+    @State private var searching = false
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         List {
@@ -27,6 +29,8 @@ struct StationPickerView: View {
                 if favStations.isEmpty && model.recents.isEmpty {
                     Text(L("search_hint")).foregroundStyle(.secondary)
                 }
+            } else if results.isEmpty && searching {
+                HStack { Spacer(); ProgressView(); Spacer() }
             } else if results.isEmpty {
                 ContentUnavailableView.search(text: query)
             } else {
@@ -42,6 +46,12 @@ struct StationPickerView: View {
             // Permission already given earlier: show nearby stops right away.
             if model.locator.authorized { model.locator.locate(model.vm, pickFor: nil) }
         }
+        .onChange(of: scenePhase) { _, phase in
+            // Back from Settings with location now allowed: show the stops without another tap.
+            if phase == .active, model.locator.authorized, model.nearby is NearbyStateFailed {
+                model.locator.locate(model.vm, pickFor: nil)
+            }
+        }
         .onDisappear { pending?.cancel() }
     }
 
@@ -49,10 +59,15 @@ struct StationPickerView: View {
         pending?.cancel()
         guard !q.trimmingCharacters(in: .whitespaces).isEmpty else {
             results = []
+            searching = false
             return
         }
+        searching = true
         pending = model.vm.searchAsync(q: q) { found in
-            MainActor.assumeIsolated { results = found }
+            MainActor.assumeIsolated {
+                results = found
+                searching = false
+            }
         }
     }
 
