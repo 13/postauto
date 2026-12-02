@@ -1,0 +1,537 @@
+package app.postauto.ui
+
+import app.postauto.presentation.*
+import app.postauto.R
+import app.postauto.core.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimeInput
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import app.postauto.core.Source
+import app.postauto.core.Station
+import app.postauto.data.Favorite
+import app.postauto.data.TimetableStore
+import kotlinx.coroutines.delay
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Instant
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(vm: MainViewModel) {
+    val s by vm.state.collectAsStateWithLifecycle()
+    val now by vm.now.collectAsStateWithLifecycle()
+    val favorites by vm.favorites.collectAsStateWithLifecycle()
+    val recents by vm.recents.collectAsStateWithLifecycle()
+    val dataStatus by vm.dataStatus.collectAsStateWithLifecycle()
+    val progress by vm.dataProgress.collectAsStateWithLifecycle()
+    val details by vm.details.collectAsStateWithLifecycle()
+    var showTime by remember { mutableStateOf(false) }
+
+    // Live refresh every 30 s while the app is visible.
+    val owner = LocalLifecycleOwner.current
+    LaunchedEffect(owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(30_000)
+                vm.autoRefresh()
+            }
+        }
+    }
+
+    val scroll = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    val live = s.source == Source.LIVE
+    val validTo = (dataStatus as? TimetableStore.Status.Ready)?.validTo?.shortDate()
+
+    Scaffold(
+        modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.app_name), fontWeight = FontWeight.Bold) },
+                actions = {
+                    IconButton(onClick = { vm.open(Screen.Settings) }) {
+                        Icon(Icons.Default.Settings, stringResource(R.string.settings))
+                    }
+                },
+                scrollBehavior = scroll,
+            )
+        },
+    ) { padding ->
+        PullToRefreshBox(
+            isRefreshing = s.loading && (s.departures.isNotEmpty() || s.connections.isNotEmpty()),
+            onRefresh = vm::refresh,
+            modifier = Modifier.padding(padding).fillMaxSize(),
+        ) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+                item {
+                    SearchCard(
+                        from = s.from,
+                        to = s.to,
+                        timeLabel = s.time?.let { dayLabel(it.toLocalDate(), now.toLocalDate()) + ", " + it.hm() }
+                            ?: stringResource(R.string.now),
+                        isFavorite = s.from != null && favorites.any { it.from.id == s.from?.id && it.to?.id == s.to?.id },
+                        onFrom = { vm.open(Screen.Picker(PickTarget.FROM)) },
+                        onTo = { vm.open(Screen.Picker(PickTarget.TO)) },
+                        onSwap = vm::swap,
+                        onClearTo = vm::clearTo,
+                        onTime = { showTime = true },
+                        onFavorite = vm::toggleFavorite,
+                    )
+                }
+                if (favorites.isNotEmpty()) {
+                    item { FavoritesRow(favorites, s.from, s.to, vm::openFavorite) }
+                }
+                if (dataStatus is TimetableStore.Status.Missing) {
+                    item { OfflineDataBanner(progress, vm::downloadTimetable) }
+                }
+                if (s.from == null) {
+                    item {
+                        val nearby by vm.nearby.collectAsStateWithLifecycle()
+                        val locate = rememberLocationAction(vm, PickTarget.FROM)
+                        EmptyState(recents, nearby, locate) { vm.pick(PickTarget.FROM, it) }
+                    }
+                    return@LazyColumn
+                }
+                item {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(if (s.to == null) R.string.departures else R.string.connections),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SourceBadge(s.source, s.fetchedAt, validTo, liveLoading = s.liveLoading, stale = s.stale)
+                    }
+                }
+                s.problem?.let { p ->
+                    item { ProblemCard(p, vm::refresh) }
+                }
+                if (s.notices.isNotEmpty()) {
+                    item { NoticesCard(s.notices, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+                }
+                if (s.loading && s.departures.isEmpty() && s.connections.isEmpty()) {
+                    item {
+                        Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                    }
+                }
+                val noticeLines = s.notices.flatMap { it.lines }.toSet()
+                if (s.to == null) {
+                    items(s.departures) { d ->
+                        DepartureRow(d, now, live, notice = d.line in noticeLines) { vm.showDetails(d) }
+                        HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    }
+                } else {
+                    items(s.connections) { c ->
+                        ConnectionRow(c, now, live, notice = c.legs.any { it.line in noticeLines }) { vm.showDetails(c) }
+                        HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    }
+                }
+                val empty = s.departures.isEmpty() && s.connections.isEmpty()
+                if (!s.loading && empty && s.problem == null && s.source != null) {
+                    item {
+                        Text(
+                            stringResource(
+                                when {
+                                    s.to == null -> R.string.no_departures
+                                    else -> R.string.no_connections
+                                },
+                            ),
+                            textAlign = TextAlign.Center,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth().padding(32.dp),
+                        )
+                    }
+                }
+                if (!empty) {
+                    item {
+                        Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                            if (s.loadingMore) {
+                                CircularProgressIndicator(Modifier.size(28.dp))
+                            } else {
+                                OutlinedButton(onClick = vm::loadMore) { Text(stringResource(R.string.later)) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTime) {
+        TimeSheet(
+            current = s.time ?: now,
+            onNow = {
+                vm.setTime(null)
+                showTime = false
+            },
+            onPick = {
+                vm.setTime(it)
+                showTime = false
+            },
+            onDismiss = { showTime = false },
+        )
+    }
+    val reminders by vm.reminders.collectAsStateWithLifecycle()
+    details?.let { d ->
+        val reminder = remember(d) { if (vm.remindersAvailable) vm.reminderFor(d) else null }
+        DetailsSheet(
+            d, now, live, vm::hideDetails,
+            reminder = reminder,
+            reminderActive = reminder != null && reminder.key in reminders,
+            onToggleReminder = vm::toggleReminder,
+        )
+    }
+}
+
+@Composable
+private fun SearchCard(
+    from: Station?,
+    to: Station?,
+    timeLabel: String,
+    isFavorite: Boolean,
+    onFrom: () -> Unit,
+    onTo: () -> Unit,
+    onSwap: () -> Unit,
+    onClearTo: () -> Unit,
+    onTime: () -> Unit,
+    onFavorite: () -> Unit,
+) {
+    ElevatedCard(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(24.dp),
+    ) {
+        Row(Modifier.padding(start = 8.dp, top = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                StationField(
+                    label = stringResource(R.string.from),
+                    value = from?.name,
+                    placeholder = stringResource(R.string.from_placeholder),
+                    leading = {
+                        Box(Modifier.size(12.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary))
+                    },
+                    onClick = onFrom,
+                )
+                HorizontalDivider(Modifier.padding(start = 44.dp, end = 8.dp))
+                StationField(
+                    label = stringResource(R.string.to),
+                    value = to?.name,
+                    placeholder = stringResource(R.string.to_placeholder),
+                    leading = { Icon(Icons.Default.LocationOn, null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp)) },
+                    onClick = onTo,
+                    trailing = if (to != null) {
+                        { IconButton(onClick = onClearTo) { Icon(Icons.Default.Clear, stringResource(R.string.clear_destination)) } }
+                    } else {
+                        null
+                    },
+                )
+            }
+            IconButton(onClick = onSwap, enabled = from != null && to != null) {
+                Icon(AppIcons.SwapVert, stringResource(R.string.swap))
+            }
+        }
+        Row(Modifier.padding(start = 16.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            AssistChip(
+                onClick = onTime,
+                label = { Text(timeLabel) },
+                leadingIcon = { Icon(AppIcons.Schedule, null, Modifier.size(AssistChipDefaults.IconSize)) },
+            )
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = onFavorite, enabled = from != null) {
+                Icon(
+                    if (isFavorite) Icons.Default.Star else AppIcons.StarBorder,
+                    stringResource(if (isFavorite) R.string.unsave else R.string.save),
+                    tint = if (isFavorite) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StationField(
+    label: String,
+    value: String?,
+    placeholder: String,
+    leading: @Composable () -> Unit,
+    onClick: () -> Unit,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .height(48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) { leading() }
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                value ?: placeholder,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (value != null) FontWeight.Medium else FontWeight.Normal,
+                color = if (value != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        trailing?.invoke()
+    }
+}
+
+@Composable
+private fun FavoritesRow(favorites: List<Favorite>, from: Station?, to: Station?, onOpen: (Favorite) -> Unit) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(favorites, key = { it.key }) { f ->
+            val selected = f.from.id == from?.id && f.to?.id == to?.id
+            FilterChip(
+                selected = selected,
+                onClick = { onOpen(f) },
+                leadingIcon = { Icon(Icons.Default.Star, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.secondary) },
+                label = {
+                    Text(
+                        f.from.name + (f.to?.let { " → " + it.name } ?: ""),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 260.dp),
+                    )
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun OfflineDataBanner(progress: TimetableStore.Progress?, onDownload: () -> Unit) {
+    val m = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+    if (progress != null) {
+        val pct = progress.fraction?.let { " ${(it * 100).toInt()} %" } ?: ""
+        InfoCard(
+            AppIcons.Download,
+            stringResource(R.string.offline_loading_title),
+            stringResource(
+                if (progress.phase == TimetableStore.Phase.DOWNLOADING) R.string.offline_downloading else R.string.offline_importing,
+            ) + pct,
+            m,
+        ) {
+            val fraction = progress.fraction
+            if (fraction != null) {
+                LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+            } else {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+        }
+    } else {
+        InfoCard(AppIcons.CloudOff, stringResource(R.string.offline_missing_title), stringResource(R.string.offline_missing_body), m) {
+            FilledTonalButton(onClick = onDownload) {
+                Icon(AppIcons.Download, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.download_now))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProblemCard(p: Problem, onRetry: () -> Unit) {
+    val m = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+    when (p) {
+        Problem.NO_DATA_OFFLINE -> InfoCard(AppIcons.CloudOff, stringResource(R.string.problem_offline_title), stringResource(R.string.problem_offline_body), m) {
+            TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+        }
+        Problem.OUT_OF_RANGE -> InfoCard(Icons.Default.Warning, stringResource(R.string.problem_range_title), stringResource(R.string.problem_range_body), m)
+        Problem.FAILED -> InfoCard(Icons.Default.Warning, stringResource(R.string.problem_failed_title), null, m) {
+            TextButton(onClick = onRetry) {
+                Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.retry))
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(recents: List<Station>, nearby: NearbyState, onNearest: (() -> Unit)?, onPick: (Station) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(88.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(AppIcons.Bus, null, Modifier.size(44.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(stringResource(R.string.empty_title), style = MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            stringResource(R.string.empty_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        if (onNearest != null) {
+        Spacer(Modifier.height(20.dp))
+        FilledTonalButton(onClick = onNearest, enabled = nearby != NearbyState.Locating) {
+            if (nearby == NearbyState.Locating) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(Icons.Default.Place, null, Modifier.size(18.dp))
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.nearest_stop))
+        }
+        if (nearby is NearbyState.Failed) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                nearbyProblemText(nearby.reason),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center,
+            )
+        }
+        }
+    }
+    if (recents.isNotEmpty()) {
+        Text(
+            stringResource(R.string.recent),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        recents.forEach { st -> StationRow(st, AppIcons.History) { onPick(st) } }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimeSheet(
+    current: kotlinx.datetime.LocalDateTime,
+    onNow: () -> Unit,
+    onPick: (kotlinx.datetime.LocalDateTime) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val today = nowLocal().date
+    var date by remember { mutableStateOf(current.toLocalDate()) }
+    var showDate by remember { mutableStateOf(false) }
+    val timeState = rememberTimePickerState(current.hour, current.minute, is24Hour = true)
+
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
+            Text(stringResource(R.string.departure_time), style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = false, onClick = onNow, label = { Text(stringResource(R.string.now)) })
+                FilterChip(selected = date == today, onClick = { date = today }, label = { Text(stringResource(R.string.today)) })
+                FilterChip(selected = date == today.plusDays(1), onClick = { date = today.plusDays(1) }, label = { Text(stringResource(R.string.tomorrow)) })
+                FilterChip(
+                    selected = date != today && date != today.plusDays(1),
+                    onClick = { showDate = true },
+                    label = {
+                        Text(if (date != today && date != today.plusDays(1)) dayLabel(date, today) else stringResource(R.string.pick_date))
+                    },
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TimeInput(timeState) }
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = { onPick(date.atTime(timeState.hour, timeState.minute)) },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.apply)) }
+        }
+    }
+
+    if (showDate) {
+        val dps = rememberDatePickerState(
+            initialSelectedDateMillis = date.atTime(0, 0).toInstant(TimeZone.UTC).toEpochMilliseconds(),
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDate = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    dps.selectedDateMillis?.let { date = Instant.fromEpochMilliseconds(it).toLocalDateTime(TimeZone.UTC).date }
+                    showDate = false
+                }) { Text(stringResource(R.string.ok)) }
+            },
+            dismissButton = { TextButton(onClick = { showDate = false }) { Text(stringResource(R.string.cancel)) } },
+        ) { DatePicker(dps) }
+    }
+}

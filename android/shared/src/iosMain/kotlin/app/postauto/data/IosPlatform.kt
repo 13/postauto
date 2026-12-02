@@ -1,16 +1,15 @@
 package app.postauto.data
 
-import app.postauto.resources.Res
 import com.russhwolf.settings.NSUserDefaultsSettings
 import com.russhwolf.settings.Settings
-import kotlinx.coroutines.runBlocking
-import okio.Buffer
 import okio.BufferedSource
 import okio.FileSystem
 import okio.Path
+import okio.buffer
 import okio.Path.Companion.toPath
 import platform.Foundation.NSCachesDirectory
 import platform.Foundation.NSApplicationSupportDirectory
+import platform.Foundation.NSBundle
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSLocale
 import platform.Foundation.NSSearchPathDirectory
@@ -32,8 +31,11 @@ class IosPlatform : Platform {
     /** No cheap, reliable check: try the network and let the timeouts fall back to offline data. */
     override fun isOnline(): Boolean = true
 
-    // Read through the resources API: the bundle layout of Compose resources is its business, not ours.
-    override fun bundledStations(): BufferedSource = Buffer().write(runBlocking { Res.readBytes("files/stations.tsv") })
+    /** stations.tsv is copied into the app bundle by the Xcode project (iosApp/project.yml). */
+    override fun bundledStations(): BufferedSource {
+        val path = NSBundle.mainBundle.pathForResource("stations", "tsv") ?: error("stations.tsv missing from the app bundle")
+        return FileSystem.SYSTEM.source(path.toPath()).buffer()
+    }
 
     private fun appDir(kind: NSSearchPathDirectory): Path {
         val base = NSFileManager.defaultManager.URLsForDirectory(kind, NSUserDomainMask).first() as NSURL

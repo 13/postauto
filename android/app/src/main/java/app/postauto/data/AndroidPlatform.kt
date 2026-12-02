@@ -36,7 +36,7 @@ class AndroidPlatform(private val context: Context) : Platform {
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
-    override fun bundledStations(): BufferedSource = context.assets.open("composeResources/app.postauto.resources/files/stations.tsv").source().buffer()
+    override fun bundledStations(): BufferedSource = context.assets.open("stations.tsv").source().buffer()
 
     private companion object {
         const val LEGACY_REMINDERS = "list"

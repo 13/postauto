@@ -1,8 +1,6 @@
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.android.kmp.library)
-    alias(libs.plugins.compose.multiplatform)
-    alias(libs.plugins.kotlin.compose)
 }
 
 kotlin {
@@ -14,14 +12,13 @@ kotlin {
             version = release(37) { minorApiLevel = 2 }
         }
         minSdk = 26
-        androidResources { enable = true }
         // commonTest also runs on a device/emulator (connectedAndroidDeviceTest): the Android SQLite driver
         // behaves differently from the bundled one the JVM tests use.
         withDeviceTestBuilder { sourceSetTreeName = "test" }.configure {
             instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         }
     }
-    jvm()
+    jvm() // only for the fast JVM test suite
     listOf(iosArm64(), iosSimulatorArm64()).forEach {
         it.binaries.framework {
             baseName = "Shared"
@@ -32,16 +29,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(libs.kotlinx.coroutines.core)
-            api(libs.cmp.runtime)
-            api(libs.cmp.foundation)
-            api(libs.cmp.ui)
-            api(libs.cmp.material3)
-            implementation(libs.cmp.ui.backhandler)
-            implementation(libs.cmp.material.icons)
-            api(libs.cmp.resources) // Res is public: the Android app reads the shared strings too
             api(libs.androidx.lifecycle.viewmodel)
-            api(libs.cmp.lifecycle.viewmodel)
-            api(libs.cmp.lifecycle.runtime)
             api(libs.kotlinx.datetime)
             implementation(libs.kotlinx.serialization.json)
             implementation(libs.androidx.sqlite)
@@ -53,8 +41,6 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.androidx.sqlite.framework)
             implementation(libs.ktor.client.okhttp)
-            implementation(libs.androidx.activity.compose)
-            implementation(libs.androidx.core.ktx)
         }
         jvmMain.dependencies {
             implementation(libs.androidx.sqlite.bundled)
@@ -85,10 +71,6 @@ kotlin {
     }
 }
 
-compose.resources {
-    packageOfResClass = "app.postauto.resources"
-    publicResClass = true
-}
 
 tasks.named<Test>("jvmTest") {
     useJUnitPlatform()

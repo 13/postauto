@@ -1,5 +1,6 @@
 package app.postauto.widget
 
+import app.postauto.R
 import app.postauto.core.*
 import android.appwidget.AppWidgetManager
 import android.content.Intent
@@ -7,11 +8,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import app.postauto.resources.Res
-import app.postauto.resources.widget_auto
-import app.postauto.resources.widget_auto_hint
-import app.postauto.resources.widget_config_empty
-import app.postauto.resources.widget_config_title
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,7 +20,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.ui.Modifier
-import org.jetbrains.compose.resources.stringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.lifecycle.lifecycleScope
@@ -66,10 +62,10 @@ class WidgetConfigActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             PostautoTheme {
-                Scaffold(topBar = { TopAppBar(title = { Text(stringResource(Res.string.widget_config_title)) }) }) { padding ->
+                Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.widget_config_title)) }) }) { padding ->
                     LazyColumn(Modifier.padding(padding).fillMaxSize()) {
                         item {
-                            StationRow(Station("", stringResource(Res.string.widget_auto), stringResource(Res.string.widget_auto_hint)), AppIcons.History) {
+                            StationRow(Station("", stringResource(R.string.widget_auto), stringResource(R.string.widget_auto_hint)), AppIcons.History) {
                                 choose(null)
                             }
                         }
@@ -80,7 +76,7 @@ class WidgetConfigActivity : ComponentActivity() {
                         if (choices.isEmpty()) {
                             item {
                                 Text(
-                                    stringResource(Res.string.widget_config_empty),
+                                    stringResource(R.string.widget_config_empty),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(24.dp),
                                 )

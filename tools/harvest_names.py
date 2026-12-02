@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Fetch German + Italian display names for every GTFS station from EFA (one-time, for the app's offline search).
-Usage: harvest_names.py data/sta.sqlite android/shared/src/commonMain/composeResources/files/stations.tsv"""
+Usage: harvest_names.py data/sta.sqlite android/shared/bundled/stations.tsv"""
 import concurrent.futures as cf, json, sqlite3, sys, time, urllib.parse, urllib.request
 
 EFA = "https://efa.sta.bz.it/apb/XML_STOPFINDER_REQUEST?"

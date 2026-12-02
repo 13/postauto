@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="widget_name">Abfahrten</string>
-    <string name="widget_description">Nächste Abfahrten für eine Haltestelle deiner Wahl</string>
-    <string name="widget_config_title">Was soll das Widget zeigen?</string>
-</resources>

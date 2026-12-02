@@ -4,13 +4,11 @@ import app.postauto.core.hm
 import app.postauto.core.between
 import app.postauto.core.minusMinutes
 import app.postauto.core.nowLocal
-import app.postauto.resources.Res
-import app.postauto.resources.reminder_cancelled
-import app.postauto.resources.reminder_text
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDateTime
-import org.jetbrains.compose.resources.getString
+import app.postauto.presentation.reminderBody
+import platform.Foundation.NSBundle
 import platform.UserNotifications.UNAuthorizationStatusAuthorized
 import platform.UserNotifications.UNAuthorizationStatusProvisional
 import platform.UserNotifications.UNMutableNotificationContent
@@ -59,7 +57,9 @@ class IosReminderAlarms(private val scope: CoroutineScope) : ReminderAlarms {
 
     private fun post(r: Reminder, at: LocalDateTime?, departure: LocalDateTime, cancelled: Boolean) {
         scope.launch {
-            val text = getString(if (cancelled) Res.string.reminder_cancelled else Res.string.reminder_text, departure.hm(), r.stationName)
+            // Texts come from the app's String Catalog (generated from shared/strings).
+            val key = if (cancelled) "reminder_cancelled" else "reminder_text"
+            val text = reminderBody(NSBundle.mainBundle.localizedStringForKey(key, null, null), departure, r.stationName)
             val content = UNMutableNotificationContent().apply {
                 setTitle("${r.line} → ${r.destination}")
                 setBody(text)

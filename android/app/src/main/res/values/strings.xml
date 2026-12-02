@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name" translatable="false">postauto</string>
-    <string name="widget_name">Departures</string>
-    <string name="widget_description">Next departures for a stop of your choice</string>
-    <string name="widget_config_title">What should the widget show?</string>
-</resources>

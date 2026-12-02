@@ -25,14 +25,6 @@ import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
-import app.postauto.resources.Res
-import app.postauto.resources.live_updated
-import app.postauto.resources.no_departures
-import app.postauto.resources.offline_timetable
-import app.postauto.resources.widget_no_data
-import app.postauto.resources.widget_refresh
-import app.postauto.resources.widget_tap_to_setup
-import org.jetbrains.compose.resources.getString
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.currentState
@@ -130,7 +122,7 @@ private object WidgetCache {
 
 private val STAMP = longPreferencesKey("stamp")
 
-/** The widget's texts, from the shared Compose resources (loaded before Glance composes; it cannot suspend there). */
+/** The widget's texts, loaded once per update before Glance composes. */
 private class WidgetTexts(
     val tapToSetup: String,
     val refresh: String,
@@ -144,13 +136,13 @@ private class WidgetTexts(
     companion object {
         private const val TIME = "\u0000"
 
-        suspend fun load() = WidgetTexts(
-            getString(Res.string.widget_tap_to_setup),
-            getString(Res.string.widget_refresh),
-            getString(Res.string.widget_no_data),
-            getString(Res.string.no_departures),
-            getString(Res.string.live_updated, TIME),
-            getString(Res.string.offline_timetable),
+        fun load(context: Context) = WidgetTexts(
+            context.getString(R.string.widget_tap_to_setup),
+            context.getString(R.string.widget_refresh),
+            context.getString(R.string.widget_no_data),
+            context.getString(R.string.no_departures),
+            context.getString(R.string.live_updated, TIME),
+            context.getString(R.string.offline_timetable),
         )
     }
 }
@@ -162,7 +154,7 @@ class DeparturesWidget : GlanceAppWidget() {
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         val first = WidgetTarget.resolve(context, getAppWidgetState(context, PreferencesGlanceStateDefinition, id))
         if (first != null && !WidgetCache.data.containsKey(first)) WidgetCache.data[first] = load(context, first)
-        val texts = WidgetTexts.load()
+        val texts = WidgetTexts.load(context)
         provideContent {
             val state = currentState<Preferences>() // a new stamp or target recomposes
             val target = WidgetTarget.resolve(context, state)

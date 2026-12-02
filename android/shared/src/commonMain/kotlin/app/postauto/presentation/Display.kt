@@ -2,6 +2,7 @@ package app.postauto.presentation
 
 import app.postauto.core.Mode
 import app.postauto.core.between
+import app.postauto.core.hm
 import app.postauto.core.plusDays
 import app.postauto.core.truncatedToMinutes
 import kotlinx.datetime.LocalDate
@@ -55,3 +56,7 @@ private val placeholder = Regex("""%(\d+)\$[@s]|%%""")
 fun fillPlaceholders(template: String, vararg args: String): String = placeholder.replace(template) { m ->
     m.groupValues[1].takeIf { it.isNotEmpty() }?.let { args.getOrNull(it.toInt() - 1) ?: m.value } ?: "%"
 }
+
+/** Reminder notification text from its localized [template] ("… %1$@ … %2$@ …": time, stop). */
+fun reminderBody(template: String, departure: LocalDateTime, stationName: String): String =
+    fillPlaceholders(template, departure.hm(), stationName)

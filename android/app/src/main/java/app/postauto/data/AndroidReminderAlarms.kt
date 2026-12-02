@@ -1,10 +1,5 @@
 package app.postauto.data
 
-import app.postauto.resources.Res
-import app.postauto.resources.reminder_cancelled
-import app.postauto.resources.reminder_channel
-import app.postauto.resources.reminder_text
-import org.jetbrains.compose.resources.getString
 
 import app.postauto.core.*
 import android.Manifest
@@ -65,14 +60,14 @@ class AndroidReminderAlarms(private val context: Context) : ReminderAlarms {
         if (!canNotify()) return
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, getString(Res.string.reminder_channel), NotificationManager.IMPORTANCE_HIGH),
+            NotificationChannel(CHANNEL, context.getString(R.string.reminder_channel), NotificationManager.IMPORTANCE_HIGH),
         )
         val delay = between(r.planned, departure).inWholeMinutes
         val time = departure.hm() + if (delay > 0) " (+$delay)" else ""
         val text = if (cancelled) {
-            getString(Res.string.reminder_cancelled, r.planned.hm(), r.stationName)
+            context.getString(R.string.reminder_cancelled, r.planned.hm(), r.stationName)
         } else {
-            getString(Res.string.reminder_text, time, r.stationName)
+            context.getString(R.string.reminder_text, time, r.stationName)
         }
         val open = PendingIntent.getActivity(
             context,

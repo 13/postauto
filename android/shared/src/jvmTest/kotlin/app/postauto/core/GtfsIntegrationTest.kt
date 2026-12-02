@@ -26,7 +26,7 @@ class GtfsIntegrationTest {
         GtfsImporter(sql).import(ZipArchive.open(FileSystem.SYSTEM, path.toPath()), "test", "now")
         println("import: ${(System.nanoTime() - t0) / 1_000_000} ms, db ${db.length() / 1_000_000} MB")
         OfflineTimetable(sql).use { tt ->
-            val names = StationIndex(StationIndex.readTsv(File("src/commonMain/composeResources/files/stations.tsv").source().buffer()))
+            val names = StationIndex(StationIndex.readTsv(File("bundled/stations.tsv").source().buffer()))
             tt.displayName = { names[it]?.name }
             // Tuesday 1 Dec 2026, 11:00 at Dorf Tirol, Busbahnhof: line 221 every 30 min from 11:17
             val d = tt.departures("it:22021:2401", LocalDateTime(2026, 12, 1, 11, 0), 4)

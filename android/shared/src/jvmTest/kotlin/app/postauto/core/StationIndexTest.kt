@@ -9,7 +9,7 @@ import okio.buffer
 import okio.source
 
 class StationIndexTest {
-    private val index = StationIndex(StationIndex.readTsv(File("src/commonMain/composeResources/files/stations.tsv").source().buffer()))
+    private val index = StationIndex(StationIndex.readTsv(File("bundled/stations.tsv").source().buffer()))
 
     private fun top(q: String) = index.search(q).first()
 
