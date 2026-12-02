@@ -12,6 +12,9 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
     val validFrom: LocalDate? = meta["valid_from"]?.toIntOrNull()?.takeIf { it > 0 }?.let(::ymdToDate)
     val validTo: LocalDate? = meta["valid_to"]?.toIntOrNull()?.takeIf { it > 0 }?.let(::ymdToDate)
 
+    /** False for databases imported before GTFS ids were kept: their route/trip tables have no gid column. */
+    val hasRealtimeIds: Boolean = meta["rt_ids"] == "1"
+
     private val stationIds = HashMap<String, Int>()
     private val stationGids: Array<String>
     private val stationNames: Array<String>
@@ -200,6 +203,27 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
             )
         }
     }
+
+    /** GTFS trip_id of a trip, or null in databases without ids. */
+    fun tripGid(ref: OfflineTripRef): String? =
+        if (!hasRealtimeIds) null else sql.query("SELECT gid FROM trip WHERE id = ${ref.trip}") { it.str(0) }.firstOrNull()
+
+    /** GTFS route_id of a trip, or null in databases without ids. */
+    fun routeGidOfTrip(ref: OfflineTripRef): String? =
+        if (!hasRealtimeIds) null
+        else sql.query("SELECT r.gid FROM trip t JOIN route r ON r.id = t.route WHERE t.id = ${ref.trip}") { it.str(0) }.firstOrNull()
+
+    fun routeShortByGid(gid: String): String? =
+        if (!hasRealtimeIds) null
+        else sql.query("SELECT short FROM route WHERE gid = '${gid.replace("'", "''")}'") { it.str(0) }.firstOrNull()
+
+    /** Every stop of the whole trip (ignores the ref's from/to range). */
+    fun tripStations(ref: OfflineTripRef): List<TripStation> =
+        sql.query("SELECT seq, station, arr, dep FROM st WHERE trip = ${ref.trip} ORDER BY seq") { r ->
+            val sid = r.int(1)
+            val secs = r.intOrNull(3) ?: r.intOrNull(2) ?: 0
+            TripStation(r.int(0), stationGids.getOrElse(sid) { "" }, nameOf(sid), at(ref.serviceDay, secs))
+        }
 
     /** Finds the timetable trip behind a (live) departure so its stops can be shown. */
     fun findTrip(stationGid: String, line: String, mode: Mode, planned: LocalDateTime): OfflineTripRef? {

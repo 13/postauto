@@ -32,6 +32,9 @@ data class StopTime(
 /** Reference to a trip in the offline timetable, used to load its stops on demand. */
 data class OfflineTripRef(val trip: Int, val serviceDay: LocalDate, val fromSeq: Int, val toSeq: Int?)
 
+/** One stop of a whole timetable trip; [planned] is departure, else arrival. */
+data class TripStation(val seq: Int, val stationGid: String, val name: String, val planned: LocalDateTime)
+
 data class Departure(
     val planned: LocalDateTime,
     val estimated: LocalDateTime?,

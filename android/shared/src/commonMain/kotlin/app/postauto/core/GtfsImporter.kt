@@ -19,8 +19,8 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
         val SCHEMA = listOf(
             "CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)",
             "CREATE TABLE station(id INTEGER PRIMARY KEY, gid TEXT NOT NULL, name TEXT, lat REAL, lon REAL)",
-            "CREATE TABLE route(id INTEGER PRIMARY KEY, short TEXT, type INTEGER)",
-            "CREATE TABLE trip(id INTEGER PRIMARY KEY, route INTEGER, service INTEGER, headsign TEXT, dest INTEGER, last_seq INTEGER)",
+            "CREATE TABLE route(id INTEGER PRIMARY KEY, short TEXT, type INTEGER, gid TEXT)",
+            "CREATE TABLE trip(id INTEGER PRIMARY KEY, route INTEGER, service INTEGER, headsign TEXT, dest INTEGER, last_seq INTEGER, gid TEXT)",
             "CREATE TABLE service(id INTEGER PRIMARY KEY, days INTEGER, start INTEGER, end_ INTEGER)",
             "CREATE TABLE service_date(service INTEGER, date INTEGER, type INTEGER)",
             // flags: 1 = no pickup, 2 = no drop-off
@@ -68,7 +68,7 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
 
         // ---- routes
         val routes = HashMap<String, Int>()
-        val routeRows = ArrayList<Triple<Int, String, Int>>()
+        val routeRows = ArrayList<Array<Any>>()
         open("routes.txt")?.use { input ->
             val r = CsvReader(input)
             val cId = r.col("route_id")
@@ -79,7 +79,7 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
                 val id = routes.size + 1
                 routes[row.at(cId)] = id
                 val short = row.at(cShort).ifBlank { row.at(cLong) }
-                routeRows += Triple(id, short, row.at(cType).toIntOrNull() ?: 3)
+                routeRows += arrayOf(id, short, row.at(cType).toIntOrNull() ?: 3, row.at(cId))
             }
         }
 
@@ -113,6 +113,7 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
         val tripRoute = ArrayList<Int>()
         val tripService = ArrayList<Int>()
         val tripHeadsign = ArrayList<String>()
+        val tripGid = ArrayList<String>()
         open("trips.txt")?.use { input ->
             val r = CsvReader(input)
             val cId = r.col("trip_id")
@@ -124,6 +125,7 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
                 tripRoute += routes[row.at(cRoute)] ?: 0
                 tripService += svc(row.at(cSvc))
                 tripHeadsign += row.at(cHead)
+                tripGid += row.at(cId)
             }
         }
         progress(0.08f)
@@ -165,16 +167,16 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
                 }
             }
 
-            sql.prepare("INSERT INTO trip VALUES(?,?,?,?,?,?)").use { ins ->
+            sql.prepare("INSERT INTO trip VALUES(?,?,?,?,?,?,?)").use { ins ->
                 for (i in 1..trips.size) {
-                    ins.exec(i, tripRoute[i - 1], tripService[i - 1], tripHeadsign[i - 1], lastStation[i], lastSeq[i])
+                    ins.exec(i, tripRoute[i - 1], tripService[i - 1], tripHeadsign[i - 1], lastStation[i], lastSeq[i], tripGid[i - 1])
                 }
             }
             sql.prepare("INSERT INTO station VALUES(?,?,?,?,?)").use { ins ->
                 for ((gid, a) in stations) ins.exec(a.id, gid, a.name, a.lat / a.n, a.lon / a.n)
             }
-            sql.prepare("INSERT INTO route VALUES(?,?,?)").use { ins ->
-                routeRows.forEach { (id, short, type) -> ins.exec(id, short, type) }
+            sql.prepare("INSERT INTO route VALUES(?,?,?,?)").use { ins ->
+                routeRows.forEach { ins.exec(it[0], it[1], it[2], it[3]) }
             }
             sql.prepare("INSERT INTO service VALUES(?,?,?,?)").use { ins ->
                 weekly.forEach { ins.exec(it[0], it[1], it[2], it[3]) }
@@ -192,6 +194,8 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
                 ins.exec("valid_to", to.toString())
                 ins.exec("stations", stations.size.toString())
                 ins.exec("trips", trips.size.toString())
+                // GTFS trip/route ids are kept (realtime feeds refer to them); databases without this lack the gid columns.
+                ins.exec("rt_ids", "1")
             }
         }
         progress(0.86f)

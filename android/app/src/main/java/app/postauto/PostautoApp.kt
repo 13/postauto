@@ -33,7 +33,7 @@ class PostautoApp : Application() {
             repository.init()
             UpdateWorker.schedulePeriodic(this@PostautoApp, prefs.wifiOnly.value)
             // First launch: fetch the timetable as soon as Wi-Fi is available (user can force it on mobile data).
-            if (!repository.store.hasTimetable) UpdateWorker.runNow(this@PostautoApp, anyNetwork = false, force = false)
+            if (!repository.store.hasTimetable || repository.store.needsRealtimeIds) UpdateWorker.runNow(this@PostautoApp, anyNetwork = false, force = false)
         }
         appScope.launch { publishWidgetPreview() }
     }

@@ -2,7 +2,9 @@ package app.postauto.core
 
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.io.File
@@ -156,6 +158,43 @@ class OfflineTimetableTest {
             val served = tt.nearby(46.69, 11.17, limit = 5, maxMeters = 100_000, servedFrom = LocalDateTime(2026, 12, 1, 10, 0))
             assertEquals(listOf("it:1:10", "it:1:20", "it:1:30"), all.map { it.stationId })
             assertEquals(listOf("it:1:10", "it:1:20"), served.map { it.stationId })
+        }
+    }
+
+    private fun refOf(tt: OfflineTimetable) =
+        tt.departures("it:1:10", LocalDateTime(2026, 12, 1, 11, 0), 1)[0].offlineRef!!
+
+    @Test fun keepsGtfsIds() {
+        feed(base)
+        load().use { tt ->
+            val ref = refOf(tt)
+            assertTrue(tt.hasRealtimeIds)
+            assertEquals("t1", tt.tripGid(ref))
+            assertEquals("r221", tt.routeGidOfTrip(ref))
+            assertEquals("221", tt.routeShortByGid("r221"))
+        }
+    }
+
+    @Test fun tripStationsWholeTrip() {
+        feed(base)
+        load().use { tt ->
+            val ref = tt.findTrip("it:1:20", "221", Mode.BUS, LocalDateTime(2026, 12, 1, 11, 35))!!.copy(fromSeq = 2)
+            assertEquals(listOf(1, 2), tt.tripStations(ref).map { it.seq })
+            assertEquals(LocalDateTime(2026, 12, 1, 11, 17), tt.tripStations(ref)[0].planned)
+        }
+    }
+
+    @Test fun oldDatabaseWithoutIds() {
+        feed(base)
+        val sql = openSql(":memory:")
+        GtfsImporter(sql).import(ZipArchive.open(FileSystem.SYSTEM, zipFile.path.toPath()), "test", "now")
+        sql.execute("DELETE FROM meta WHERE key='rt_ids'")
+        OfflineTimetable(sql).use { tt ->
+            val ref = refOf(tt)
+            assertFalse(tt.hasRealtimeIds)
+            assertNull(tt.tripGid(ref))
+            assertNull(tt.routeShortByGid("r221"))
+            assertEquals(2, tt.departures("it:1:10", LocalDateTime(2026, 12, 1, 11, 0), 2).size)
         }
     }
 }
