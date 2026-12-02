@@ -50,7 +50,7 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             throw e
         } catch (e: Exception) {
             Log.w(TAG, "timetable update failed (attempt ${runAttemptCount + 1})", e)
-            if (runAttemptCount < 3) Result.retry() else Result.failure()
+            if (shouldRetry(e, runAttemptCount)) Result.retry() else Result.failure()
         }
     }
 
@@ -111,6 +111,13 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
 
 /** A user-requested run, or a retry (the previous run was stopped), must outlive WorkManager's 10-minute limit. */
 internal fun shouldRunInForeground(force: Boolean, attempt: Int): Boolean = force || attempt > 0
+
+/**
+ * A transient failure (network, storage) is retried up to three times. A rejected feed is not: it is deterministic,
+ * so a retry would download ~70 MB again for the same verdict, and each retry of a [FeedRejected] for shrinking would
+ * count towards the shrink rule's acceptance on the third attempt, which only the user's own taps may reach.
+ */
+internal fun shouldRetry(e: Exception, attempt: Int): Boolean = e !is FeedRejected && attempt < 3
 
 private const val CHANNEL = "timetable"
 

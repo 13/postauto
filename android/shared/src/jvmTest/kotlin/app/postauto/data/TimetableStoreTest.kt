@@ -230,14 +230,20 @@ class TimetableStoreTest {
         assertEquals(e.message, s.lastError.value)
     }
 
-    @Test fun interruptedFlagIsClearedByTheNextSuccessfulUpdate() = runBlocking {
-        val s = storeWithBigHistory("valid_to" to "20200101")
+    /**
+     * "Will be retried" describes the stopped download, not the next one: it goes as soon as the next update starts, so
+     * a retry that then fails shows its own error rather than a stale "interrupted".
+     */
+    @Test fun interruptedFlagIsClearedWhenTheNextUpdateStartsEvenIfItFails() = runBlocking {
+        val s = store()
+        s.update(force = true)
         assertEquals(false, s.interrupted.value)
         s.markInterrupted()
         assertEquals(true, s.interrupted.value)
-        assertEquals(null, s.lastError.value)
-        s.update(force = true)
+        feed = feed(baseFiles() - "stops.txt")
+        assertThrows<FeedRejected> { s.update(force = true) }
         assertEquals(false, s.interrupted.value)
+        assertNotNull(s.lastError.value)
     }
 
     @Test fun shrunkFeedAcceptedWhenCurrentExpired() = runBlocking {
@@ -272,6 +278,26 @@ class TimetableStoreTest {
         Unit
     }
 
+    /**
+     * After a rejection the provider may keep serving the same file until the current timetable has expired: the
+     * remembered rejected size must not then keep the scheduled update from replacing an expired timetable.
+     */
+    @Test fun rememberedRejectedSizeIgnoredOnceCurrentExpired() = runBlocking {
+        store().update(force = true)
+        meta("valid_to" to "20200101")
+        settings.putLong("feed_size", feed.size + 1L) // the installed feed differed from what the server offers now
+        settings.putLong("rejected_size", feed.size.toLong())
+        val s = store().also { it.open() }
+        assertTrue(s.isStale(), "an expired timetable is stale however recently it was imported")
+        requests.clear()
+        s.update(force = false)
+        assertEquals(1, requests.count { it == HttpMethod.Get }, "downloads the feed")
+        assertEquals(listOf("221"), s.lines())
+        val ready = s.status.value as TimetableStore.Status.Ready
+        assertTrue(ready.validTo!! >= nowLocal().date, "the new timetable is installed")
+        Unit
+    }
+
     @Test fun expiredFeedRejected() = runBlocking {
         val yesterday = nowLocal().date.minus(1, kotlinx.datetime.DateTimeUnit.DAY)
         val files = baseFiles().toMutableMap()
@@ -279,6 +305,22 @@ class TimetableStoreTest {
             "D,1,1,1,1,1,1,1,20200101,${ymd(yesterday)}"
         val (s, _) = rejected(files)
         assertTrue(s.lastError.value!!.contains("expired"), s.lastError.value)
+    }
+
+    /** A failed integrity check is almost always local (a torn tmp file): retried as an I/O error, never remembered. */
+    @Test fun failedQuickCheckIsAnIoErrorNotARejection() = runBlocking {
+        val s = store()
+        s.update(force = true)
+        openSql((dir.path.toPath() / "data" / TimetableStore.DB_NAME).toString()).use { real ->
+            val torn = object : app.postauto.core.Sql by real {
+                override fun <T> query(sql: String, args: List<String>, row: (app.postauto.core.Row) -> T): List<T> =
+                    if (sql == "PRAGMA quick_check") real.query("SELECT 'page 3: btree corrupt'", args, row) else real.query(sql, args, row)
+            }
+            val e = assertThrows<Exception> { s.verifyImported(torn, null) }
+            assertTrue(e is IOException && e !is FeedRejected, "expected a plain IOException, got $e")
+            assertTrue(e.message!!.contains("corrupt"), e.message)
+        }
+        Unit
     }
 
     @Test fun calendarDatesOnlyFeedAccepted() = runBlocking {

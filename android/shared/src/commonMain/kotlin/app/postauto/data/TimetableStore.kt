@@ -166,6 +166,7 @@ class TimetableStore(
     fun isStale(maxAge: Duration = 6.days): Boolean {
         if (needsRealtimeIds) return true
         val s = status.value as? Status.Ready ?: return true
+        if (s.validTo.let { it != null && it < nowLocal().date }) return true
         val last = listOfNotNull(s.importedAt, checkedAt).maxOrNull() ?: return true
         return between(last, nowLocal()) > maxAge
     }
@@ -175,11 +176,13 @@ class TimetableStore(
      * as the last one is (practically) the same feed, so the scheduled update can skip the 70 MB download.
      */
     private suspend fun unchangedOnServer(url: String): Boolean {
-        if (timetable == null) return false
+        val current = timetable ?: return false
         val known = sp.getLongOrNull(KEY_FEED_SIZE)?.takeIf { it > 0 }
         // A feed that was rejected is not downloaded again automatically; only a forced (user) update retries it,
-        // which is also how the shrink rule's third attempt (KEY_SHRINK_REJECTS) is ever reached.
-        val rejected = sp.getLongOrNull(KEY_REJECTED_SIZE)?.takeIf { it > 0 }
+        // which is also how the shrink rule's third attempt (KEY_SHRINK_REJECTS) is ever reached. Once the current
+        // timetable has expired that no longer holds: the shrink check is skipped then, so the feed may well pass.
+        val expired = current.validTo.let { it != null && it < nowLocal().date }
+        val rejected = sp.getLongOrNull(KEY_REJECTED_SIZE)?.takeIf { it > 0 && !expired }
         if (known == null && rejected == null) return false
         return try {
             val res = withTimeoutOrNull(stallTimeout) {
@@ -266,7 +269,10 @@ class TimetableStore(
         }
     }
 
-    /** Throws [FeedRejected] unless the freshly imported database is fit to replace the current one. */
+    /**
+     * Throws [FeedRejected] unless the freshly imported database is fit to replace the current one, or [IOException]
+     * if its integrity check fails.
+     */
     internal fun verifyImported(sql: Sql, previousStRows: Long?) {
         fun count(table: String) = sql.query("SELECT count(*) FROM $table") { it.long(0) }.single()
         if (count("station") == 0L) throw FeedRejected("Imported timetable has no stations")
@@ -280,7 +286,8 @@ class TimetableStore(
         val today = nowLocal().date.let { it.year * 10000 + (it.month.ordinal + 1) * 100 + it.day }
         if (validTo < today) throw FeedRejected("Imported timetable expired on $validTo")
         val check = sql.query("PRAGMA quick_check") { it.str(0) }.firstOrNull()
-        if (check != "ok") throw FeedRejected("Imported timetable is corrupt: $check")
+        // Almost always local (a torn tmp file), not the feed's fault: retried like any I/O error, never remembered.
+        if (check != "ok") throw IOException("Imported timetable is corrupt: $check")
     }
 
     private fun nowSeconds() = nowLocal().let { LocalDateTime(it.date, LocalTime(it.hour, it.minute, it.second)) }
