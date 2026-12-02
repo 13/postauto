@@ -3,6 +3,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
+import java.io.File
 
 class XcStringsTest {
     private fun res(body: String) = """<?xml version="1.0" encoding="utf-8"?>
@@ -65,5 +66,20 @@ $body
         val c = catalog("en" to """<string name="a">A</string>""", "de" to "")
         assertNull(c.at("strings", "a", "localizations", "de"))
         assertFalse((c.at("strings", "a") as Map<*, *>).containsKey("shouldTranslate"))
+    }
+
+    /** Keys are looked up through a variable, so Xcode cannot find them in code; "manual" stops it marking them stale. */
+    @Test fun keysAreMarkedManual() {
+        val c = catalog("en" to """<string name="a">A</string>""")
+        assertEquals("manual", c.at("strings", "a", "extractionState"))
+    }
+
+    /** The committed catalog must follow shared/strings (run :shared:generateIosStrings after editing the XML). */
+    @Test fun committedCatalogMatchesTheStrings() {
+        val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "shared/strings").isDirectory }
+        val langs = mapOf("en" to "values", "de" to "values-de", "it" to "values-it")
+            .mapValues { (_, dir) -> File(root, "shared/strings/$dir/strings.xml").readText() }
+        assertEquals(XcStrings.convert(langs), File(root, "iosApp/iosApp/Localizable.xcstrings").readText(),
+            "Localizable.xcstrings is out of date: run ./gradlew :shared:generateIosStrings")
     }
 }

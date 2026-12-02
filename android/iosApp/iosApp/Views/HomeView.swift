@@ -47,11 +47,14 @@ struct HomeView: View {
         }
     }
 
+    /// Keeps the pull-to-refresh spinner until the load ends (read from Kotlin directly: the mirror updates a turn later).
     private func refresh() async {
         model.vm.refresh()
-        for _ in 0..<150 where model.state.loading {
+        var waited = 0
+        repeat {
             try? await Task.sleep(for: .milliseconds(100))
-        }
+            waited += 1
+        } while ((model.vm.state.value as? UiState)?.loading ?? false) && waited < 150
     }
 
     // MARK: sections

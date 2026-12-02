@@ -197,8 +197,9 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         searchChanged()
     }
 
+    /** [t] is cut to whole minutes: pickers may carry seconds, and "07:05:37" would skip the 07:05 bus. */
     fun setTime(t: LocalDateTime?) {
-        _state.update { it.copy(time = t) }
+        _state.update { it.copy(time = t?.truncatedToMinutes()) }
         searchChanged()
     }
 

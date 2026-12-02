@@ -11,15 +11,15 @@ final class AppModel {
 
     var state: UiState
     var screen: Screen
-    var details: Details?
+    var details: Details? = nil
     var now: Kotlinx_datetimeLocalDateTime
     var favorites: [Favorite] = []
     var recents: [Station] = []
     var nearby: NearbyState = NearbyStateIdle.shared
     var reminders: Set<String> = []
     var dataStatus: TimetableStoreStatus = TimetableStoreStatusMissing.shared
-    var dataProgress: TimetableStoreProgress?
-    var dataError: String?
+    var dataProgress: TimetableStoreProgress? = nil
+    var dataError: String? = nil
 
     @ObservationIgnored private nonisolated(unsafe) var watchers: [any Shared.Cancellable] = []
 

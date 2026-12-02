@@ -21,6 +21,8 @@ object XcStrings {
                 .mapNotNull { lang -> parsed.getValue(lang)[key]?.let { lang to localization(it.first) } }
                 .toMap()
             buildMap<String, Any> {
+                // Looked up through a variable key in Swift: Xcode cannot see the use, "manual" keeps it from going stale.
+                put("extractionState", "manual")
                 put("localizations", locs)
                 if (key in untranslatable) put("shouldTranslate", false)
             }

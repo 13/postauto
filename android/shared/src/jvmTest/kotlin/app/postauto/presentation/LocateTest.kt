@@ -100,4 +100,10 @@ class LocateTest {
         vm.locateWith(null) { null }
         assertEquals(NearbyState.Failed(NearbyState.Reason.NO_LOCATION), settled())
     }
+
+    /** iOS pickers keep the seconds of "now"; a 07:05:37 query would skip the 07:05 bus in the offline timetable. */
+    @Test fun pickedTimeIsWholeMinutes() {
+        vm.setTime(kotlinx.datetime.LocalDateTime(2026, 12, 1, 7, 5, 37, 500))
+        assertEquals(kotlinx.datetime.LocalDateTime(2026, 12, 1, 7, 5), vm.state.value.time)
+    }
 }
