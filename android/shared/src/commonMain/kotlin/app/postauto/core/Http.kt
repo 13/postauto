@@ -15,7 +15,7 @@ const val USER_AGENT = "postauto/0.3"
 /** Platform engine (OkHttp on Android, Java on desktop, Darwin on iOS). */
 expect fun httpEngineClient(config: io.ktor.client.HttpClientConfig<*>.() -> Unit): HttpClient
 
-/** One client for the app: 8 s to connect and between bytes, like the former HttpURLConnection setup. */
+/** One client for the app: 8 s to connect and between bytes, 20 s per request (the timetable download overrides it). */
 val sharedHttpClient: HttpClient by lazy {
     httpEngineClient {
         install(UserAgent) { agent = USER_AGENT }

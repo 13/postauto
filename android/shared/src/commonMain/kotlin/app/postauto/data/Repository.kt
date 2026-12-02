@@ -237,6 +237,8 @@ class Repository(
         const val LIVE_DEADLINE_MS = 10_000L
         const val TRIP_UPDATES_DEADLINE_MS = 5_000L
         val VEHICLE_CACHE = 20.seconds
+        /** A failed vehicle download is retried sooner: the legs of one poll share it, a poll after reconnecting recovers. */
+        val VEHICLE_FAILURE_CACHE = 5.seconds
         /** One trip-updates download (or failure) serves all boards for this long. */
         val TRIP_UPDATES_CACHE = 60.seconds
         /** A board shown first from the timetable reuses delays this old, so a 30 s refresh does not drop them. */
@@ -326,12 +328,12 @@ class Repository(
     }
 
     private val vehicleMutex = Mutex()
-    /** Last download attempt; a null feed is a failure, also kept for [VEHICLE_CACHE]. */
+    /** Last download attempt; a null feed is a failure, kept for the shorter [VEHICLE_FAILURE_CACHE]. */
     private var vehicleCache: Pair<TimeSource.Monotonic.ValueTimeMark, Feed<VehiclePosition>?>? = null
 
-    /** Vehicle positions, shared for [VEHICLE_CACHE] so the legs of one ride need one download (also after a failure). */
+    /** Vehicle positions, shared for [VEHICLE_CACHE] so the legs of one ride need one download (a failure for [VEHICLE_FAILURE_CACHE]). */
     private suspend fun vehicles(): Feed<VehiclePosition>? = vehicleMutex.withLock {
-        vehicleCache?.let { (mark, feed) -> if (mark.elapsedNow() < VEHICLE_CACHE) return@withLock feed }
+        vehicleCache?.let { (mark, feed) -> if (mark.elapsedNow() < (if (feed != null) VEHICLE_CACHE else VEHICLE_FAILURE_CACHE)) return@withLock feed }
         val feed = fetchRealtime("vehicle positions", LIVE_DEADLINE_MS) { realtime.vehicles() }
         vehicleCache = TimeSource.Monotonic.markNow() to feed
         feed

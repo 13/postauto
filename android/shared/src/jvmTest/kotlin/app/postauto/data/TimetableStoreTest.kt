@@ -9,12 +9,15 @@ import com.russhwolf.settings.MapSettings
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.writeFully
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.io.IOException
@@ -107,6 +110,30 @@ class TimetableStoreTest {
         withTimeout(10.seconds) { assertThrows<IOException> { store.update(force = true) } }
         assertNotNull(store.lastError.value)
         assertEquals(null, store.progress.value)
+    }
+
+    /** The shared client's 20 s request deadline must not cut the (much longer) timetable download. */
+    @Test fun downloadLongerThanTheRequestDeadlineCompletes() = runBlocking {
+        val body = feed
+        val slow = HttpClient(MockEngine { req ->
+            if (req.method == HttpMethod.Head) return@MockEngine respond(ByteArray(0), HttpStatusCode.OK)
+            val channel = ByteChannel()
+            kotlinx.coroutines.GlobalScope.launch {
+                val step = body.size / 10 + 1
+                body.asList().chunked(step).forEach { chunk ->
+                    channel.writeFully(chunk.toByteArray()); channel.flush()
+                    delay(100) // well below the stall guard, ~1 s in total
+                }
+                channel.close()
+            }
+            respond(channel, HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, body.size.toString()))
+        }) {
+            install(HttpTimeout) { requestTimeoutMillis = 300 } // as in sharedHttpClient, but short
+        }
+        val store = TimetableStore(dir.path.toPath() / "data", dir.path.toPath() / "cache", settings, http = slow, stallTimeout = 2.seconds)
+        withTimeout(10.seconds) { store.update(force = true) }
+        assertTrue(store.status.value is TimetableStore.Status.Ready)
+        Unit
     }
 
     /** A widget or screen querying while an update swaps the database must never see a closed connection. */

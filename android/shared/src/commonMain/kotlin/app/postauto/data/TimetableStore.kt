@@ -14,6 +14,7 @@ import app.postauto.core.IO
 import com.russhwolf.settings.Settings
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.timeout
+import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.request.head
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
@@ -276,6 +277,8 @@ class TimetableStore(
     private suspend fun download(url: String, target: Path, onProgress: (Float?) -> Unit): Long =
         http.prepareGet(url) {
             timeout {
+                // The 70 MB feed outlasts the shared client's 20 s deadline; the stall guard below bounds a hung one.
+                requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS
                 connectTimeoutMillis = 15_000
                 socketTimeoutMillis = 60_000
             }

@@ -164,7 +164,7 @@ class RealtimeViewModelTest {
         }
     }
 
-    /** A failed vehicle download is cached for 20 s (real time); tests forget it to let the next poll ask again. */
+    /** A failed vehicle download is cached for 5 s (real time); tests forget it to let the next poll ask again. */
     private fun expireVehicles() = runBlocking { graph.repository.expireVehicleCache() }
 
     /** Lets Main run for a while without a condition (to show that something does *not* happen). */
@@ -201,7 +201,7 @@ class RealtimeViewModelTest {
     @Test fun pollingStartsAndStopsWithSheet() {
         board()
         val d = vm.state.value.departures.first { it.line == "221" }
-        // A failed fetch is cached for 20 s like a success; the test expires it before each poll.
+        // A failed fetch is cached for 5 s; the test expires it before each poll.
         vm.showDetails(d)
         settle { count("vehicle-positions") == 1 && vm.details.value?.loading == false }
         assertTrue(vm.details.value!!.vehicles.isEmpty())
