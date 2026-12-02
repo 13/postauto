@@ -24,6 +24,7 @@ data class StopTime(
     val depPlanned: LocalDateTime?,
     val depEstimated: LocalDateTime?,
     val platform: String? = null,
+    val plannedPlatform: String? = null,
 ) {
     val planned: LocalDateTime? get() = depPlanned ?: arrPlanned
     val estimated: LocalDateTime? get() = depEstimated ?: arrEstimated
@@ -45,6 +46,10 @@ data class Departure(
     val cancelled: Boolean = false,
     val stationId: String,
     val offlineRef: OfflineTripRef? = null,
+    /** True when the live feed controls this departure, so a missing delay means on time rather than unknown. */
+    val tracked: Boolean = false,
+    /** Scheduled platform when the live platform differs. */
+    val plannedPlatform: String? = null,
 ) {
     val delayMinutes: Long? get() = estimated?.let { between(planned, it).inWholeMinutes }
     val effective: LocalDateTime get() = estimated ?: planned
@@ -59,6 +64,7 @@ data class Leg(
     val stops: List<StopTime> = emptyList(),
     val cancelled: Boolean = false,
     val offlineRef: OfflineTripRef? = null,
+    val tracked: Boolean = false,
 )
 
 data class Connection(val legs: List<Leg>) {

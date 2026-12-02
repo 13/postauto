@@ -6,6 +6,11 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import kotlinx.datetime.LocalDateTime
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 class EfaParserTest {
     private fun res(name: String) = javaClass.getResource("/efa/$name")!!.readText()
@@ -37,6 +42,36 @@ class EfaParserTest {
         assertEquals(LocalDateTime(2026, 12, 1, 15, 17), j.departure.planned)
         assertEquals("A", j.legs[0].from.platform)
         assertTrue(j.legs[0].stops.size >= 2)
+    }
+
+    @Test fun trackedFromRealtimeControlled() {
+        val d = EfaParser.departures(res("dm_dorf_tirol.json"), "it:22021:2401")
+        assertEquals(LocalDateTime(2026, 12, 1, 15, 47), d[0].planned) // 14:47Z
+        assertTrue(d[0].tracked)
+        assertEquals(LocalDateTime(2026, 12, 1, 16, 17), d[1].planned) // 15:17Z
+        assertFalse(d[1].tracked)
+    }
+
+    @Test fun platformChange() {
+        val d = EfaParser.departures(res("dm_platform_change.json"), "it:22021:2401")
+        assertEquals("3", d[0].platform)
+        assertEquals("1", d[0].plannedPlatform)
+        d.drop(1).forEach { assertEquals("A", it.platform); assertNull(it.plannedPlatform) }
+    }
+
+    @Test fun legTrackedFromLegFlag() {
+        val body = res("trip_dorf_tirol_brixen.json")
+        val rawLegs = Json.parseToJsonElement(body).jsonObject["journeys"]!!.jsonArray
+            .map { j -> j.jsonObject["legs"]!!.jsonArray.map { it.jsonObject } }
+        val legs = EfaParser.connections(body).map { it.legs }
+        assertEquals(rawLegs.size, legs.size)
+        for ((raw, parsed) in rawLegs.zip(legs)) {
+            assertEquals(raw.size, parsed.size)
+            raw.zip(parsed).forEach { (r, l) ->
+                assertEquals(r["isRealtimeControlled"]?.jsonPrimitive?.booleanOrNull ?: false, l.tracked)
+            }
+        }
+        assertTrue(legs.flatten().any { !it.tracked && it.from.depEstimated != null })
     }
 
     @Test fun timeConversionHandlesSummerTime() =

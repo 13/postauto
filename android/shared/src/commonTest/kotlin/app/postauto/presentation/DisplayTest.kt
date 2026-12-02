@@ -1,10 +1,12 @@
 package app.postauto.presentation
 
 import app.postauto.core.Mode
+import app.postauto.core.plusMinutes
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.minutes
@@ -16,6 +18,18 @@ class DisplayTest {
         assertEquals(0, countdownMinutes(now, LocalDateTime(2026, 12, 1, 10, 0)))
         assertEquals(59, countdownMinutes(now, LocalDateTime(2026, 12, 1, 10, 59)))
         assertNull(countdownMinutes(now, LocalDateTime(2026, 12, 1, 11, 0)))
+    }
+
+    @Test fun noLiveDataWindow() {
+        val now = LocalDateTime(2026, 12, 1, 10, 0)
+        fun f(min: Long = 14, tracked: Boolean = false, cancelled: Boolean = false, live: Boolean = true, chosen: Boolean = false) =
+            showNoLiveData(tracked, cancelled, now.plusMinutes(min), now, live, chosen)
+        assertTrue(f(14))
+        assertFalse(f(16))
+        assertFalse(f(chosen = true))
+        assertFalse(f(tracked = true))
+        assertFalse(f(cancelled = true))
+        assertFalse(f(live = false))
     }
 
     @Test fun durationParts() = assertEquals(DurationParts(1, 5), 65.minutes.parts())
