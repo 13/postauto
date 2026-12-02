@@ -38,4 +38,20 @@ class PrefsTest {
         assertEquals(listOf(b), p.recents.value)
         assertTrue(p.wifiOnly.value, "default: Wi-Fi only")
     }
+
+    @Test fun oneBrokenFavoriteKeepsTheRest() {
+        val s = MapSettings("favorites" to """[{"from":{"id":"a","name":"A"}},{"from":{}},42]""")
+        val p = Prefs(s)
+        assertEquals(listOf("a"), p.favorites.value.map { it.from.id })
+        p.toggleFavorite(b, null)
+        assertTrue(s.getString("favorites", "").contains("\"a\""))
+    }
+
+    @Test fun oneBrokenRecentKeepsTheRest() {
+        val s = MapSettings("recents" to """[{"id":"a","name":"A"},{"name":"no id"},42]""")
+        val p = Prefs(s)
+        assertEquals(listOf("a"), p.recents.value.map { it.id })
+        p.addRecent(b)
+        assertTrue(s.getString("recents", "").contains("\"a\""))
+    }
 }

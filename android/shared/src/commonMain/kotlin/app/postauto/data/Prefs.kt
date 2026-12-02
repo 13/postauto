@@ -70,7 +70,7 @@ class Prefs(private val sp: Settings) {
     )
 
     private fun stationFrom(o: JsonObject) = Station(
-        o["id"]!!.jsonPrimitive.content,
+        (o["id"] ?: error("station without id")).jsonPrimitive.content,
         o["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
         o["alt"]?.jsonPrimitive?.contentOrNull.orEmpty(),
         o["loc"]?.jsonPrimitive?.contentOrNull.orEmpty(),
@@ -79,15 +79,15 @@ class Prefs(private val sp: Settings) {
     private fun favJson(f: Favorite) = JsonObject(mapOf("from" to stationJson(f.from), "to" to (f.to?.let(::stationJson) ?: JsonNull)))
 
     private fun favFrom(o: JsonObject) = Favorite(
-        stationFrom(o["from"]!!.jsonObject),
+        stationFrom((o["from"] ?: error("favourite without from")).jsonObject),
         (o["to"] as? JsonObject)?.let(::stationFrom),
     )
 
     private fun readFavorites(): List<Favorite> = runCatching {
-        Json.parseToJsonElement(sp.getString("favorites", "[]")).jsonArray.map { favFrom(it.jsonObject) }
+        Json.parseToJsonElement(sp.getString("favorites", "[]")).jsonArray.mapNotNull { runCatching { favFrom(it.jsonObject) }.getOrNull() }
     }.getOrDefault(emptyList())
 
     private fun readStations(key: String): List<Station> = runCatching {
-        Json.parseToJsonElement(sp.getString(key, "[]")).jsonArray.map { stationFrom(it.jsonObject) }
+        Json.parseToJsonElement(sp.getString(key, "[]")).jsonArray.mapNotNull { runCatching { stationFrom(it.jsonObject) }.getOrNull() }
     }.getOrDefault(emptyList())
 }
