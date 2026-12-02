@@ -1,7 +1,9 @@
 package app.postauto.data
 
 import app.postauto.core.GtfsImporter
+import app.postauto.core.FeedRejected
 import app.postauto.core.OfflineTimetable
+import app.postauto.core.Sql
 import app.postauto.core.ZipArchive
 import app.postauto.core.between
 import app.postauto.core.nowLocal
@@ -180,6 +182,7 @@ class TimetableStore(
                 fs.createDirectories(dataDir)
                 fs.delete(tmp)
                 fs.delete(dataDir / "timetable.tmp.db-journal")
+                val previousStRows = read { it.meta["st_rows"]?.toLongOrNull() }
                 openSql(tmp.toString()).use { sql ->
                     // Through execute (one step), not query: androidx.sqlite's Android driver (2.7.1) wraps journal_mode
                     // statements and crashes when stepped past their single row.
@@ -189,6 +192,7 @@ class TimetableStore(
                         GtfsImporter(sql) { _progress.value = Progress(Phase.IMPORTING, it) }
                             .import(z, url, nowSeconds().toString())
                     }
+                    verifyImported(sql, previousStRows)
                 }
                 swap(null)
                 fs.atomicMove(tmp, dbFile)
@@ -205,6 +209,23 @@ class TimetableStore(
                 _progress.value = null
             }
         }
+    }
+
+    /** Throws [FeedRejected] unless the freshly imported database is fit to replace the current one. */
+    internal fun verifyImported(sql: Sql, previousStRows: Long?) {
+        fun count(table: String) = sql.query("SELECT count(*) FROM $table") { it.long(0) }.single()
+        if (count("station") == 0L) throw FeedRejected("Imported timetable has no stations")
+        if (count("trip") == 0L) throw FeedRejected("Imported timetable has no trips")
+        val stRows = sql.query("SELECT value FROM meta WHERE key=?", listOf("st_rows")) { it.str(0) }.singleOrNull()?.toLongOrNull() ?: 0L
+        if (stRows == 0L) throw FeedRejected("Imported timetable has no stop times")
+        if (previousStRows != null && stRows < previousStRows / 2.0) {
+            throw FeedRejected("Imported timetable shrank to $stRows stop times (was $previousStRows)")
+        }
+        val validTo = sql.query("SELECT value FROM meta WHERE key=?", listOf("valid_to")) { it.str(0) }.singleOrNull()?.toIntOrNull() ?: 0
+        val today = nowLocal().date.let { it.year * 10000 + (it.month.ordinal + 1) * 100 + it.day }
+        if (validTo < today) throw FeedRejected("Imported timetable expired on $validTo")
+        val check = sql.query("PRAGMA quick_check") { it.str(0) }.firstOrNull()
+        if (check != "ok") throw FeedRejected("Imported timetable is corrupt: $check")
     }
 
     private fun nowSeconds() = nowLocal().let { LocalDateTime(it.date, LocalTime(it.hour, it.minute, it.second)) }
