@@ -89,6 +89,30 @@ class ZipArchiveTest {
             assertThrows(okio.IOException::class.java) { CsvReader(z.read("x.txt")!!) }
             Unit
         }
+        val row = Buffer().writeUtf8("h\n").writeUtf8("a".repeat(100 * 1024)).writeUtf8("\n")
+        assertThrows(okio.IOException::class.java) { CsvReader(row).forEach { } }
+        Unit
+    }
+
+    @Test fun inflatedPastDeclaredSizeThrows() {
+        val f = File.createTempFile("bomb", ".zip").apply { deleteOnExit() }
+        ZipOutputStream(f.outputStream()).use { zo ->
+            zo.putNextEntry(ZipEntry("x.txt")); zo.write(ByteArray(1_000_000) { 'a'.code.toByte() }); zo.closeEntry()
+        }
+        val bytes = f.readBytes()
+        var cd = -1
+        for (i in bytes.size - 4 downTo 0) {
+            if (bytes[i] == 'P'.code.toByte() && bytes[i + 1] == 'K'.code.toByte() && bytes[i + 2].toInt() == 1 && bytes[i + 3].toInt() == 2) { cd = i; break }
+        }
+        assertTrue(cd >= 0)
+        bytes[cd + 24] = 100; bytes[cd + 25] = 0; bytes[cd + 26] = 0; bytes[cd + 27] = 0 // declared size 100
+        f.writeBytes(bytes)
+        ZipArchive.open(FileSystem.SYSTEM, f.path.toPath()).use { z ->
+            val src = z.read("x.txt")!!
+            val e = assertThrows(okio.IOException::class.java) { src.readByteArray() }
+            assertTrue(e.message!!.contains("size mismatch"))
+        }
+        Unit
     }
 
     @Test fun finalUnterminatedLineStillRead() {

@@ -64,7 +64,7 @@ class ZipArchive private constructor(private val handle: FileHandle, private val
         private var done = false
 
         override fun read(sink: Buffer, byteCount: Long): Long {
-            val n = super.read(tmp, byteCount)
+            val n = super.read(tmp, minOf(byteCount, expectedSize - size + 1)) // one byte past the declared size is enough to know
             if (n < 0) {
                 if (!done) {
                     done = true
@@ -80,6 +80,7 @@ class ZipArchive private constructor(private val handle: FileHandle, private val
                 sink.write(scratch, 0, k)
             }
             size += n
+            if (size > expectedSize) throw IOException("size mismatch: $name")
             return n
         }
     }
