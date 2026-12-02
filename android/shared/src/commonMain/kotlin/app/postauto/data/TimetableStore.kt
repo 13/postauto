@@ -180,9 +180,11 @@ class TimetableStore(
         val known = sp.getLongOrNull(KEY_FEED_SIZE)?.takeIf { it > 0 }
         // A feed that was rejected is not downloaded again automatically; only a forced (user) update retries it,
         // which is also how the shrink rule's third attempt (KEY_SHRINK_REJECTS) is ever reached. Once the current
-        // timetable has expired that no longer holds: the shrink check is skipped then, so the feed may well pass.
+        // timetable has expired a feed rejected for shrinking may well pass (the shrink check is skipped then), so it
+        // is downloaded again. Any other rejection (expired, structural) would fail the same way: still skipped.
         val expired = current.validTo.let { it != null && it < nowLocal().date }
-        val rejected = sp.getLongOrNull(KEY_REJECTED_SIZE)?.takeIf { it > 0 && !expired }
+        val rejected = sp.getLongOrNull(KEY_REJECTED_SIZE)
+            ?.takeIf { it > 0 && !(expired && sp.getLongOrNull(KEY_SHRINK_SIZE) == it) }
         if (known == null && rejected == null) return false
         return try {
             val res = withTimeoutOrNull(stallTimeout) {

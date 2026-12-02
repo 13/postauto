@@ -287,6 +287,8 @@ class TimetableStoreTest {
         meta("valid_to" to "20200101")
         settings.putLong("feed_size", feed.size + 1L) // the installed feed differed from what the server offers now
         settings.putLong("rejected_size", feed.size.toLong())
+        settings.putLong("shrink_size", feed.size.toLong()) // rejected for shrinking: no shrink check once expired
+        settings.putInt("shrink_rejects", 1)
         val s = store().also { it.open() }
         assertTrue(s.isStale(), "an expired timetable is stale however recently it was imported")
         requests.clear()
@@ -296,6 +298,21 @@ class TimetableStoreTest {
         val ready = s.status.value as TimetableStore.Status.Ready
         assertTrue(ready.validTo!! >= nowLocal().date, "the new timetable is installed")
         Unit
+    }
+
+    /**
+     * A feed rejected for anything but shrinking (expired, missing file) fails the same way however old the current
+     * timetable is: with both expired, a scheduled update must stay a size check, not a 70 MB download each time.
+     */
+    @Test fun expiredFeedRejectionStillSkippedWhenCurrentExpired() = runBlocking {
+        store().update(force = true)
+        meta("valid_to" to "20200101")
+        settings.putLong("feed_size", feed.size + 1L)
+        settings.putLong("rejected_size", feed.size.toLong()) // no shrink_size: an expired or structural rejection
+        val s = store().also { it.open() }
+        requests.clear()
+        s.update(force = false)
+        assertEquals(listOf(HttpMethod.Head), requests, "only the size check, no download")
     }
 
     @Test fun expiredFeedRejected() = runBlocking {
