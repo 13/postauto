@@ -1,0 +1,90 @@
+import SwiftUI
+import Shared
+
+/// Choosing a stop: search, stops near you, favourites and recent stops.
+struct StationPickerView: View {
+    @Environment(AppModel.self) private var model
+    let target: PickTarget
+    @State private var query = ""
+    @State private var results: [Station] = []
+    @State private var pending: (any Shared.Cancellable)?
+
+    var body: some View {
+        List {
+            if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                nearbySection
+                let favStations = uniqueStations(model.favorites.flatMap { [$0.from] + ($0.to.map { [$0] } ?? []) })
+                if !favStations.isEmpty {
+                    Section(L("favorites")) {
+                        ForEach(favStations, id: \.id) { st in pickRow(st, symbol: "star.fill") }
+                    }
+                }
+                if !model.recents.isEmpty {
+                    Section(L("recent")) {
+                        ForEach(model.recents, id: \.id) { st in pickRow(st, symbol: "clock.arrow.circlepath") }
+                    }
+                }
+                if favStations.isEmpty && model.recents.isEmpty {
+                    Text(L("search_hint")).foregroundStyle(.secondary)
+                }
+            } else if results.isEmpty {
+                ContentUnavailableView.search(text: query)
+            } else {
+                ForEach(results, id: \.id) { st in pickRow(st, symbol: "mappin") }
+            }
+        }
+        .navigationTitle(L(target == PickTarget.from ? "from" : "to"))
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: L(target == PickTarget.from ? "search_from" : "search_to"))
+        .onSubmit(of: .search) { if let first = results.first { model.vm.pick(target: target, station: first) } }
+        .onChange(of: query) { _, q in search(q) }
+        .onAppear {
+            // Permission already given earlier: show nearby stops right away.
+            if model.locator.authorized { model.locator.locate(model.vm, pickFor: nil) }
+        }
+        .onDisappear { pending?.cancel() }
+    }
+
+    private func search(_ q: String) {
+        pending?.cancel()
+        guard !q.trimmingCharacters(in: .whitespaces).isEmpty else {
+            results = []
+            return
+        }
+        pending = model.vm.searchAsync(q: q) { found in
+            MainActor.assumeIsolated { results = found }
+        }
+    }
+
+    private func pickRow(_ st: Station, symbol: String, trailing: String? = nil) -> some View {
+        Button { model.vm.pick(target: target, station: st) } label: {
+            StationRow(station: st, symbol: symbol, trailing: trailing)
+        }
+        .foregroundStyle(.primary)
+    }
+
+    private func uniqueStations(_ list: [Station]) -> [Station] {
+        var seen = Set<String>()
+        return list.filter { seen.insert($0.id).inserted }
+    }
+
+    @ViewBuilder private var nearbySection: some View {
+        Section(L("nearby")) {
+            if let stops = Bridge.shared.foundStops(n: model.nearby) {
+                ForEach(stops.prefix(5), id: \.station.id) { sd in
+                    pickRow(sd.station, symbol: "location.fill", trailing: Texts.distance(sd.meters))
+                }
+            } else if model.nearby is NearbyStateLocating {
+                Label { Text(L("nearby_locating")) } icon: { ProgressView() }
+            } else {
+                Button { model.locator.locate(model.vm, pickFor: nil) } label: {
+                    if let failed = model.nearby as? NearbyStateFailed {
+                        Label(Texts.nearbyProblem(failed.reason), systemImage: "location")
+                    } else {
+                        Label(L("nearby_show"), systemImage: "location")
+                    }
+                }
+            }
+        }
+    }
+}

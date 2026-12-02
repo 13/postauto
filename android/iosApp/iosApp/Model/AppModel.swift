@@ -1,0 +1,61 @@
+import Foundation
+import Observation
+import Shared
+
+/// Swift mirror of the shared `MainViewModel`'s flows. All logic stays in Kotlin; this only holds the latest values.
+@Observable
+@MainActor
+final class AppModel {
+    let vm: MainViewModel = IosApp.shared.viewModel
+    let locator = Locator()
+
+    var state: UiState
+    var screen: Screen
+    var details: Details?
+    var now: Kotlinx_datetimeLocalDateTime
+    var favorites: [Favorite] = []
+    var recents: [Station] = []
+    var nearby: NearbyState = NearbyStateIdle.shared
+    var reminders: Set<String> = []
+    var dataStatus: TimetableStoreStatus = TimetableStoreStatusMissing.shared
+    var dataProgress: TimetableStoreProgress?
+    var dataError: String?
+
+    @ObservationIgnored private nonisolated(unsafe) var watchers: [any Shared.Cancellable] = []
+
+    init() {
+        // Current values right away; the watchers (main thread) keep them up to date.
+        state = vm.state.value as! UiState
+        screen = vm.screen.value as! Screen
+        now = vm.now.value as! Kotlinx_datetimeLocalDateTime
+        watchers = [
+            vm.watchState { [weak self] v in self?.onMain { $0.state = v } },
+            vm.watchScreen { [weak self] v in self?.onMain { $0.screen = v } },
+            vm.watchDetails { [weak self] v in self?.onMain { $0.details = v } },
+            vm.watchNow { [weak self] v in self?.onMain { $0.now = v } },
+            vm.watchFavorites { [weak self] v in self?.onMain { $0.favorites = v } },
+            vm.watchRecents { [weak self] v in self?.onMain { $0.recents = v } },
+            vm.watchNearby { [weak self] v in self?.onMain { $0.nearby = v } },
+            vm.watchReminders { [weak self] v in self?.onMain { $0.reminders = v } },
+            vm.watchDataStatus { [weak self] v in self?.onMain { $0.dataStatus = v } },
+            vm.watchDataProgress { [weak self] v in self?.onMain { $0.dataProgress = v } },
+            vm.watchDataError { [weak self] v in self?.onMain { $0.dataError = v } },
+        ]
+    }
+
+    deinit {
+        watchers.forEach { $0.cancel() }
+    }
+
+    /// Kotlin delivers on the main thread (Dispatchers.Main); this tells Swift so.
+    private nonisolated func onMain(_ update: @MainActor (AppModel) -> Void) {
+        MainActor.assumeIsolated { update(self) }
+    }
+
+    var live: Bool { state.source == Source.live }
+
+    var isFavorite: Bool {
+        guard let from = state.from else { return false }
+        return favorites.contains { $0.from.id == from.id && $0.to?.id == state.to?.id }
+    }
+}

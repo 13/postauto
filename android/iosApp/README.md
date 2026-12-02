@@ -1,36 +1,51 @@
-# postauto for iOS
+# postauto for iOS (SwiftUI)
 
-> **Untested.** This code compiles for `iosArm64` and `iosSimulatorArm64` on Linux, but it has never been
-> linked, run or signed — that needs a Mac with Xcode. Expect a few rough edges on first run.
+> **Unbuilt.** The Swift code was written on Linux, where Swift for iOS cannot be compiled. The Kotlin side
+> compiles for `iosArm64` and `iosSimulatorArm64`; the first Xcode build is the first time the Swift is compiled.
+> Expect a handful of small compile fixes (most likely: a Kotlin name as Swift sees it). See the checklist below.
 
-The whole app (screens, data, offline timetable) lives in `../shared`. This folder only holds the SwiftUI
-shell that shows `MainViewController()` from the `Shared` framework.
+Native SwiftUI screens over the shared Kotlin code in `../shared`: the view model, live data, offline timetable,
+journey planner, favourites and reminder planning all live there. Swift only draws and forwards taps.
 
-## Setting up the Xcode project (once)
+| File | What |
+|------|------|
+| `iosApp/PostautoApp.swift`, `ContentView.swift` | App entry; navigation follows the view model's `screen` |
+| `iosApp/Model/AppModel.swift` | `@Observable` mirror of the view model's flows (typed `watch…` functions from Kotlin) |
+| `iosApp/Model/Locator.swift` | One CoreLocation fix → `vm.locate(lat:lon:pickFor:)` |
+| `iosApp/Model/Texts.swift` | Words for the shared values (countdown, durations, day names) via `L("key")` |
+| `iosApp/Views/*` | Home, stop picker, details sheet, settings, time picker, rows |
+| `iosApp/Localizable.xcstrings` | **Generated** from `../shared/strings` by `./gradlew :shared:generateIosStrings` — edit the XML there |
+| `project.yml` | XcodeGen project (the `.xcodeproj` is generated, not committed) |
 
-1. In Xcode: *File → New → Project → iOS App*, product name `postauto`, interface SwiftUI, language Swift,
-   saved into this folder (`android/iosApp`). Replace the generated `*App.swift` and `ContentView.swift`
-   with the two files in `iosApp/`.
-2. *Target → Build Phases → +  New Run Script Phase*, moved **above** "Compile Sources":
-   ```sh
-   cd "$SRCROOT/.."
-   ./gradlew :shared:embedAndSignAppleFrameworkForXcode
-   ```
-   Uncheck "Based on dependency analysis". Set *Build Settings → User Script Sandboxing* to **No**.
-3. *Build Settings*:
-   - Framework Search Paths: `$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)`
-   - Other Linker Flags: `-framework Shared`
-4. *Info* (Info.plist), add:
-   - `NSLocationWhenInUseUsageDescription` = "Shows the stops near you."
-   - `CADisableMinimumFrameDurationOnPhone` = `YES` (smooth 120 Hz scrolling)
-5. Deployment target iOS 15 or later. Build and run on a simulator or device. A JDK (25) must be on the
-   `PATH` Xcode uses, or set `JAVA_HOME` in the run script.
+## First build (Mac with Xcode 16 or later, JDK 25)
+
+1. `brew install xcodegen`, then in this folder: `xcodegen` → opens as `postauto.xcodeproj`.
+2. Set your signing team (target *postauto* → *Signing & Capabilities*).
+3. Build for an iOS 17+ simulator. The pre-build script runs `./gradlew :shared:embedAndSignAppleFrameworkForXcode`
+   (JDK 25 must be on Xcode's `PATH`, or set `JAVA_HOME` in the script).
+4. If Swift reports an unknown Kotlin name: open `Shared.h` from the built framework
+   (`../shared/build/xcode-frameworks/…/Shared.framework/Headers`) and use the name it shows. The Swift-facing
+   API is deliberately small: `IosApp`, `MainViewModel` and its `watch…` functions, and `Bridge`
+   (`shared/src/iosMain/kotlin/app/postauto/presentation/SwiftBridge.kt`).
+
+## What to check on the device
+
+- **Home**: large title "postauto", grouped list. "From" opens the stop picker; with a stop chosen, departures
+  appear (offline timetable first, then "Live · hh:mm" in the section header). Pull to refresh works; "Later"
+  loads more; the star in the toolbar saves a favourite.
+- **Stop picker**: search bar always visible, results while typing; "Nearby" asks for location once, then lists
+  stops with distances ("1,4 km" in German/Italian). Swiping back from the edge returns home.
+- **Details**: tapping a departure opens a half-height sheet (drag up for full height) with the stops and a line in
+  the line's colour; "Remind me 5 min before" asks for notification permission, then shows "Reminder set".
+- **Time**: "Departure time" opens a calendar/time picker; "Now" resets.
+- **Settings**: offline timetable status, "Update now" with progress, about text.
+- **Languages**: switch the iPhone to German or Italian — every text should follow.
+- **Dark mode** and **Dynamic Type** (Settings → Accessibility → Larger Text) should look right without changes.
 
 ## How it differs from Android
 
-- **Reminders** are one local notification at departure minus the lead time. iOS gives no way to wake
-  the app at a chosen moment to check live data, so a delayed bus is not followed (Android re-checks and
-  shifts the reminder).
-- **Timetable updates** run when the app starts (if missing or older than 6 days) and from Settings →
-  "Update now". There is no background download, so there is no Wi-Fi-only switch.
+- **Reminders** are one local notification at departure minus the lead time. iOS gives no way to wake the app at a
+  chosen moment to check live data, so a delayed bus is not followed (Android re-checks and shifts the reminder).
+- **Timetable updates** run when the app starts (if missing or older than 6 days) and from Settings → "Update now".
+  There is no background download, so there is no Wi-Fi-only switch.
 - No home-screen widget.

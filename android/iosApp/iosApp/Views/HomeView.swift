@@ -1,0 +1,225 @@
+import SwiftUI
+import Shared
+
+struct HomeView: View {
+    @Environment(AppModel.self) private var model
+    @State private var showTime = false
+
+    var body: some View {
+        let s = model.state
+        List {
+            searchSection(s)
+            if !model.favorites.isEmpty { favoritesSection }
+            if model.dataStatus is TimetableStoreStatusMissing { offlineSection }
+            if s.from == nil {
+                emptyState
+            } else {
+                resultsSection(s)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle(L("app_name"))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if s.from != nil {
+                    Button { model.vm.toggleFavorite() } label: {
+                        Image(systemName: model.isFavorite ? "star.fill" : "star")
+                    }
+                    .accessibilityLabel(L(model.isFavorite ? "unsave" : "save"))
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { model.vm.open(screen: ScreenSettings.shared) } label: { Image(systemName: "gearshape") }
+                    .accessibilityLabel(L("settings"))
+            }
+        }
+        .refreshable { await refresh() }
+        .task {
+            // Live refresh every 30 s while the screen is visible (the task ends when it disappears).
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                if !Task.isCancelled { model.vm.autoRefresh() }
+            }
+        }
+        .sheet(isPresented: $showTime) { TimePickerSheet() }
+        .sheet(isPresented: Binding(get: { model.details != nil }, set: { if !$0 { model.vm.hideDetails() } })) {
+            if let d = model.details { DetailsSheet(d: d) }
+        }
+    }
+
+    private func refresh() async {
+        model.vm.refresh()
+        for _ in 0..<150 where model.state.loading {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    // MARK: sections
+
+    private func searchSection(_ s: UiState) -> some View {
+        Section {
+            stationButton(label: L("from"), station: s.from, placeholder: L("from_placeholder"), target: PickTarget.from)
+            HStack {
+                stationButton(label: L("to"), station: s.to, placeholder: L("to_placeholder"), target: PickTarget.to)
+                if s.to != nil {
+                    Button { model.vm.clearTo() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(L("clear_destination"))
+                }
+                if s.from != nil && s.to != nil {
+                    Button { model.vm.swap() } label: { Image(systemName: "arrow.up.arrow.down") }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(L("swap"))
+                }
+            }
+            Button { showTime = true } label: {
+                LabeledContent(L("departure_time")) {
+                    Text(s.time.map { Texts.day($0.date, today: model.now.date) + ", " + Texts.time($0) } ?? L("now"))
+                }
+            }
+            .foregroundStyle(.primary)
+        }
+    }
+
+    private func stationButton(label: String, station: Station?, placeholder: String, target: PickTarget) -> some View {
+        Button { model.vm.open(screen: ScreenPicker(target: target)) } label: {
+            LabeledContent(label) {
+                Text(station?.name ?? placeholder)
+                    .foregroundStyle(station == nil ? .secondary : .primary)
+                    .lineLimit(1)
+            }
+        }
+        .foregroundStyle(.primary)
+    }
+
+    private var favoritesSection: some View {
+        Section(L("favorites")) {
+            ForEach(model.favorites, id: \.key) { f in
+                Button { model.vm.openFavorite(f: f) } label: {
+                    Label(f.from.name + (f.to.map { " → " + $0.name } ?? ""), systemImage: "star.fill")
+                }
+                .foregroundStyle(.primary)
+            }
+            .onDelete { idx in idx.map { model.favorites[$0] }.forEach { model.vm.removeFavorite(f: $0) } }
+        }
+    }
+
+    private var offlineSection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(L("offline_missing_title")).font(.headline)
+                if let p = model.dataProgress {
+                    Text(L(p.phase == TimetableStorePhase.downloading ? "offline_downloading" : "offline_importing"))
+                        .font(.subheadline)
+                    if let f = p.fraction { ProgressView(value: f.floatValue) } else { ProgressView() }
+                } else {
+                    Text(L("offline_missing_body")).font(.subheadline).foregroundStyle(.secondary)
+                    Button(L("download_now")) { model.vm.downloadTimetable() }.buttonStyle(.bordered)
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    @ViewBuilder private var emptyState: some View {
+        Section {
+            ContentUnavailableView(L("empty_title"), systemImage: "bus", description: Text(L("empty_body")))
+            Button { model.locator.locate(model.vm, pickFor: PickTarget.from) } label: {
+                if model.nearby is NearbyStateLocating {
+                    Label { Text(L("nearby_locating")) } icon: { ProgressView() }
+                } else {
+                    Label(L("nearest_stop"), systemImage: "location.fill")
+                }
+            }
+            if let failed = model.nearby as? NearbyStateFailed {
+                Text(Texts.nearbyProblem(failed.reason)).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        if !model.recents.isEmpty {
+            Section(L("recent")) {
+                ForEach(model.recents, id: \.id) { st in
+                    Button { model.vm.pick(target: PickTarget.from, station: st) } label: {
+                        StationRow(station: st, symbol: "clock.arrow.circlepath")
+                    }
+                    .foregroundStyle(.primary)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func resultsSection(_ s: UiState) -> some View {
+        let validTo = (model.dataStatus as? TimetableStoreStatusReady)?.validTo
+        let noticeLines = Set(s.notices.flatMap { $0.lines })
+        Section {
+            if let p = s.problem {
+                problem(p)
+            }
+            if !s.notices.isEmpty {
+                DisclosureGroup(L("notices", Int64(s.notices.count))) {
+                    ForEach(Array(s.notices.enumerated()), id: \.offset) { _, n in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(n.title).font(.subheadline.weight(.semibold))
+                            Text(n.text).font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            if s.loading && s.departures.isEmpty && s.connections.isEmpty {
+                HStack { Spacer(); ProgressView(); Spacer() }.padding()
+            }
+            if s.to == nil {
+                ForEach(Array(s.departures.enumerated()), id: \.offset) { _, d in
+                    Button { model.vm.showDetails(d: d) } label: {
+                        DepartureRow(d: d, now: model.now, live: model.live, notice: noticeLines.contains(d.line))
+                    }
+                    .foregroundStyle(.primary)
+                }
+            } else {
+                ForEach(Array(s.connections.enumerated()), id: \.offset) { _, c in
+                    Button { model.vm.showDetails(c: c) } label: {
+                        ConnectionRow(c: c, now: model.now, live: model.live, notice: c.legs.contains { $0.line.map(noticeLines.contains) ?? false })
+                    }
+                    .foregroundStyle(.primary)
+                }
+            }
+            let empty = s.departures.isEmpty && s.connections.isEmpty
+            if !s.loading && empty && s.problem == nil && s.source != nil {
+                Text(L(s.to == nil ? "no_departures" : "no_connections")).foregroundStyle(.secondary)
+            }
+            if !empty {
+                HStack {
+                    Spacer()
+                    if s.loadingMore { ProgressView() } else { Button(L("later")) { model.vm.loadMore() } }
+                    Spacer()
+                }
+            }
+        } header: {
+            HStack {
+                Text(L(s.to == nil ? "departures" : "connections"))
+                Spacer()
+                if let src = Texts.source(s, validTo: validTo) {
+                    HStack(spacing: 4) {
+                        if model.live { Circle().fill(s.stale ? Color.secondary : Color.onTime).frame(width: 7, height: 7) }
+                        Text(src)
+                    }
+                    .textCase(nil)
+                }
+            }
+        }
+    }
+
+    private func problem(_ p: Problem) -> some View {
+        let (title, body): (String, String?) = switch p {
+        case .noDataOffline: (L("problem_offline_title"), L("problem_offline_body"))
+        case .outOfRange: (L("problem_range_title"), L("problem_range_body"))
+        default: (L("problem_failed_title"), nil)
+        }
+        return ContentUnavailableView {
+            Label(title, systemImage: "wifi.exclamationmark")
+        } description: {
+            if let body { Text(body) }
+        } actions: {
+            Button(L("retry")) { model.vm.refresh() }.buttonStyle(.bordered)
+        }
+    }
+}

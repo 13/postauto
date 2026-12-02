@@ -1,18 +1,28 @@
 import SwiftUI
-import UIKit
 import Shared
 
-/// Hosts the shared Compose Multiplatform UI.
-struct ComposeView: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> UIViewController {
-        MainViewControllerKt.MainViewController()
+/// Navigation follows the shared view model's `screen`; the system back gesture calls `back()`.
+struct ContentView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        NavigationStack {
+            HomeView()
+                .navigationDestination(isPresented: shows { $0 is ScreenPicker }) {
+                    if let picker = model.screen as? ScreenPicker {
+                        StationPickerView(target: picker.target)
+                    }
+                }
+                .navigationDestination(isPresented: shows { $0 is ScreenSettings }) {
+                    SettingsView()
+                }
+        }
     }
 
-    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
-}
-
-struct ContentView: View {
-    var body: some View {
-        ComposeView().ignoresSafeArea(.all)
+    private func shows(_ match: @escaping (Screen) -> Bool) -> Binding<Bool> {
+        Binding(
+            get: { match(model.screen) },
+            set: { shown in if !shown && match(model.screen) { _ = model.vm.back() } }
+        )
     }
 }

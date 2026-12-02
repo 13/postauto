@@ -1,0 +1,43 @@
+# XcodeGen project: `brew install xcodegen && xcodegen` in this folder, then open postauto.xcodeproj.
+name: postauto
+options:
+  bundleIdPrefix: app.postauto
+  deploymentTarget:
+    iOS: "17.0"
+  developmentLanguage: en
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+targets:
+  postauto:
+    type: application
+    platform: iOS
+    sources:
+      - path: iosApp # Swift sources and Localizable.xcstrings (generated from ../shared/strings)
+      - path: ../shared/bundled/stations.tsv # stop names, shared with Android
+        buildPhase: resources
+    info:
+      path: iosApp/Info.plist
+      properties:
+        CFBundleDisplayName: postauto
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, de, it]
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSLocationWhenInUseUsageDescription: Shows the stops near you.
+        CADisableMinimumFrameDurationOnPhone: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.postauto
+        MARKETING_VERSION: "0.4.0"
+        CURRENT_PROJECT_VERSION: "4"
+        TARGETED_DEVICE_FAMILY: "1"
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        FRAMEWORK_SEARCH_PATHS: $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
+        OTHER_LDFLAGS: [$(inherited), -framework, Shared]
+    preBuildScripts:
+      - name: Kotlin framework
+        basedOnDependencyAnalysis: false
+        script: |
+          cd "$SRCROOT/.."
+          ./gradlew :shared:embedAndSignAppleFrameworkForXcode
