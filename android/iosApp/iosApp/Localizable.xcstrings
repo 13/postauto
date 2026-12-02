@@ -2144,6 +2144,29 @@
         }
       }
     },
+    "update_channel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fahrplan-Download"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timetable download"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download orario"
+          }
+        }
+      }
+    },
     "update_failed" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2163,6 +2186,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aggiornamento non riuscito: %1$@"
+          }
+        }
+      }
+    },
+    "update_notification" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fahrplan wird geladen…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading timetable…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scaricamento orario…"
           }
         }
       }

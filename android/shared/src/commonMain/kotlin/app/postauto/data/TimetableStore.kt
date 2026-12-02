@@ -188,6 +188,11 @@ class TimetableStore(
         }
     }
 
+    /** The download was stopped from outside (e.g. WorkManager); it will be retried. lastError is shown as plain text. */
+    fun markInterrupted() {
+        _lastError.value = "The timetable download was stopped and will be retried."
+    }
+
     /** Downloads the GTFS feed and rebuilds the database. Safe to call concurrently (second caller waits). */
     suspend fun update(force: Boolean = true, url: String = GTFS_URL) = withContext(IO) {
         mutex.withLock {
