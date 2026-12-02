@@ -34,7 +34,7 @@ The iOS app is written but **not yet built** — Swift needs a Mac (see `iosApp/
   - **One-time re-download**: the offline timetable database format changed to carry the trip/route identifiers these features need, so the first start after updating downloads the timetable again (about 70 MB).
 - **Languages**: German, Italian (stop names Italian-first), English.
 - **Backups** contain only settings and favourites; the timetable is re-downloaded. Scheduled updates skip the 70 MB download when the feed size is unchanged.
-- **Release signing**: `keystore.properties` (gitignored) points to `~/.config/postauto/release.jks`; without it the release build falls back to the debug key.
+- **Release signing**: `keystore.properties` (gitignored) points to `~/.config/postauto/release.jks`. Without it `assembleRelease`/`bundleRelease` fail ("keystore.properties missing: release builds must be signed with the release key"); the debug key is never used for release. CI passes `-Ppostauto.allowUnsignedRelease=true` to build an unsigned APK instead.
 
 ## Modules
 
