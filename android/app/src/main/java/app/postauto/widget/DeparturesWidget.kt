@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -362,8 +363,64 @@ private fun fixed(c: Color) = ColorProvider(day = c, night = c)
 private val LATE = ColorProvider(day = Color(0xFFC62828), night = Color(0xFFFF9C8A))
 private val ON_TIME = ColorProvider(day = Color(0xFF1B7F3B), night = Color(0xFF7EDC93))
 
-/** Below this height the widget shows only the next bus, large. */
+/** Below this height the widget shows only the next bus, very large. */
 private val COMPACT_HEIGHT = 110.dp
+
+/**
+ * Text sizes for one widget size. Text grows with the widget, so a bigger widget means bigger text rather than
+ * more rows. Heights are in dp and include the phone's font size setting, so large system fonts never overflow.
+ */
+/** Height of the compact layout at scale 1 (title row, big time row, "then" line), in dp. */
+private const val COMPACT_CONTENT_DP = 92f
+
+private class Sizes(size: DpSize, private val spToDp: (Float) -> Float) {
+    val compact = size.height < COMPACT_HEIGHT
+
+    /** 1.0 at ~250 dp wide; a short, wide widget (e.g. in landscape) is limited by its height so a row still fits. */
+    val scale: Float = run {
+        val byWidth = size.width.value / 250f
+        val byHeight = if (compact) {
+            (size.height.value - 12f) / (COMPACT_CONTENT_DP * spToDp(10f) / 10f)
+        } else {
+            size.height.value / 140f
+        }
+        minOf(byWidth, byHeight).coerceIn(0.75f, 1.6f)
+    }
+
+    private fun sp(base: Float) = (base * scale).sp
+
+    val title = sp(if (compact) 14f else 18f)
+    val subtitle = sp(14f)
+    val time = sp(if (compact) 32f else 22f)
+    val delay = sp(if (compact) 20f else 15f)
+    val arrival = sp(if (compact) 22f else 18f)
+    val chip = sp(if (compact) 17f else 14f)
+    val text = sp(if (compact) 17f else 16f)
+    val then = sp(15f)
+    val footer = sp(12f)
+    val message = sp(16f)
+    val icon = (if (compact) 20f else 30f).times(scale).dp
+
+    /** Height in dp of a line of text of this (unscaled) size; 1.3 × the font size, measured on a Pixel. */
+    private fun line(base: Float) = spToDp(base * scale) * 1.3f
+
+    /** Rows that fit below the header and above the footer. */
+    fun rows(height: Dp, hasTo: Boolean): Int {
+        val header = maxOf(line(18f), icon.value) + (if (hasTo) line(14f) else 0f) + 4f
+        val footer = line(12f)
+        val row = line(22f) + 6f
+        return ((height.value - 24f - header - footer) / row).toInt().coerceIn(1, 8)
+    }
+}
+
+/**
+ * sp → dp with the phone's font size setting. Android 14+ scales large fonts non-linearly, so this asks the
+ * system instead of multiplying by fontScale.
+ */
+private fun spToDp(context: Context): (Float) -> Float {
+    val dm = context.resources.displayMetrics
+    return { v -> android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, v, dm) / dm.density }
+}
 
 @Composable
 private fun WidgetContent(
@@ -386,79 +443,76 @@ private fun WidgetContent(
     }
     val colors = GlanceTheme.colors
     val size = LocalSize.current
-    val compact = size.height < COMPACT_HEIGHT
+    val z = Sizes(size, spToDp(context))
     Column(
         GlanceModifier
             .fillMaxSize()
             .background(colors.widgetBackground)
             .cornerRadius(20.dp)
-            .padding(horizontal = 14.dp, vertical = if (compact) 6.dp else 10.dp)
+            .padding(horizontal = 14.dp, vertical = if (z.compact) 6.dp else 10.dp)
             .clickable(actionStartActivity(open)),
     ) {
         if (target == null) {
-            Text(texts.tapToSetup, style = TextStyle(color = colors.onSurface, fontSize = 14.sp))
+            Text(texts.tapToSetup, style = TextStyle(color = colors.onSurface, fontSize = z.message))
             return@Column
         }
-        Header(target, loading, compact, texts)
+        Header(target, loading, z, texts)
 
         val rows = data?.upcoming(now).orEmpty()
         val live = data?.source == Source.LIVE
         if (rows.isEmpty()) {
-            Spacer(GlanceModifier.height(if (compact) 2.dp else 6.dp))
+            Spacer(GlanceModifier.height(if (z.compact) 2.dp else 6.dp))
             val message = when {
                 data != null -> texts.noDepartures
                 loading -> texts.loading
                 else -> texts.noData
             }
-            Text(message, maxLines = 2, style = TextStyle(color = colors.onSurfaceVariant, fontSize = 13.sp))
-        } else if (compact) {
-            RowLine(rows.first(), live, big = true)
+            Text(message, maxLines = 2, style = TextStyle(color = colors.onSurfaceVariant, fontSize = z.message))
+        } else if (z.compact) {
+            RowLine(rows.first(), live, z)
             val later = rows.drop(1).take(if (size.width < 200.dp) 2 else 3)
             if (later.isNotEmpty() && size.height >= 80.dp) {
                 Text(
                     texts.then(later.joinToString(" · ") { it.effective.hm() }),
                     maxLines = 1,
-                    style = TextStyle(color = colors.onSurfaceVariant, fontSize = 12.sp),
+                    style = TextStyle(color = colors.onSurfaceVariant, fontSize = z.then),
                 )
             }
         } else {
-            Spacer(GlanceModifier.height(6.dp))
-            val reserved = (if (target.toName != null) 78 else 64).dp
-            val maxRows = ((size.height - reserved) / 24.dp).toInt().coerceIn(1, 8)
-            rows.take(maxRows).forEach { r -> RowLine(r, live, big = false) }
+            Spacer(GlanceModifier.height(4.dp))
+            rows.take(z.rows(size.height, target.toName != null)).forEach { r -> RowLine(r, live, z) }
         }
 
-        if (!compact) {
+        if (!z.compact) {
             Spacer(GlanceModifier.defaultWeight())
-            Footer(data, failed, now, texts)
+            Footer(data, failed, now, z, texts)
         }
     }
 }
 
 @Composable
-private fun Header(target: WidgetTarget, loading: Boolean, compact: Boolean, texts: WidgetTexts) {
+private fun Header(target: WidgetTarget, loading: Boolean, z: Sizes, texts: WidgetTexts) {
     val colors = GlanceTheme.colors
     Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(GlanceModifier.defaultWeight()) {
-            val title = if (compact && target.toName != null) "${target.fromName} → ${target.toName}" else target.fromName
+            val title = if (z.compact && target.toName != null) "${target.fromName} → ${target.toName}" else target.fromName
             Text(
                 title,
                 maxLines = 1,
                 style = TextStyle(
-                    color = if (compact) colors.onSurfaceVariant else colors.onSurface,
+                    color = if (z.compact) colors.onSurfaceVariant else colors.onSurface,
                     fontWeight = FontWeight.Bold,
-                    fontSize = if (compact) 12.sp else 15.sp,
+                    fontSize = z.title,
                 ),
             )
-            if (!compact) {
+            if (!z.compact) {
                 target.toName?.let {
-                    Text("→ $it", maxLines = 1, style = TextStyle(color = colors.onSurfaceVariant, fontSize = 12.sp))
+                    Text("→ $it", maxLines = 1, style = TextStyle(color = colors.onSurfaceVariant, fontSize = z.subtitle))
                 }
             }
         }
-        val iconSize = if (compact) 22.dp else 28.dp
         if (loading) {
-            Box(GlanceModifier.size(iconSize).padding(4.dp), contentAlignment = Alignment.Center) {
+            Box(GlanceModifier.size(z.icon).padding(4.dp), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(GlanceModifier.fillMaxSize(), color = colors.onSurfaceVariant)
             }
         } else {
@@ -466,14 +520,14 @@ private fun Header(target: WidgetTarget, loading: Boolean, compact: Boolean, tex
                 provider = ImageProvider(R.drawable.ic_widget_refresh),
                 contentDescription = texts.refresh,
                 colorFilter = ColorFilter.tint(colors.onSurfaceVariant),
-                modifier = GlanceModifier.size(iconSize).padding(2.dp).clickable(actionRunCallback<RefreshWidgetAction>()),
+                modifier = GlanceModifier.size(z.icon).padding(2.dp).clickable(actionRunCallback<RefreshWidgetAction>()),
             )
         }
     }
 }
 
 @Composable
-private fun Footer(data: WidgetData?, failed: Boolean, now: LocalDateTime, texts: WidgetTexts) {
+private fun Footer(data: WidgetData?, failed: Boolean, now: LocalDateTime, z: Sizes, texts: WidgetTexts) {
     val colors = GlanceTheme.colors
     val (text, color: GlanceColor) = when {
         data == null -> return
@@ -482,34 +536,34 @@ private fun Footer(data: WidgetData?, failed: Boolean, now: LocalDateTime, texts
         data.isStale(now) -> texts.stale(data.fetchedAt.hm()) to colors.onSurfaceVariant
         else -> texts.live(data.fetchedAt.hm()) to ON_TIME
     }
-    Text(text, maxLines = 1, style = TextStyle(color = color, fontSize = 11.sp))
+    Text(text, maxLines = 1, style = TextStyle(color = color, fontSize = z.footer))
 }
 
 @Composable
-private fun RowLine(r: WidgetRow, live: Boolean, big: Boolean) {
+private fun RowLine(r: WidgetRow, live: Boolean, z: Sizes) {
     val colors = GlanceTheme.colors
     val context = LocalContext.current
     val strike = if (r.cancelled) TextDecoration.LineThrough else null
     val delay = r.delayMinutes?.takeIf { live && it != 0L && !r.cancelled }
-    Row(GlanceModifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(GlanceModifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         // The time the bus actually leaves (rows are in that order); the delay next to it says why it moved.
         Text(
             (if (live && !r.cancelled) r.effective else r.planned).hm(),
             style = TextStyle(
                 color = if (r.cancelled || (delay ?: 0) > 0) LATE else colors.onSurface,
                 fontWeight = FontWeight.Bold,
-                fontSize = if (big) 22.sp else 15.sp,
+                fontSize = z.time,
                 textDecoration = strike,
             ),
         )
         if (delay != null) {
             Text(
                 if (delay > 0) " +$delay" else " $delay",
-                style = TextStyle(color = if (delay > 0) LATE else ON_TIME, fontWeight = FontWeight.Bold, fontSize = if (big) 15.sp else 12.sp),
+                style = TextStyle(color = if (delay > 0) LATE else ON_TIME, fontWeight = FontWeight.Bold, fontSize = z.delay),
             )
         }
         if (r.arrival != null) {
-            Text(" → " + r.arrival.hm(), style = TextStyle(color = colors.onSurface, fontSize = if (big) 16.sp else 14.sp))
+            Text(" → " + r.arrival.hm(), style = TextStyle(color = colors.onSurface, fontWeight = FontWeight.Medium, fontSize = z.arrival))
         }
         Spacer(GlanceModifier.width(8.dp))
         Box(
@@ -518,14 +572,14 @@ private fun RowLine(r: WidgetRow, live: Boolean, big: Boolean) {
                 .cornerRadius(6.dp)
                 .padding(horizontal = 6.dp, vertical = 1.dp),
         ) {
-            Text(r.line.ifBlank { "•" }, maxLines = 1, style = TextStyle(color = fixed(Color.White), fontWeight = FontWeight.Bold, fontSize = 12.sp))
+            Text(r.line.ifBlank { "•" }, maxLines = 1, style = TextStyle(color = fixed(Color.White), fontWeight = FontWeight.Bold, fontSize = z.chip))
         }
         Spacer(GlanceModifier.width(8.dp))
         val text = if (r.transfers > 0) context.resources.getQuantityString(R.plurals.transfers, r.transfers, r.transfers) else r.text
         Text(
             text,
             maxLines = 1,
-            style = TextStyle(color = colors.onSurfaceVariant, fontSize = 13.sp, textDecoration = strike),
+            style = TextStyle(color = colors.onSurface, fontSize = z.text, textDecoration = strike),
             modifier = GlanceModifier.defaultWeight(),
         )
     }

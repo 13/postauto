@@ -16,7 +16,7 @@
         android:layout_marginBottom="6dp"
         android:text="@string/widget_preview_stop"
         android:textColor="#FF1D1B20"
-        android:textSize="15sp"
+        android:textSize="18sp"
         android:textStyle="bold" />
 
     <LinearLayout
@@ -31,7 +31,7 @@
             android:layout_height="wrap_content"
             android:text="12:04"
             android:textColor="#FF1D1B20"
-            android:textSize="15sp"
+            android:textSize="22sp"
             android:textStyle="bold"
             tools:ignore="HardcodedText" />
 
@@ -40,7 +40,7 @@
             android:layout_height="wrap_content"
             android:text=" +2"
             android:textColor="#FFC62828"
-            android:textSize="12sp"
+            android:textSize="15sp"
             android:textStyle="bold"
             tools:ignore="HardcodedText" />
 
@@ -54,7 +54,7 @@
             android:paddingVertical="1dp"
             android:text="201"
             android:textColor="#FFFFFFFF"
-            android:textSize="12sp"
+            android:textSize="14sp"
             android:textStyle="bold"
             tools:ignore="HardcodedText" />
 
@@ -66,7 +66,7 @@
             android:maxLines="1"
             android:text="@string/widget_preview_dest1"
             android:textColor="#FF49454F"
-            android:textSize="13sp" />
+            android:textSize="16sp" />
     </LinearLayout>
 
     <LinearLayout
@@ -81,7 +81,7 @@
             android:layout_height="wrap_content"
             android:text="12:12"
             android:textColor="#FF1D1B20"
-            android:textSize="15sp"
+            android:textSize="22sp"
             android:textStyle="bold"
             tools:ignore="HardcodedText" />
 
@@ -95,7 +95,7 @@
             android:paddingVertical="1dp"
             android:text="110"
             android:textColor="#FFFFFFFF"
-            android:textSize="12sp"
+            android:textSize="14sp"
             android:textStyle="bold"
             tools:ignore="HardcodedText" />
 
@@ -107,7 +107,7 @@
             android:maxLines="1"
             android:text="@string/widget_preview_dest2"
             android:textColor="#FF49454F"
-            android:textSize="13sp" />
+            android:textSize="16sp" />
     </LinearLayout>
 
     <LinearLayout
@@ -122,7 +122,7 @@
             android:layout_height="wrap_content"
             android:text="12:27"
             android:textColor="#FF1D1B20"
-            android:textSize="15sp"
+            android:textSize="22sp"
             android:textStyle="bold"
             tools:ignore="HardcodedText" />
 
@@ -136,7 +136,7 @@
             android:paddingVertical="1dp"
             android:text="R"
             android:textColor="#FFFFFFFF"
-            android:textSize="12sp"
+            android:textSize="14sp"
             android:textStyle="bold"
             tools:ignore="HardcodedText" />
 
@@ -148,6 +148,6 @@
             android:maxLines="1"
             android:text="@string/widget_preview_dest3"
             android:textColor="#FF49454F"
-            android:textSize="13sp" />
+            android:textSize="16sp" />
     </LinearLayout>
 </LinearLayout>
