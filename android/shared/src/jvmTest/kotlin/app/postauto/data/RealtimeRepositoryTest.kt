@@ -8,6 +8,7 @@ import app.postauto.core.Source
 import app.postauto.core.ZONE
 import app.postauto.core.basicIso
 import app.postauto.core.minusDays
+import app.postauto.core.minusMinutes
 import app.postauto.core.nowLocal
 import app.postauto.core.plusMinutes
 import com.russhwolf.settings.MapSettings
@@ -69,21 +70,35 @@ class RealtimeRepositoryTest {
     private val today = nowLocal().date
     private val ymd = today.basicIso()
 
-    /** Trip t1 (route r, line 221) runs daily A 10:00 → B 10:10 → C 10:20 → D 10:30; route r2 serves E → F. */
+    /** Leaves G 5–6 minutes before now (whole minutes), daily: trip t3 (route r3, line 400) G → H 30 min later. */
+    private val lateStart: LocalDateTime = run {
+        val n = nowLocal().minusMinutes(5)
+        LocalDateTime(n.date, kotlinx.datetime.LocalTime(n.hour, n.minute))
+    }
+    private val lateMinute = lateStart.hour * 60 + lateStart.minute
+
+    private fun gtfsTime(minutes: Int) = "${(minutes / 60).toString().padStart(2, '0')}:${(minutes % 60).toString().padStart(2, '0')}:00"
+
+    /**
+     * Trip t1 (route r, line 221) runs daily A 10:00 → B 10:10 → C 10:20 → D 10:30; route r2 serves E → F;
+     * route r3 serves G → H (see [lateStart]).
+     */
     private val gtfs: ByteArray = run {
         val ymdOf = { d: LocalDate -> d.basicIso() }
         val files = mapOf(
             "stops.txt" to "stop_id,stop_name,stop_lat,stop_lon\n" +
                 "it:1:1:0:1,A,46.1,11.1\nit:1:2:0:1,B,46.2,11.2\nit:1:3:0:1,C,46.3,11.3\nit:1:4:0:1,D,46.4,11.4\n" +
-                "it:1:5:0:1,E,46.5,11.5\nit:1:6:0:1,F,46.6,11.6",
-            "routes.txt" to "route_id,route_short_name,route_type\nr,221,3\nr2,300,3",
+                "it:1:5:0:1,E,46.5,11.5\nit:1:6:0:1,F,46.6,11.6\nit:1:7:0:1,G,46.7,11.7\nit:1:8:0:1,H,46.8,11.8",
+            "routes.txt" to "route_id,route_short_name,route_type\nr,221,3\nr2,300,3\nr3,400,3",
             "calendar.txt" to "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
                 "D,1,1,1,1,1,1,1,${ymdOf(today.minusDays(1))},${ymdOf(LocalDate(today.year + 1, today.month, 1))}",
-            "trips.txt" to "route_id,service_id,trip_id,trip_headsign\nr,D,t1,D\nr2,D,t2,F",
+            "trips.txt" to "route_id,service_id,trip_id,trip_headsign\nr,D,t1,D\nr2,D,t2,F\nr3,D,t3,H",
             "stop_times.txt" to "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
                 "t1,10:00:00,10:00:00,it:1:1:0:1,1\nt1,10:10:00,10:10:00,it:1:2:0:1,2\n" +
                 "t1,10:20:00,10:20:00,it:1:3:0:1,3\nt1,10:30:00,10:30:00,it:1:4:0:1,4\n" +
-                "t2,11:00:00,11:00:00,it:1:5:0:1,1\nt2,11:30:00,11:30:00,it:1:6:0:1,2",
+                "t2,11:00:00,11:00:00,it:1:5:0:1,1\nt2,11:30:00,11:30:00,it:1:6:0:1,2\n" +
+                "t3,${gtfsTime(lateMinute)},${gtfsTime(lateMinute)},it:1:7:0:1,1\n" +
+                "t3,${gtfsTime(lateMinute + 30)},${gtfsTime(lateMinute + 30)},it:1:8:0:1,2",
         )
         ByteArrayOutputStream().also { bo ->
             ZipOutputStream(bo).use { z -> files.forEach { (n, b) -> z.putNextEntry(ZipEntry(n)); z.write((b + "\n").toByteArray()); z.closeEntry() } }
@@ -344,6 +359,39 @@ class RealtimeRepositoryTest {
         val leg = repo.connections("it:1:3", "it:1:4", at).items.first().legs.first()
         assertEquals(leg.from.depPlanned!!.plusMinutes(2), leg.from.depEstimated)
         assertEquals(leg.to.arrPlanned!!.plusMinutes(1), leg.to.arrEstimated)
+    }
+
+    private fun lateUpdate(delay: Int) = """
+        {"header":{"gtfs_realtime_version":"2.0","timestamp":${epoch(nowLocal())}},"entity":[
+          {"id":"u3","trip_update":{"trip":{"trip_id":"t3","route_id":"r3","start_date":"${lateStart.date.basicIso()}"},
+            "stop_time_update":[{"stop_sequence":1,"stop_id":"it:1:7:0:1","departure":{"delay":$delay}}]}}]}
+    """
+
+    @Test fun backupDelaysKeepLateBusOnNowBoard() = runBlocking {
+        bodies["XML_DM_REQUEST"] = null
+        bodies["XML_TRIP_REQUEST2"] = null
+        bodies["trip-updates"] = lateUpdate(480)
+        val b = repo.departures("it:1:7", null)
+        val late = b.items.first() // due 5 min ago, leaves in about 3: first by estimated time
+        assertEquals(lateStart, late.planned)
+        assertEquals(lateStart.plusMinutes(8), late.estimated)
+        assertNotNull(b.delaysAt)
+        assertEquals(b.items.sortedBy { it.effective }, b.items)
+        val c = repo.connections("it:1:7", "it:1:8", null)
+        assertEquals(lateStart, c.items.first().departure.planned)
+        assertEquals(lateStart.plusMinutes(8), c.items.first().departure.depEstimated)
+    }
+
+    @Test fun noBackupDelaysNowBoardUnchanged() = runBlocking {
+        bodies["XML_DM_REQUEST"] = null
+        bodies["XML_TRIP_REQUEST2"] = null
+        bodies["trip-updates"] = tripUpdates(120, epoch(nowLocal())) // t1 only: nothing for G
+        val b = repo.departures("it:1:7", null)
+        assertNull(b.delaysAt)
+        assertTrue(b.items.none { it.planned == lateStart })
+        assertEquals(repo.offlineDepartures("it:1:7", null).items, b.items)
+        val c = repo.connections("it:1:7", "it:1:8", null)
+        assertTrue(c.items.none { it.departure.planned == lateStart })
     }
 
     @Test fun backupDelaysFeedDownLeavesBoard() = runBlocking {

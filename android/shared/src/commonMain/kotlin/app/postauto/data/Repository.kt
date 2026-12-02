@@ -237,6 +237,12 @@ class Repository(
         const val LIVE_DEADLINE_MS = 10_000L
         const val TRIP_UPDATES_DEADLINE_MS = 5_000L
         val VEHICLE_CACHE = 20.seconds
+        /** One trip-updates download (or failure) serves all boards for this long. */
+        val TRIP_UPDATES_CACHE = 60.seconds
+        /** A board shown first from the timetable reuses delays this old, so a 30 s refresh does not drop them. */
+        val TRIP_UPDATES_REUSE = 120.seconds
+        /** How far back a "now" board with delays looks for buses that are late enough to still be ahead. */
+        const val LATE_LOOKBACK_MINUTES = 30L
     }
 
     // ---------------------------------------------------------------- combined (one shot: "load more", widget)
@@ -251,10 +257,10 @@ class Repository(
         }
 
     suspend fun departures(stationId: String, at: LocalDateTime?, limit: Int = 40): Board<Departure> =
-        liveElseOffline({ liveDepartures(stationId, at, limit) }, { withBackupDelays(offlineDepartures(stationId, at, limit)) })
+        liveElseOffline({ liveDepartures(stationId, at, limit) }, { backupDepartures(stationId, at, limit) })
 
     suspend fun connections(fromId: String, toId: String, at: LocalDateTime?): Board<Connection> =
-        liveElseOffline({ liveConnections(fromId, toId, at) }, { withBackupDelays(offlineConnections(fromId, toId, at)) })
+        liveElseOffline({ liveConnections(fromId, toId, at) }, { backupConnections(fromId, toId, at) })
 
     /** Stops near a position with their distance in metres; null without an offline timetable (no coordinates). */
     suspend fun nearby(lat: Double, lon: Double): List<Pair<Station, Int>>? = withContext(IO) {
@@ -352,63 +358,135 @@ class Repository(
         }
     }
 
+    private val tripUpdatesMutex = Mutex()
+    /** Last download attempt; a null feed is a failure, also kept for [TRIP_UPDATES_CACHE] (no retry per refresh). */
+    private var tripUpdatesCache: Pair<TimeSource.Monotonic.ValueTimeMark, Feed<TripUpdate>?>? = null
+    @kotlin.concurrent.Volatile
+    private var lastTripUpdates: Pair<TimeSource.Monotonic.ValueTimeMark, Feed<TripUpdate>>? = null
+
+    /** The trip-updates feed (~240 KB), downloaded at most once per [TRIP_UPDATES_CACHE]. */
+    private suspend fun tripUpdates(): Feed<TripUpdate>? = tripUpdatesMutex.withLock {
+        tripUpdatesCache?.let { (mark, feed) -> if (mark.elapsedNow() < TRIP_UPDATES_CACHE) return@withLock feed }
+        val feed = fetchRealtime("trip updates", TRIP_UPDATES_DEADLINE_MS) { realtime.tripUpdates() }
+        val mark = TimeSource.Monotonic.markNow()
+        tripUpdatesCache = mark to feed
+        if (feed != null) lastTripUpdates = mark to feed
+        feed
+    }
+
+    /** The last trip-updates feed if it was downloaded within [TRIP_UPDATES_REUSE]; never downloads. */
+    private fun recentTripUpdates(): Feed<TripUpdate>? =
+        lastTripUpdates?.let { (mark, feed) -> feed.takeIf { mark.elapsedNow() < TRIP_UPDATES_REUSE } }
+
     /** Trip updates for an offline board, or null when they cannot help (offline, no timetable ids, empty board). */
     private suspend fun tripUpdatesFor(b: Board<*>): Feed<TripUpdate>? {
-        if (b.items.isEmpty() || !isOnline() || store.read { it.hasRealtimeIds } != true) return null
-        return fetchRealtime("trip updates", TRIP_UPDATES_DEADLINE_MS) { realtime.tripUpdates() }
+        if (b.items.isEmpty() || !isOnline() || withContext(IO) { store.read { it.hasRealtimeIds } } != true) return null
+        return tripUpdates()
     }
 
     private fun LocalDateTime.plus(d: RtDelay): LocalDateTime? = d.delaySeconds?.let { plusSeconds(it.toLong()) }
 
+    /** [d] with its GTFS-RT delay or cancellation, or null when the feed has nothing for it. */
+    private fun OfflineTimetable.delayed(d: Departure, feed: Feed<TripUpdate>): Departure? {
+        val r = resolve(d.offlineRef, d.stationId, d.line, d.mode, d.planned) ?: return null
+        val delay = delayAt(r.key, r.ref.fromSeq, feed) ?: return null
+        val estimated = d.planned.plus(delay)
+        if (!delay.cancelled && estimated == null) return null
+        return d.copy(estimated = estimated ?: d.estimated, tracked = true, cancelled = d.cancelled || delay.cancelled)
+    }
+
+    /** Each ride leg's boarding stop, and its arrival when the leg's alighting stop is known; null when nothing applied. */
+    private fun OfflineTimetable.delayed(c: Connection, feed: Feed<TripUpdate>): Connection? {
+        var changed = false
+        val legs = c.legs.map { leg ->
+            val r = resolve(leg.offlineRef, leg.from.stationId, leg.line, leg.mode, leg.from.depPlanned) ?: return@map leg
+            val dep = delayAt(r.key, r.ref.fromSeq, feed)
+            val arr = r.ref.toSeq?.let { delayAt(r.key, it, feed, arrival = true) }
+            val depAt = dep?.let { leg.from.depPlanned?.plus(it) }
+            val arrAt = arr?.let { leg.to.arrPlanned?.plus(it) }
+            val cancelled = dep?.cancelled == true || arr?.cancelled == true
+            if (!cancelled && depAt == null && arrAt == null) return@map leg
+            changed = true
+            leg.copy(
+                from = if (depAt != null) leg.from.copy(depEstimated = depAt) else leg.from,
+                to = if (arrAt != null) leg.to.copy(arrEstimated = arrAt) else leg.to,
+                tracked = true,
+                cancelled = leg.cancelled || cancelled,
+            )
+        }
+        return if (changed) Connection(legs) else null
+    }
+
+    private val Connection.effectiveDeparture: LocalDateTime get() = departure.estimated ?: departure.planned ?: LocalDateTime(1970, 1, 1, 0, 0)
+
     /**
-     * Applies GTFS-RT delays and cancellations to an offline departure board (used when EFA failed).
+     * Applies GTFS-RT delays and cancellations to an offline departure board (used when EFA failed), as it is.
      * Returns [b] unchanged when nothing applied or on any failure.
      */
     suspend fun withBackupDelays(b: Board<Departure>): Board<Departure> {
         val feed = tripUpdatesFor(b) ?: return b
-        return applyDelays(b, feed) { tt, d ->
-            val r = tt.resolve(d.offlineRef, d.stationId, d.line, d.mode, d.planned) ?: return@applyDelays null
-            val delay = delayAt(r.key, r.ref.fromSeq, feed) ?: return@applyDelays null
-            val estimated = d.planned.plus(delay)
-            if (!delay.cancelled && estimated == null) return@applyDelays null
-            d.copy(estimated = estimated ?: d.estimated, tracked = true, cancelled = d.cancelled || delay.cancelled)
-        }
+        return applyDelays(b, feed, earlier = null, effective = { it.effective }) { tt, d -> tt.delayed(d, feed) }
     }
 
-    /** Same for connections: each ride leg's boarding stop, and its arrival when the leg's alighting stop is known. */
     @JvmName("withBackupDelaysConnections")
     suspend fun withBackupDelays(b: Board<Connection>): Board<Connection> {
         val feed = tripUpdatesFor(b) ?: return b
-        return applyDelays(b, feed) { tt, c ->
-            var changed = false
-            val legs = c.legs.map { leg ->
-                val r = tt.resolve(leg.offlineRef, leg.from.stationId, leg.line, leg.mode, leg.from.depPlanned) ?: return@map leg
-                val dep = delayAt(r.key, r.ref.fromSeq, feed)
-                val arr = r.ref.toSeq?.let { delayAt(r.key, it, feed, arrival = true) }
-                val depAt = dep?.let { leg.from.depPlanned?.plus(it) }
-                val arrAt = arr?.let { leg.to.arrPlanned?.plus(it) }
-                val cancelled = dep?.cancelled == true || arr?.cancelled == true
-                if (!cancelled && depAt == null && arrAt == null) return@map leg
-                changed = true
-                leg.copy(
-                    from = if (depAt != null) leg.from.copy(depEstimated = depAt) else leg.from,
-                    to = if (arrAt != null) leg.to.copy(arrEstimated = arrAt) else leg.to,
-                    tracked = true,
-                    cancelled = leg.cancelled || cancelled,
-                )
-            }
-            if (changed) Connection(legs) else null
-        }
+        return applyDelays(b, feed, earlier = null, effective = { it.effectiveDeparture }) { tt, c -> tt.delayed(c, feed) }
     }
 
-    /** [apply] returns the updated item, or null when the feed had nothing for it. */
-    private suspend fun <T> applyDelays(b: Board<T>, feed: Feed<TripUpdate>, apply: (OfflineTimetable, T) -> T?): Board<T> =
+    /**
+     * The timetable board with GTFS-RT delays (EFA failed). With [cachedOnly] only a feed downloaded shortly before is
+     * used and nothing is downloaded (the first board must never wait for realtime). For "now", a bus due up to
+     * [LATE_LOOKBACK_MINUTES] ago stays on the board while its estimated time is not past; the board is then ordered by
+     * estimated time. Without any applied delay the board is exactly [offlineDepartures].
+     */
+    suspend fun backupDepartures(stationId: String, at: LocalDateTime?, limit: Int = 40, cachedOnly: Boolean = false): Board<Departure> {
+        val plain = offlineDepartures(stationId, at, limit)
+        val feed = (if (cachedOnly) recentTripUpdates() else tripUpdatesFor(plain)) ?: return plain
+        val earlier = if (at != null) null else { tt: OfflineTimetable ->
+            val cutoff = plain.fetchedAt.minusMinutes(1)
+            tt.departures(stationId, plain.fetchedAt.minusMinutes(LATE_LOOKBACK_MINUTES), limit = 200).filter { it.planned < cutoff }
+        }
+        return applyDelays(plain, feed, earlier, effective = { it.effective }) { tt, d -> tt.delayed(d, feed) }
+    }
+
+    /** Same as [backupDepartures] for connections. */
+    suspend fun backupConnections(fromId: String, toId: String, at: LocalDateTime?, cachedOnly: Boolean = false): Board<Connection> {
+        val plain = offlineConnections(fromId, toId, at)
+        val feed = (if (cachedOnly) recentTripUpdates() else tripUpdatesFor(plain)) ?: return plain
+        val earlier = if (at != null) null else { tt: OfflineTimetable ->
+            val start = plain.fetchedAt // the timetable board starts here
+            tt.connections(fromId, toId, start.minusMinutes(LATE_LOOKBACK_MINUTES), limit = 12)
+                .filter { c -> c.departure.planned.let { it != null && it < start } }
+        }
+        return applyDelays(plain, feed, earlier, effective = { it.effectiveDeparture }) { tt, c -> tt.delayed(c, feed) }
+    }
+
+    /**
+     * [apply] returns the updated item, or null when the feed had nothing for it. With [earlier] (a "now" board: the
+     * items before the board's window), those that got a delay keeping them at or after now − 1 min are added, and the
+     * board keeps only items not yet gone by [effective] time, sorted by it.
+     */
+    private suspend fun <T> applyDelays(
+        b: Board<T>,
+        feed: Feed<TripUpdate>,
+        earlier: ((OfflineTimetable) -> List<T>)?,
+        effective: (T) -> LocalDateTime,
+        apply: (OfflineTimetable, T) -> T?,
+    ): Board<T> =
         try {
             withContext(IO) {
                 store.read { tt ->
                     var any = false
                     val items = b.items.map { item -> apply(tt, item)?.also { any = true } ?: item }
-                    if (any) b.copy(items = items, delaysAt = feed.at) else b
+                    if (earlier == null) {
+                        if (any) b.copy(items = items, delaysAt = feed.at) else b
+                    } else {
+                        val cutoff = b.fetchedAt.minusMinutes(1)
+                        val late = earlier(tt).mapNotNull { apply(tt, it) }.filter { effective(it) >= cutoff }
+                        if (!any && late.isEmpty()) b
+                        else b.copy(items = (late + items).filter { effective(it) >= cutoff }.sortedBy(effective), delaysAt = feed.at)
+                    }
                 } ?: b
             }
         } catch (e: kotlinx.coroutines.CancellationException) {

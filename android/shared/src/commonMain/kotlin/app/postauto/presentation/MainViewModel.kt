@@ -311,7 +311,8 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
                 val outcome = if (to == null) {
                     loadTwoPhase(
                         liveOnScreen, repo.isOnline(),
-                        offline = { repo.offlineDepartures(from.id, s.time) },
+                        // "Now": delays downloaded by a recent refresh are applied at once (no download), so they don't flicker away.
+                        offline = { if (s.time == null) repo.backupDepartures(from.id, null, cachedOnly = true) else repo.offlineDepartures(from.id, s.time) },
                         live = { efa { repo.liveDepartures(from.id, s.time) } },
                         publish = { shownDepartures = it; publishDepartures(it) },
                         liveStarted = { _state.update { it.copy(liveLoading = true) } },
@@ -320,7 +321,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
                 } else {
                     loadTwoPhase(
                         liveOnScreen, repo.isOnline(),
-                        offline = { repo.offlineConnections(from.id, to.id, s.time) },
+                        offline = { if (s.time == null) repo.backupConnections(from.id, to.id, null, cachedOnly = true) else repo.offlineConnections(from.id, to.id, s.time) },
                         live = { efa { repo.liveConnections(from.id, to.id, s.time) } },
                         publish = { shownConnections = it; publishConnections(it) },
                         liveStarted = { _state.update { it.copy(liveLoading = true) } },
@@ -330,11 +331,11 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
                 if (outcome == LoadOutcome.Offline && efaFailed) {
                     // Only onto the same board, still on screen, of the newest load (load more may have added rows).
                     shownDepartures?.let { b ->
-                        val delayed = repo.withBackupDelays(b)
+                        val delayed = repo.backupDepartures(from.id, s.time)
                         if (delayed.delaysAt != null && generation == loadGeneration && _state.value.departures === b.items) publishDepartures(delayed)
                     }
-                    shownConnections?.let { b ->
-                        val delayed = repo.withBackupDelays(b)
+                    if (to != null) shownConnections?.let { b ->
+                        val delayed = repo.backupConnections(from.id, to.id, s.time)
                         if (delayed.delaysAt != null && generation == loadGeneration && _state.value.connections === b.items) publishConnections(delayed)
                     }
                 }

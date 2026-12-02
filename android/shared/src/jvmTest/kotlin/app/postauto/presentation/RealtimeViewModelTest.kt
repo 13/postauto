@@ -26,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
@@ -274,6 +275,43 @@ class RealtimeViewModelTest {
         assertEquals(1, count("trip-updates"))
         assertNull(vm.state.value.delaysAt)
         assertNull(vm.state.value.problem)
+    }
+
+    @Test fun nowBoardKeepsBackupDelaysAcrossRefreshes() {
+        // Delays for today's and tomorrow's run, so whichever is next from C gets one.
+        val now = epoch(nowLocal())
+        val tomorrow = today.plus(DatePeriod(days = 1)).basicIso()
+        bodies["trip-updates"] = """
+            {"header":{"gtfs_realtime_version":"2.0","timestamp":$now},"entity":[
+              {"id":"u1","trip_update":{"trip":{"trip_id":"t1","route_id":"r","start_date":"$ymd"},
+                "stop_time_update":[{"stop_sequence":2,"stop_id":"it:1:2:0:1","departure":{"delay":120}}]}},
+              {"id":"u2","trip_update":{"trip":{"trip_id":"t1","route_id":"r","start_date":"$tomorrow"},
+                "stop_time_update":[{"stop_sequence":2,"stop_id":"it:1:2:0:1","departure":{"delay":120}}]}}]}
+        """
+        vm.pick(PickTarget.FROM, Station("it:1:3", "C")) // time = now
+        scheduler.runCurrent()
+        settle { !vm.state.value.loading && !vm.state.value.liveLoading && vm.state.value.delaysAt != null }
+        assertEquals(1, count("trip-updates"))
+
+        // Every board published from here on (EFA keeps failing) must keep its delays.
+        val lost = java.util.concurrent.atomic.AtomicBoolean(false)
+        val watch = kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined).launch {
+            vm.state.collect { s -> if (s.departures.isNotEmpty() && s.delaysAt == null) lost.set(true) }
+        }
+        try {
+            repeat(2) { i ->
+                val efa = count("XML_DM_REQUEST")
+                vm.autoRefresh()
+                scheduler.runCurrent()
+                settle { count("XML_DM_REQUEST") == efa + 1 && !vm.state.value.liveLoading }
+                idle()
+                assertEquals(false, lost.get(), "refresh ${i + 1} showed the board without delays")
+            }
+        } finally {
+            watch.cancel()
+        }
+        assertEquals(1, count("trip-updates")) // cached for 60 s
+        assertNotNull(vm.state.value.delaysAt)
     }
 
     @Test fun realtimeFailureIsSilent() {
