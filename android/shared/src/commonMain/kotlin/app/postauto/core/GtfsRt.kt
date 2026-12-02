@@ -82,7 +82,6 @@ class RealtimeClient(
     private suspend fun get(feed: String): String {
         val res = http.get("$baseUrl$feed") {
             header("Accept", "application/json")
-            header("Accept-Encoding", "gzip")
         }
         if (res.status != HttpStatusCode.OK) throw IOException("GTFS-RT HTTP ${res.status.value}")
         return res.bodyAsText()
