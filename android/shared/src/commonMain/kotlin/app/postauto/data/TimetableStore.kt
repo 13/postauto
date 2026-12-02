@@ -7,6 +7,7 @@ import app.postauto.core.Sql
 import app.postauto.core.ZipArchive
 import app.postauto.core.between
 import app.postauto.core.nowLocal
+import app.postauto.core.log
 import app.postauto.core.openSql
 import app.postauto.core.sharedHttpClient
 import app.postauto.core.IO
@@ -95,7 +96,15 @@ class TimetableStore(
     var onOpened: (OfflineTimetable) -> Unit = {}
 
     suspend fun open() = withContext(IO) {
-        mutex.withLock { openLocked() }
+        mutex.withLock {
+            // Holding the mutex means no update() is running (it holds the mutex while it writes timetable.tmp.db),
+            // so any tmp file left here is an orphan of a killed process. A `!mutex.isLocked` guard would be wrong:
+            // open() itself holds the mutex, so it would never be true here. openLocked() is not used for this
+            // because update() calls it with its own tmp file already moved or deleted.
+            fs.delete(dataDir / "timetable.tmp.db")
+            fs.delete(dataDir / "timetable.tmp.db-journal")
+            openLocked()
+        }
     }
 
     private fun openLocked() {
@@ -105,27 +114,39 @@ class TimetableStore(
             _status.value = Status.Missing
             return
         }
-        try {
-            val tt = OfflineTimetable(openSql(f.toString()))
-            if (tt.meta["schema"] != GtfsImporter.SCHEMA_VERSION) {
-                tt.close()
-                fs.delete(f)
-                _status.value = Status.Missing
-                return
+        val tt = try {
+            OfflineTimetable(openSql(f.toString())).also { tt ->
+                if (tt.meta["schema"] != GtfsImporter.SCHEMA_VERSION) {
+                    tt.close()
+                    fs.delete(f)
+                    _status.value = Status.Missing
+                    return
+                }
             }
-            swap(tt)
-            _status.value = Status.Ready(
-                tt.validFrom,
-                tt.validTo,
-                tt.meta["imported_at"]?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() },
-                fs.metadataOrNull(f)?.size ?: 0L,
-            )
-            onOpened(tt)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             swap(null)
-            fs.delete(f)
+            // Only a file SQLite itself calls corrupt is deleted; a transient failure (I/O, locked, out of memory)
+            // must not destroy a good 70 MB timetable.
+            if (CORRUPT_MARKERS.any { e.message?.contains(it, ignoreCase = true) == true }) fs.delete(f)
             _status.value = Status.Missing
             _lastError.value = e.message
+            return
+        }
+        swap(tt)
+        _status.value = Status.Ready(
+            tt.validFrom,
+            tt.validTo,
+            tt.meta["imported_at"]?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() },
+            fs.metadataOrNull(f)?.size ?: 0L,
+        )
+        try {
+            onOpened(tt)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("onOpened failed: ${e.message}")
         }
     }
 
@@ -285,6 +306,7 @@ class TimetableStore(
 
     companion object {
         const val DB_NAME = "timetable.db"
+        private val CORRUPT_MARKERS = listOf("SQLITE_CORRUPT", "SQLITE_NOTADB", "malformed", "not a database")
         private const val KEY_FEED_SIZE = "feed_size"
         private const val KEY_CHECKED_AT = "checked_at"
         private const val KEY_REJECTED_SIZE = "rejected_size"

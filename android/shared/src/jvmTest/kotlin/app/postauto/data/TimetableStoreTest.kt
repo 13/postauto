@@ -253,4 +253,32 @@ class TimetableStoreTest {
         s.update(force = true)
         assertEquals(listOf("221"), s.lines())
     }
+
+    @Test fun onOpenedFailureKeepsDatabase() = runBlocking {
+        val s = store()
+        s.onOpened = { error("index") }
+        s.update(force = true)
+        assertTrue(File(dir, "data/timetable.db").exists())
+        assertTrue(s.status.value is TimetableStore.Status.Ready)
+        Unit
+    }
+
+    @Test fun garbageFileIsReplacedByMissing() = runBlocking {
+        File(dir, "data").mkdirs()
+        val db = File(dir, "data/timetable.db")
+        db.writeBytes(ByteArray(4096) { 0x41 })
+        val s = store()
+        s.open()
+        assertEquals(TimetableStore.Status.Missing, s.status.value)
+        assertFalse(db.exists())
+    }
+
+    @Test fun orphanTmpRemovedOnOpen() = runBlocking {
+        File(dir, "data").mkdirs()
+        val tmp = File(dir, "data/timetable.tmp.db").also { it.writeText("x") }
+        val jr = File(dir, "data/timetable.tmp.db-journal").also { it.writeText("x") }
+        store().open()
+        assertFalse(tmp.exists())
+        assertFalse(jr.exists())
+    }
 }
