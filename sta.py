@@ -30,6 +30,8 @@ import json
 import os
 import sqlite3
 import sys
+import threading
+import traceback
 import urllib.parse
 import urllib.request
 import zipfile
@@ -38,6 +40,10 @@ from zoneinfo import ZoneInfo
 
 GTFS_URL = "https://gtfs.api.opendatahub.com/v1/dataset/sta-time-tables/raw"
 RT_URL = "https://gtfs.api.opendatahub.com/v1/realtime/sta-time-tables/"
+RT_FEEDS = {"trip-updates", "vehicle-positions", "service-alerts"}
+MAX_LIMIT = 200
+OFFLINE_ONLY = False  # serve --offline-only: no EFA name fallback
+ACQUIRE_TIMEOUT = 1.0
 EFA_URL = "https://efa.sta.bz.it/apb/"
 TZ = ZoneInfo("Europe/Rome")
 DATA_DIR = os.environ.get("STA_DATA", os.path.join(os.path.dirname(os.path.abspath(__file__)), "data"))
@@ -226,7 +232,7 @@ def search_stops(con, q: str, limit: int = 20, online_fallback: bool = True) -> 
                       f"WHERE {where} AND (location_type IS NULL OR location_type!='1') "
                       f"GROUP BY station ORDER BY name LIMIT ?", [f"%{w}%" for w in words] + [limit]).fetchall()
     out = [dict(r) for r in res]
-    if not out and online_fallback:
+    if not out and online_fallback and not OFFLINE_ONLY:
         # GTFS names are Italian only; resolve German (or fuzzy) names via EFA and map back to station ids.
         try:
             for loc in efa_stopfinder(q)[:limit]:
@@ -372,17 +378,42 @@ def efa_departures(station: str, limit: int = 20, when: dt.datetime | None = Non
 
 
 # ---------------------------------------------------------------- HTTP API
+def clamp_limit(v: str | None, default: int) -> int:
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return default
+    return default if n < 1 else min(n, MAX_LIMIT)
+
+
+_tl = threading.local()
+
+
 class Api(BaseHTTPRequestHandler):
-    con: sqlite3.Connection | None = None  # set in serve()
+    timeout = 10  # idle/slow clients are dropped
+
+    @property
+    def con(self) -> sqlite3.Connection:
+        """Per-thread connection; reopened when `update` replaced the DB file (inode/mtime changed)."""
+        st = os.stat(DB_PATH)
+        cur = getattr(_tl, "c", None)
+        if cur is None or cur[1:] != (st.st_ino, st.st_mtime_ns):
+            if cur:
+                cur[0].close()
+            cur = _tl.c = (db(), st.st_ino, st.st_mtime_ns)
+        return cur[0]
 
     def _send(self, code, obj):
         body = json.dumps(obj, ensure_ascii=False, indent=1).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
@@ -396,16 +427,16 @@ class Api(BaseHTTPRequestHandler):
                     "/live/departures?stop=ID|NAME[&limit=N]", "/lines[?q=]", "/lines/NAME?date=[&stop=]",
                     "/trips/TRIP_ID", "/services?date=", "/realtime/{trip-updates|vehicle-positions|service-alerts}"]})
             if parts == ["stops"]:
-                return self._send(200, search_stops(con, q.get("q", ""), int(q.get("limit", 20))))
+                return self._send(200, search_stops(con, q.get("q", ""), clamp_limit(q.get("limit"), 20)))
             if parts == ["departures"]:
                 st = resolve_station(con, q["stop"])
                 day, t = parse_date(q.get("date")), parse_time(q.get("time"))
                 return self._send(200, {"station": st, "date": day.isoformat(),
-                                        "departures": departures(con, st["station"], day, t, int(q.get("limit", 20)))})
+                                        "departures": departures(con, st["station"], day, t, clamp_limit(q.get("limit"), 20))})
             if parts == ["live", "departures"]:
                 s = q["stop"]
                 sid = s if s.startswith("it:") else resolve_station(con, s)["station"]
-                return self._send(200, efa_departures(sid, int(q.get("limit", 20))))
+                return self._send(200, efa_departures(sid, clamp_limit(q.get("limit"), 20)))
             if parts == ["lines"]:
                 return self._send(200, lines(con, q.get("q")))
             if len(parts) == 2 and parts[0] == "lines":
@@ -417,19 +448,53 @@ class Api(BaseHTTPRequestHandler):
                 return self._send(200, trip(con, parts[1]))
             if parts == ["services"]:
                 return self._send(200, active_services(con, parse_date(q.get("date"))))
-            if len(parts) == 2 and parts[0] == "realtime":
+            if len(parts) == 2 and parts[0] == "realtime" and parts[1] in RT_FEEDS:
                 return self._send(200, http_json(RT_URL + parts[1]))
             self._send(404, {"error": "not found"})
         except (LookupError, KeyError, ValueError) as e:
             self._send(400, {"error": str(e)})
-        except Exception as e:
-            self._send(502, {"error": f"{type(e).__name__}: {e}"})
+        except Exception:
+            traceback.print_exc()
+            self._send(502, {"error": "upstream unavailable"})
 
 
-def serve(host: str, port: int):
-    Api.con = db()
+class BoundedThreadingHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, *a, max_threads: int = 32, **k):
+        self.slots = threading.BoundedSemaphore(max_threads)
+        super().__init__(*a, **k)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(timeout=ACQUIRE_TIMEOUT):
+            try:
+                request.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            except OSError:
+                pass
+            return self.shutdown_request(request)
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
+
+def make_server(host: str, port: int, offline_only: bool = False) -> BoundedThreadingHTTPServer:
+    global OFFLINE_ONLY
+    OFFLINE_ONLY = offline_only
+    return BoundedThreadingHTTPServer((host, port), Api)
+
+
+def serve(host: str, port: int, offline_only: bool = False):
+    srv = make_server(host, port, offline_only)
     print(f"Serving on http://{host}:{port}/", file=sys.stderr)
-    ThreadingHTTPServer((host, port), Api).serve_forever()
+    srv.serve_forever()
 
 
 # ---------------------------------------------------------------- CLI
@@ -446,6 +511,7 @@ def main(argv=None):
     p = sp.add_parser("line"); p.add_argument("name"); p.add_argument("-d", "--date"); p.add_argument("--stop")
     p = sp.add_parser("trip"); p.add_argument("trip_id")
     p = sp.add_parser("serve"); p.add_argument("--host", default="127.0.0.1"); p.add_argument("--port", type=int, default=8077)
+    p.add_argument("--offline-only", action="store_true", help="no EFA name fallback")
     a = ap.parse_args(argv)
 
     def emit(obj, fmt):
@@ -457,7 +523,7 @@ def main(argv=None):
     if a.cmd == "update":
         return update(a.shapes, zip_path=a.zip)
     if a.cmd == "serve":
-        return serve(a.host, a.port)
+        return serve(a.host, a.port, a.offline_only)
     con = db()
     try:
         if a.cmd == "stops":

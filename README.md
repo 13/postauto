@@ -34,6 +34,7 @@ Station IDs are shared by GTFS and EFA. `it:22021:210` is Meran Bahnhof, and its
 
 ```sh
 ./sta.py serve --port 8077      # binds to 127.0.0.1; use --host 0.0.0.0 for LAN
+./sta.py serve --offline-only   # no EFA name fallback (stop search stays local)
 ```
 
 | Endpoint | |
@@ -46,7 +47,7 @@ Station IDs are shared by GTFS and EFA. `it:22021:210` is Meran Bahnhof, and its
 | `GET /lines/211?date=2026-12-20&stop=it:22021:210` | all trips of a line on a date |
 | `GET /trips/<trip_id>` | stop list with times + coordinates |
 | `GET /services?date=…` | active service_ids |
-| `GET /realtime/{trip-updates,vehicle-positions,service-alerts}` | GTFS-RT passthrough |
+| `GET /realtime/{trip-updates,vehicle-positions,service-alerts}` | GTFS-RT passthrough; only these three feeds, anything else is 404 |
 
 `stop` accepts a station ID, a stop ID or a name. `date` accepts `YYYY-MM-DD`, `today` or `tomorrow`.
 
@@ -55,5 +56,5 @@ Station IDs are shared by GTFS and EFA. `it:22021:210` is Meran Bahnhof, and its
 The feed changes, for example with the yearly timetable change in mid-December and holiday exceptions. Re-run `./sta.py update` weekly, e.g. from cron:
 
 ```
-0 4 * * 1  /home/ben/repo/postauto/sta.py update
+0 4 * * 1  $HOME/repo/postauto/sta.py update
 ```
