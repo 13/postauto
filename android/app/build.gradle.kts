@@ -81,8 +81,10 @@ android {
 // A release build must be signed with the release key. CI opts out with -Ppostauto.allowUnsignedRelease=true
 // (unsigned APK).
 if (keystoreProps == null && findProperty("postauto.allowUnsignedRelease") != "true") {
-    tasks.matching { it.name in setOf("assembleRelease", "bundleRelease", "packageRelease") }.configureEach {
-        doFirst { throw GradleException("keystore.properties missing: release builds must be signed with the release key") }
+    gradle.taskGraph.whenReady {
+        if (allTasks.any { it.project == project && it.name in setOf("assembleRelease", "bundleRelease", "packageRelease") }) {
+            throw GradleException("keystore.properties missing: release builds must be signed with the release key")
+        }
     }
 }
 
