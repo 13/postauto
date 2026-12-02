@@ -101,4 +101,15 @@ class WidgetModelTest {
         assertNull(WidgetData.decode("{}"))
         assertNull(WidgetData.decode("not json"))
     }
+
+    @Test
+    fun liveFetchSkippedWhileScreenOffUnlessHourOld() {
+        assertEquals(
+            listOf(true, true, false, true, true),
+            listOf(
+                shouldFetchLive(true, null), shouldFetchLive(true, 5), shouldFetchLive(false, 5),
+                shouldFetchLive(false, 60), shouldFetchLive(false, null),
+            ),
+        )
+    }
 }

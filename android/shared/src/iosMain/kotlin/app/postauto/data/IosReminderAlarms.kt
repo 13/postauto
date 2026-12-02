@@ -1,11 +1,11 @@
 package app.postauto.data
 
 import app.postauto.core.hm
-import app.postauto.core.between
+import app.postauto.core.secondsUntil
 import app.postauto.core.minusMinutes
-import app.postauto.core.nowLocal
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlin.time.Clock
 import kotlinx.datetime.LocalDateTime
 import app.postauto.presentation.reminderBody
 import platform.Foundation.NSBundle
@@ -66,7 +66,7 @@ class IosReminderAlarms(private val scope: CoroutineScope) : ReminderAlarms {
                 setSound(UNNotificationSound.defaultSound)
             }
             // Same identifier = replaces an earlier request for this trip.
-            val seconds = at?.let { between(nowLocal(), it).inWholeSeconds } ?: 0
+            val seconds = at?.let { secondsUntil(Clock.System.now(), it) } ?: 0L
             val trigger = UNTimeIntervalNotificationTrigger.triggerWithTimeInterval(maxOf(1L, seconds).toDouble(), repeats = false)
             center.addNotificationRequest(UNNotificationRequest.requestWithIdentifier(r.key, content, trigger), withCompletionHandler = null)
         }

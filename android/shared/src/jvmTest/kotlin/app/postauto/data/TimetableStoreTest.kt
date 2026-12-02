@@ -1,17 +1,23 @@
 package app.postauto.data
 
+import app.postauto.core.FeedRejected
 import app.postauto.core.nowLocal
+import kotlinx.datetime.minus
+import kotlinx.datetime.plus
 import app.postauto.core.openSql
 import com.russhwolf.settings.MapSettings
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.writeFully
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.io.IOException
@@ -33,11 +39,12 @@ import java.util.zip.ZipOutputStream
 class TimetableStoreTest {
     @TempDir lateinit var dir: File
 
+    private val ymd = { d: kotlinx.datetime.LocalDate -> "%04d%02d%02d".format(d.year, d.month.ordinal + 1, d.day) }
+
     /** One daily trip Tirolo → Merano, valid for a year from today. */
-    private val feed: ByteArray = run {
+    private fun baseFiles(): Map<String, String> {
         val from = nowLocal().date
-        val ymd = { d: kotlinx.datetime.LocalDate -> "%04d%02d%02d".format(d.year, d.month.ordinal + 1, d.day) }
-        val files = mapOf(
+        return mapOf(
             "stops.txt" to "stop_id,stop_name,stop_lat,stop_lon\nit:1:10:0:1,\"Tirolo, Autostazione\",46.69,11.17\nit:1:20:0:1,\"Merano, Stazione\",46.67,11.15",
             "routes.txt" to "route_id,route_short_name,route_type\nr,221,3",
             "calendar.txt" to "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
@@ -45,10 +52,13 @@ class TimetableStoreTest {
             "trips.txt" to "route_id,service_id,trip_id,trip_headsign\nr,D,t1,Merano",
             "stop_times.txt" to "trip_id,arrival_time,departure_time,stop_id,stop_sequence\nt1,23:50:00,23:50:00,it:1:10:0:1,1\nt1,24:10:00,24:10:00,it:1:20:0:1,2",
         )
-        ByteArrayOutputStream().also { bo ->
-            ZipOutputStream(bo).use { z -> files.forEach { (n, b) -> z.putNextEntry(ZipEntry(n)); z.write((b + "\n").toByteArray()); z.closeEntry() } }
-        }.toByteArray()
     }
+
+    private fun feed(files: Map<String, String>): ByteArray = ByteArrayOutputStream().also { bo ->
+        ZipOutputStream(bo).use { z -> files.forEach { (n, b) -> z.putNextEntry(ZipEntry(n)); z.write((b + "\n").toByteArray()); z.closeEntry() } }
+    }.toByteArray()
+
+    private var feed: ByteArray = feed(baseFiles())
 
     private val requests = mutableListOf<HttpMethod>()
     private val http = HttpClient(MockEngine { req ->
@@ -102,6 +112,30 @@ class TimetableStoreTest {
         assertEquals(null, store.progress.value)
     }
 
+    /** The shared client's 20 s request deadline must not cut the (much longer) timetable download. */
+    @Test fun downloadLongerThanTheRequestDeadlineCompletes() = runBlocking {
+        val body = feed
+        val slow = HttpClient(MockEngine { req ->
+            if (req.method == HttpMethod.Head) return@MockEngine respond(ByteArray(0), HttpStatusCode.OK)
+            val channel = ByteChannel()
+            kotlinx.coroutines.GlobalScope.launch {
+                val step = body.size / 10 + 1
+                body.asList().chunked(step).forEach { chunk ->
+                    channel.writeFully(chunk.toByteArray()); channel.flush()
+                    delay(100) // well below the stall guard, ~1 s in total
+                }
+                channel.close()
+            }
+            respond(channel, HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, body.size.toString()))
+        }) {
+            install(HttpTimeout) { requestTimeoutMillis = 300 } // as in sharedHttpClient, but short
+        }
+        val store = TimetableStore(dir.path.toPath() / "data", dir.path.toPath() / "cache", settings, http = slow, stallTimeout = 2.seconds)
+        withTimeout(10.seconds) { store.update(force = true) }
+        assertTrue(store.status.value is TimetableStore.Status.Ready)
+        Unit
+    }
+
     /** A widget or screen querying while an update swaps the database must never see a closed connection. */
     @Test fun queriesDuringUpdatesNeverFail() = runBlocking {
         val s = store()
@@ -148,5 +182,224 @@ class TimetableStoreTest {
         s.update(force = false)
         assertTrue(HttpMethod.Get in requests, "downloads although the feed size is unchanged")
         assertFalse(s.needsRealtimeIds)
+    }
+
+    private val midnight get() = kotlinx.datetime.LocalDateTime(nowLocal().date, kotlinx.datetime.LocalTime(0, 0))
+    private fun TimetableStore.lines() = read { tt -> tt.departures("it:1:10", midnight, 1).map { it.line } }
+
+    /** Imports the good feed, then offers [bad] and expects it to be rejected with the old timetable intact. */
+    private suspend fun rejected(bad: Map<String, String>): Pair<TimetableStore, FeedRejected> {
+        val s = store()
+        s.update(force = true)
+        feed = feed(bad)
+        val e = assertThrows<FeedRejected> { s.update(force = true) }
+        assertEquals(listOf("221"), s.lines(), "old timetable is kept")
+        assertEquals(e.message, s.lastError.value)
+        return s to e
+    }
+
+    @Test fun missingStopsKeepsOldTimetable() = runBlocking {
+        val (s, _) = rejected(baseFiles() - "stops.txt")
+        assertTrue(s.lastError.value!!.contains("stops.txt"))
+    }
+
+    @Test fun renamedColumnRejected() = runBlocking {
+        val files = baseFiles().toMutableMap()
+        files["stop_times.txt"] = files["stop_times.txt"]!!.replaceFirst("stop_id", "stopid")
+        val (_, e) = rejected(files)
+        assertTrue(e.message!!.contains("stop_times.txt") && e.message!!.contains("stop_id"))
+    }
+
+    private fun meta(vararg kv: Pair<String, String>) =
+        openSql((dir.path.toPath() / "data" / TimetableStore.DB_NAME).toString()).use { db ->
+            kv.forEach { (k, v) -> db.execute("INSERT OR REPLACE INTO meta VALUES('$k','$v')") }
+        }
+
+    /** Imports the good feed, pretends it had [rows] stop times (and [extra] meta), reopens, then switches to a 2-row feed. */
+    private suspend fun storeWithBigHistory(vararg extra: Pair<String, String>): TimetableStore {
+        store().update(force = true)
+        meta("st_rows" to "1000", *extra)
+        return store().also { it.open() }
+    }
+
+    @Test fun shrunkFeedRejected() = runBlocking {
+        val s = storeWithBigHistory()
+        val e = assertThrows<FeedRejected> { s.update(force = true) }
+        assertEquals(listOf("221"), s.lines())
+        assertTrue(s.lastError.value!!.contains("shrank"), s.lastError.value)
+        assertEquals(e.message, s.lastError.value)
+    }
+
+    /**
+     * "Will be retried" describes the stopped download, not the next one: it goes as soon as the next update starts, so
+     * a retry that then fails shows its own error rather than a stale "interrupted".
+     */
+    @Test fun interruptedFlagIsClearedWhenTheNextUpdateStartsEvenIfItFails() = runBlocking {
+        val s = store()
+        s.update(force = true)
+        assertEquals(false, s.interrupted.value)
+        s.markInterrupted()
+        assertEquals(true, s.interrupted.value)
+        feed = feed(baseFiles() - "stops.txt")
+        assertThrows<FeedRejected> { s.update(force = true) }
+        assertEquals(false, s.interrupted.value)
+        assertNotNull(s.lastError.value)
+    }
+
+    @Test fun shrunkFeedAcceptedWhenCurrentExpired() = runBlocking {
+        val s = storeWithBigHistory("valid_to" to "20200101")
+        s.update(force = true)
+        assertEquals(listOf("221"), s.lines())
+        assertEquals(null, s.lastError.value)
+    }
+
+    @Test fun shrunkFeedAcceptedOnThirdAttempt() = runBlocking {
+        val s = storeWithBigHistory()
+        repeat(2) { assertThrows<FeedRejected> { s.update(force = true) } }
+        s.update(force = true)
+        assertEquals(null, s.lastError.value)
+        // Success resets the lockout: a later shrink is rejected again.
+        meta("st_rows" to "1000")
+        val again = store().also { it.open() }
+        assertThrows<FeedRejected> { again.update(force = true) }
+        Unit
+    }
+
+    @Test fun rejectedFeedNotDownloadedAgainAutomatically() = runBlocking {
+        store().update(force = true)
+        meta("imported_at" to "2020-01-01T00:00:00") // stale, so scheduled updates reach the server
+        val s = store().also { it.open() }
+        feed = feed(baseFiles() - "stops.txt")
+        assertThrows<FeedRejected> { s.update(force = true) }
+        requests.clear()
+        s.update(force = false)
+        assertEquals(listOf(HttpMethod.Head), requests, "only the size check, no second download")
+        assertThrows<FeedRejected> { s.update(force = true) } // a user update still tries
+        Unit
+    }
+
+    /**
+     * After a rejection the provider may keep serving the same file until the current timetable has expired: the
+     * remembered rejected size must not then keep the scheduled update from replacing an expired timetable.
+     */
+    @Test fun rememberedRejectedSizeIgnoredOnceCurrentExpired() = runBlocking {
+        store().update(force = true)
+        meta("valid_to" to "20200101")
+        settings.putLong("feed_size", feed.size + 1L) // the installed feed differed from what the server offers now
+        settings.putLong("rejected_size", feed.size.toLong())
+        settings.putLong("shrink_size", feed.size.toLong()) // rejected for shrinking: no shrink check once expired
+        settings.putInt("shrink_rejects", 1)
+        val s = store().also { it.open() }
+        assertTrue(s.isStale(), "an expired timetable is stale however recently it was imported")
+        requests.clear()
+        s.update(force = false)
+        assertEquals(1, requests.count { it == HttpMethod.Get }, "downloads the feed")
+        assertEquals(listOf("221"), s.lines())
+        val ready = s.status.value as TimetableStore.Status.Ready
+        assertTrue(ready.validTo!! >= nowLocal().date, "the new timetable is installed")
+        Unit
+    }
+
+    /**
+     * A feed rejected for anything but shrinking (expired, missing file) fails the same way however old the current
+     * timetable is: with both expired, a scheduled update must stay a size check, not a 70 MB download each time.
+     */
+    @Test fun expiredFeedRejectionStillSkippedWhenCurrentExpired() = runBlocking {
+        store().update(force = true)
+        meta("valid_to" to "20200101")
+        settings.putLong("feed_size", feed.size + 1L)
+        settings.putLong("rejected_size", feed.size.toLong()) // no shrink_size: an expired or structural rejection
+        val s = store().also { it.open() }
+        requests.clear()
+        s.update(force = false)
+        assertEquals(listOf(HttpMethod.Head), requests, "only the size check, no download")
+    }
+
+    /**
+     * A size once rejected for shrinking, downloaded again by the expiry bypass and now rejected for another reason
+     * (here: the feed itself expired), must lose the bypass: otherwise every scheduled update downloads it again.
+     */
+    @Test fun shrinkThenExpiredRejectionOfSameSizeStopsDownloading() = runBlocking {
+        store().update(force = true)
+        meta("valid_to" to "20200101")
+        val yesterday = nowLocal().date.minus(1, kotlinx.datetime.DateTimeUnit.DAY)
+        val files = baseFiles().toMutableMap()
+        files["calendar.txt"] = "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
+            "D,1,1,1,1,1,1,1,20200101,${ymd(yesterday)}"
+        feed = feed(files)
+        settings.putLong("feed_size", feed.size + 1L)
+        settings.putLong("rejected_size", feed.size.toLong()) // size S, earlier rejected for shrinking
+        settings.putLong("shrink_size", feed.size.toLong())
+        settings.putInt("shrink_rejects", 1)
+        val s = store().also { it.open() }
+        requests.clear()
+        val e = assertThrows<FeedRejected> { s.update(force = false) }
+        assertTrue(e.message!!.contains("expired"), e.message)
+        val second = runCatching { s.update(force = false) }
+        assertEquals(listOf(HttpMethod.Head, HttpMethod.Get, HttpMethod.Head), requests, "one download, then skipped")
+        assertTrue(second.isSuccess, "a skipped update does not fail: ${second.exceptionOrNull()}")
+    }
+
+    @Test fun expiredFeedRejected() = runBlocking {
+        val yesterday = nowLocal().date.minus(1, kotlinx.datetime.DateTimeUnit.DAY)
+        val files = baseFiles().toMutableMap()
+        files["calendar.txt"] = "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
+            "D,1,1,1,1,1,1,1,20200101,${ymd(yesterday)}"
+        val (s, _) = rejected(files)
+        assertTrue(s.lastError.value!!.contains("expired"), s.lastError.value)
+    }
+
+    /** A failed integrity check is almost always local (a torn tmp file): retried as an I/O error, never remembered. */
+    @Test fun failedQuickCheckIsAnIoErrorNotARejection() = runBlocking {
+        val s = store()
+        s.update(force = true)
+        openSql((dir.path.toPath() / "data" / TimetableStore.DB_NAME).toString()).use { real ->
+            val torn = object : app.postauto.core.Sql by real {
+                override fun <T> query(sql: String, args: List<String>, row: (app.postauto.core.Row) -> T): List<T> =
+                    if (sql == "PRAGMA quick_check") real.query("SELECT 'page 3: btree corrupt'", args, row) else real.query(sql, args, row)
+            }
+            val e = assertThrows<Exception> { s.verifyImported(torn, null) }
+            assertTrue(e is IOException && e !is FeedRejected, "expected a plain IOException, got $e")
+            assertTrue(e.message!!.contains("corrupt"), e.message)
+        }
+        Unit
+    }
+
+    @Test fun calendarDatesOnlyFeedAccepted() = runBlocking {
+        val files = baseFiles().toMutableMap()
+        files.remove("calendar.txt")
+        files["calendar_dates.txt"] = "service_id,date,exception_type\nD,${ymd(nowLocal().date)},1\nD,${ymd(nowLocal().date.plus(30, kotlinx.datetime.DateTimeUnit.DAY))},1"
+        feed = feed(files)
+        val s = store()
+        s.update(force = true)
+        assertEquals(listOf("221"), s.lines())
+    }
+
+    @Test fun onOpenedFailureKeepsDatabase() = runBlocking {
+        val s = store()
+        s.onOpened = { error("index") }
+        s.update(force = true)
+        assertTrue(File(dir, "data/timetable.db").exists())
+        assertTrue(s.status.value is TimetableStore.Status.Ready)
+        Unit
+    }
+
+    @Test fun garbageFileIsReplacedByMissing() = runBlocking {
+        File(dir, "data").mkdirs()
+        val db = File(dir, "data/timetable.db")
+        db.writeBytes(ByteArray(4096) { 0x41 })
+        val s = store()
+        s.open()
+        assertEquals(TimetableStore.Status.Missing, s.status.value)
+        assertFalse(db.exists())
+    }
+
+    @Test fun orphanTmpRemovedOnOpen() = runBlocking {
+        File(dir, "data").mkdirs()
+        val tmp = File(dir, "data/timetable.tmp.db").also { it.writeText("x") }
+        val jr = File(dir, "data/timetable.tmp.db-journal").also { it.writeText("x") }
+        store().open()
+        assertFalse(tmp.exists())
+        assertFalse(jr.exists())
     }
 }

@@ -52,6 +52,13 @@ class Reminders(private val sp: Settings, private val repo: Repository, val alar
     private val _active = MutableStateFlow(load().map { it.key }.toSet())
     val active: StateFlow<Set<String>> = _active.asStateFlow()
 
+    /**
+     * Runs on every platform at app start, so finished reminders (e.g. on iOS, which has no boot hook) don't pile up.
+     * With a long grace: this process may have been started by a check alarm that came late (inexact, or Doze), and
+     * that reminder must survive until its check() has seen whether the bus is running late.
+     */
+    init { prunePast(graceMinutes = COLD_START_GRACE_MINUTES) }
+
     val available: Boolean get() = alarms.available
 
     /** One reminder per line, so the list survives in any key/value store. */
@@ -87,9 +94,22 @@ class Reminders(private val sp: Settings, private val repo: Repository, val alar
         alarms.cancel(key)
     }
 
+    /**
+     * Drops reminders whose departure (planned, or the last live estimate if later) is more than [graceMinutes]
+     * in the past. Anything newer is kept so a reminder that fell due during a reboot is still checked.
+     */
+    fun prunePast(now: LocalDateTime = nowLocal(), graceMinutes: Long = GRACE_MINUTES) {
+        val cutoff = now.minusMinutes(graceMinutes)
+        val (keep, drop) = load().partition { maxOf(it.planned, it.estimate ?: it.planned) >= cutoff }
+        if (drop.isEmpty()) return
+        save(keep)
+        drop.forEach { alarms.cancel(it.key) }
+    }
+
     /** After a reboot alarms are gone: plan them again (past ones are checked immediately). */
     fun rescheduleAll() {
         val now = nowLocal()
+        prunePast(now)
         load().forEach { r -> alarms.schedule(r.key, maxOf(now, r.planned.minusMinutes(r.leadMinutes + 10L))) }
     }
 
@@ -132,6 +152,8 @@ class Reminders(private val sp: Settings, private val repo: Repository, val alar
 
     companion object {
         private const val KEY = "items"
+        private const val GRACE_MINUTES = 10L
+        private const val COLD_START_GRACE_MINUTES = 120L
 
         /** 0.2 kept the reminders as a string set (key "list"), which only Android can read; it hands them over here. */
         fun migrateLegacy(sp: Settings, legacy: Set<String>?) {

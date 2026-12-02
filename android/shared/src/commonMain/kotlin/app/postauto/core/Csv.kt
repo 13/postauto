@@ -1,6 +1,17 @@
 package app.postauto.core
 
 import okio.BufferedSource
+import okio.IOException
+
+const val MAX_LINE = 64L * 1024
+
+/** Next line without its terminator, or null at the end. A line longer than [MAX_LINE] is an error, not an allocation. */
+fun BufferedSource.readLineCapped(): String? {
+    if (indexOf('\n'.code.toByte(), 0, MAX_LINE + 1) >= 0) return readUtf8LineStrict(MAX_LINE)
+    if (exhausted()) return null
+    if (request(MAX_LINE + 1)) throw IOException("line longer than $MAX_LINE bytes")
+    return readUtf8() // final line without a newline
+}
 
 /** Parses one CSV line (RFC 4180 quoting, no embedded newlines — fine for GTFS). */
 fun parseCsvLine(line: String, out: ArrayList<String> = ArrayList()): ArrayList<String> {
@@ -43,7 +54,7 @@ class CsvReader(private val reader: BufferedSource) {
     private val header: Map<String, Int>
 
     init {
-        val h = reader.readUtf8Line()?.removePrefix("\uFEFF") ?: ""
+        val h = reader.readLineCapped()?.removePrefix("\uFEFF") ?: ""
         header = parseCsvLine(h).mapIndexed { i, s -> s.trim() to i }.toMap()
     }
 
@@ -54,7 +65,7 @@ class CsvReader(private val reader: BufferedSource) {
     fun forEach(onRow: (List<String>) -> Unit) {
         val buf = ArrayList<String>(16)
         while (true) {
-            val line = reader.readUtf8Line() ?: break
+            val line = reader.readLineCapped() ?: break
             if (line.isEmpty()) continue
             onRow(parseCsvLine(line, buf))
         }

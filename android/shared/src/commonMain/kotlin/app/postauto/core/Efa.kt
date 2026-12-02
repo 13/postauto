@@ -9,10 +9,9 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import io.ktor.client.HttpClient
-import io.ktor.client.request.get
+import io.ktor.client.request.prepareGet
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.toLocalDateTime
@@ -32,7 +31,7 @@ class EfaClient(
         )
         at?.let { p += dateParams(it) }
         val body = get("XML_DM_REQUEST", p)
-        return Live(EfaParser.departures(body, stationId), EfaParser.notices(body))
+        return EfaParser.parseDepartureResponse(body, stationId)
     }
 
     suspend fun connections(fromId: String, toId: String, at: LocalDateTime?, count: Int = 6): Live<Connection> {
@@ -43,7 +42,7 @@ class EfaClient(
         )
         at?.let { p += dateParams(it) }
         val body = get("XML_TRIP_REQUEST2", p)
-        return Live(EfaParser.connections(body), EfaParser.notices(body))
+        return EfaParser.parseConnectionResponse(body)
     }
 
     private fun dateParams(t: LocalDateTime) = mapOf(
@@ -52,12 +51,14 @@ class EfaClient(
     )
 
     private suspend fun get(endpoint: String, params: Map<String, String>): String {
-        val res = http.get("$baseUrl$endpoint") {
+        // prepareGet + execute streams the body; a plain get() would first save all of it in memory.
+        return http.prepareGet("$baseUrl$endpoint") {
             params.forEach { (k, v) -> parameter(k, v) }
             header("Accept", "application/json")
+        }.execute { res ->
+            if (res.status != HttpStatusCode.OK) throw IOException("EFA HTTP ${res.status.value}")
+            res.boundedText()
         }
-        if (res.status != HttpStatusCode.OK) throw IOException("EFA HTTP ${res.status.value}")
-        return res.bodyAsText()
     }
 }
 
@@ -107,8 +108,21 @@ object EfaParser {
     private fun plannedPlatform(loc: JsonElement?, live: String?): String? =
         loc.obj("properties").str("plannedPlatformName")?.takeIf { it.isNotBlank() && it != live }
 
-    fun departures(body: String, stationId: String): List<Departure> {
+    /** Departures and notices of one XML_DM_REQUEST answer, from a single parse of [body]. */
+    fun parseDepartureResponse(body: String, stationId: String): Live<Departure> {
         val root = json.parseToJsonElement(body)
+        return Live(departures(root, stationId), notices(root))
+    }
+
+    /** Connections and notices of one XML_TRIP_REQUEST2 answer, from a single parse of [body]. */
+    fun parseConnectionResponse(body: String): Live<Connection> {
+        val root = json.parseToJsonElement(body)
+        return Live(connections(root), notices(root))
+    }
+
+    fun departures(body: String, stationId: String): List<Departure> = departures(json.parseToJsonElement(body), stationId)
+
+    private fun departures(root: JsonElement, stationId: String): List<Departure> {
         return root.arr("stopEvents").orEmpty().mapNotNull { e ->
             val planned = time(e.str("departureTimePlanned")) ?: return@mapNotNull null
             val t = e.obj("transportation")
@@ -132,8 +146,9 @@ object EfaParser {
      * Notices attached to departures (stopEvents) or journey legs. EFA repeats the same text once per departure
      * with different ids, so they are merged by title and text, collecting the affected lines.
      */
-    fun notices(body: String): List<Notice> {
-        val root = json.parseToJsonElement(body)
+    fun notices(body: String): List<Notice> = notices(json.parseToJsonElement(body))
+
+    private fun notices(root: JsonElement): List<Notice> {
         val holders = root.arr("stopEvents").orEmpty() +
             root.arr("journeys").orEmpty().flatMap { it.arr("legs").orEmpty() }
         val merged = LinkedHashMap<Pair<String, String>, MutableSet<String>>()
@@ -167,8 +182,9 @@ object EfaParser {
         )
     }
 
-    fun connections(body: String): List<Connection> {
-        val root = json.parseToJsonElement(body)
+    fun connections(body: String): List<Connection> = connections(json.parseToJsonElement(body))
+
+    private fun connections(root: JsonElement): List<Connection> {
         return root.arr("journeys").orEmpty().mapNotNull { j ->
             val legs = j.arr("legs").orEmpty().map { l ->
                 val t = l.obj("transportation")

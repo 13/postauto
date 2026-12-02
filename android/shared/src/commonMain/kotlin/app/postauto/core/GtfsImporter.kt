@@ -7,6 +7,9 @@ import okio.Source
 import okio.buffer
 import okio.use
 
+/** The downloaded feed is unusable; the existing timetable must be kept. */
+open class FeedRejected(message: String) : Exception(message)
+
 /**
  * Imports a GTFS zip into a compact SQLite schema (integer ids, no shapes).
  * The full STA feed (~750k stop_times) ends up at roughly 35–45 MB.
@@ -31,12 +34,26 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
             "CREATE INDEX st_trip_seq ON st(trip, seq)",
             "CREATE INDEX service_date_date ON service_date(date)",
         )
+
+        /** Files and columns without which the feed is unusable (calendar.txt is optional in GTFS). */
+        val REQUIRED: Map<String, List<String>> = mapOf(
+            "stops.txt" to listOf("stop_id", "stop_name"),
+            "routes.txt" to listOf("route_id"),
+            "trips.txt" to listOf("route_id", "service_id", "trip_id"),
+            "stop_times.txt" to listOf("trip_id", "stop_id", "stop_sequence"),
+        )
     }
 
     private class StationAcc(val id: Int, var name: String, var lat: Double, var lon: Double, var n: Int)
 
     fun import(zip: ZipArchive, sourceUrl: String, importedAt: String) {
         fun open(name: String): BufferedSource? = zip.read(name)
+
+        for ((file, columns) in REQUIRED) {
+            val src = zip.read(file) ?: throw FeedRejected("$file: file missing")
+            val r = src.use { CsvReader(it) }
+            columns.firstOrNull { !r.has(it) }?.let { throw FeedRejected("$file: missing column $it") }
+        }
 
         SCHEMA.forEach(sql::execute)
         progress(0.01f)
@@ -54,13 +71,15 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
                 val gid = row.at(cId)
                 val sGid = stationOf(gid)
                 val name = row.at(cName)
-                val lat = row.at(cLat).toDoubleOrNull() ?: 0.0
-                val lon = row.at(cLon).toDoubleOrNull() ?: 0.0
+                val lat = row.at(cLat).trim().toDoubleOrNull() ?: 0.0
+                val lon = row.at(cLon).trim().toDoubleOrNull() ?: 0.0
                 val acc = stations.getOrPut(sGid) { StationAcc(stations.size + 1, name, 0.0, 0.0, 0) }
                 if (name.isNotBlank() && (acc.name.isBlank() || name.length < acc.name.length)) acc.name = name
-                acc.lat += lat
-                acc.lon += lon
-                acc.n++
+                if (lat != 0.0 && lon != 0.0) {
+                    acc.lat += lat
+                    acc.lon += lon
+                    acc.n++
+                }
                 stopToStation[gid] = acc.id
             }
         }
@@ -79,7 +98,7 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
                 val id = routes.size + 1
                 routes[row.at(cId)] = id
                 val short = row.at(cShort).ifBlank { row.at(cLong) }
-                routeRows += arrayOf(id, short, row.at(cType).toIntOrNull() ?: 3, row.at(cId))
+                routeRows += arrayOf(id, short, row.at(cType).trim().toIntOrNull() ?: 3, row.at(cId))
             }
         }
 
@@ -96,7 +115,7 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
             r.forEach { row ->
                 var mask = 0
                 days.forEachIndexed { i, c -> if (row.at(c) == "1") mask = mask or (1 shl i) }
-                weekly += intArrayOf(svc(row.at(cId)), mask, row.at(cStart).toInt(), row.at(cEnd).toInt())
+                weekly += intArrayOf(svc(row.at(cId)), mask, row.at(cStart).trim().toInt(), row.at(cEnd).trim().toInt())
             }
         }
         val exceptions = ArrayList<IntArray>() // service, date, type
@@ -105,7 +124,7 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
             val cId = r.col("service_id")
             val cDate = r.col("date")
             val cType = r.col("exception_type")
-            r.forEach { row -> exceptions += intArrayOf(svc(row.at(cId)), row.at(cDate).toInt(), row.at(cType).toInt()) }
+            r.forEach { row -> exceptions += intArrayOf(svc(row.at(cId)), row.at(cDate).trim().toInt(), row.at(cType).trim().toInt()) }
         }
 
         // ---- trips (kept in memory until stop_times tell us dest + last_seq)
@@ -134,6 +153,7 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
         val lastStation = IntArray(trips.size + 1)
 
         // ---- stop_times (the bulk)
+        var stRows = 0L
         sql.transaction {
             sql.prepare("INSERT INTO st VALUES(?,?,?,?,?,?)").use { ins ->
                 val total = (zip.size("stop_times.txt") ?: error("GTFS without stop_times.txt")).coerceAtLeast(1)
@@ -151,7 +171,7 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
                     r.forEach { row ->
                         val trip = trips[row.at(cTrip)] ?: return@forEach
                         val station = stopToStation[row.at(cStop)] ?: return@forEach
-                        val seq = row.at(cSeq).toInt()
+                        val seq = row.at(cSeq).trim().toInt()
                         val arr = parseGtfsTime(row.at(cArr))
                         val dep = parseGtfsTime(row.at(cDep))
                         var flags = 0
@@ -162,6 +182,7 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
                             lastSeq[trip] = seq
                             lastStation[trip] = station
                         }
+                        stRows++
                         if (++n % 20000 == 0) progress(0.08f + 0.77f * counting.count / total)
                     }
                 }
@@ -173,7 +194,7 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
                 }
             }
             sql.prepare("INSERT INTO station VALUES(?,?,?,?,?)").use { ins ->
-                for ((gid, a) in stations) ins.exec(a.id, gid, a.name, a.lat / a.n, a.lon / a.n)
+                for ((gid, a) in stations) ins.exec(a.id, gid, a.name, if (a.n > 0) a.lat / a.n else 0.0, if (a.n > 0) a.lon / a.n else 0.0)
             }
             sql.prepare("INSERT INTO route VALUES(?,?,?,?)").use { ins ->
                 routeRows.forEach { ins.exec(it[0], it[1], it[2], it[3]) }
@@ -194,6 +215,7 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
                 ins.exec("valid_to", to.toString())
                 ins.exec("stations", stations.size.toString())
                 ins.exec("trips", trips.size.toString())
+                ins.exec("st_rows", stRows.toString())
                 // GTFS trip/route ids are kept (realtime feeds refer to them); databases without this lack the gid columns.
                 ins.exec("rt_ids", "1")
             }

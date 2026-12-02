@@ -100,11 +100,13 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     val dataStatus = repo.store.status
     val dataProgress = repo.store.progress
     val dataError = repo.store.lastError
+    val dataInterrupted = repo.store.interrupted
     val wifiOnly = prefs.wifiOnly
     val scheduledUpdates get() = actions.scheduledUpdates
 
     private var loadJob: Job? = null
     private var loadGeneration = 0
+    private var loadMoreJob: Job? = null
 
     /** Loads the stops of the open details and polls its vehicles; replaced by each new details request. */
     private var detailsJob: Job? = null
@@ -295,6 +297,8 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         val from = s.from ?: return
         val to = s.to
         loadJob?.cancel()
+        loadMoreJob?.cancel()
+        _state.update { it.copy(loadingMore = false) }
         val generation = ++loadGeneration
         loadJob = viewModelScope.launch {
             if (!silent) _state.update { it.copy(loading = true) }
@@ -333,7 +337,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
                         isEmpty = { it.items.isEmpty() },
                     )
                 }
-                if (outcome == LoadOutcome.Offline && efaFailed) {
+                if (outcome == LoadOutcome.Offline && efaFailed) quietly("backup delays") {
                     // Only onto the same board, still on screen, of the newest load (load more may have added rows).
                     shownDepartures?.let { b ->
                         val delayed = repo.backupDepartures(from.id, s.time)
@@ -384,26 +388,31 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         if (s.loadingMore || s.loading) return
         val last = if (s.to == null) s.departures.lastOrNull()?.planned else s.connections.lastOrNull()?.departure?.planned
         last ?: return
-        viewModelScope.launch {
+        val gen = loadGeneration
+        // The page belongs to the board it was requested for; a newer search makes it stale.
+        fun current(st: UiState) = gen == loadGeneration && st.from?.id == from.id && st.source == s.source
+        loadMoreJob = viewModelScope.launch {
             _state.update { it.copy(loadingMore = true) }
             try {
                 val after = last.plusMinutes(1)
                 if (s.to == null) {
                     val more = (if (s.source == Source.OFFLINE) repo.offlineDepartures(from.id, after) else repo.departures(from.id, after)).items
                     _state.update { st ->
+                        if (!current(st)) return@update st
                         val seen = st.departures.map { it.planned to it.line + it.destination }.toHashSet()
                         st.copy(departures = st.departures + more.filter { (it.planned to it.line + it.destination) !in seen })
                     }
                 } else {
                     val more = (if (s.source == Source.OFFLINE) repo.offlineConnections(from.id, s.to.id, after) else repo.connections(from.id, s.to.id, after)).items
                     _state.update { st ->
+                        if (!current(st)) return@update st
                         val seen = st.connections.map { it.departure.planned to it.arrival.planned }.toHashSet()
                         st.copy(connections = st.connections + more.filter { (it.departure.planned to it.arrival.planned) !in seen })
                     }
                 }
             } catch (_: Exception) {
             } finally {
-                _state.update { it.copy(loadingMore = false) }
+                if (gen == loadGeneration) _state.update { it.copy(loadingMore = false) }
             }
         }
     }
@@ -428,6 +437,16 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         )
     }
 
+    /** Best-effort work: logs and returns null on failure instead of crashing the scope. */
+    private suspend fun <T> quietly(what: String, block: suspend () -> T): T? = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        log("$what failed (${e.message})")
+        null
+    }
+
     /**
      * Shows [initial], then its stops. While the sheet stays open and the device is online, the vehicle of each ride
      * leg ([rides], by leg index) is looked up now and every [VEHICLE_POLL_MS]; only for rides planned today, since
@@ -446,8 +465,8 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         val poll = rides.values.any { it.from.depPlanned?.date == today || it.to.arrPlanned?.date == today }
         detailsJob = viewModelScope.launch {
             launch {
-                val legs = stops()
-                _details.update { it?.copy(legs = legs, loading = false) }
+                val legs = quietly("stops") { stops() }
+                _details.update { if (legs == null) it?.copy(loading = false) else it?.copy(legs = legs, loading = false) }
             }
             if (!poll) return@launch
             while (isActive) {

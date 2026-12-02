@@ -19,7 +19,7 @@ import okio.buffer
  */
 class ZipArchive private constructor(private val handle: FileHandle, private val entries: Map<String, Entry>) : Closeable {
 
-    private class Entry(val method: Int, val compressedSize: Long, val size: Long, val localHeader: Long)
+    private class Entry(val method: Int, val compressedSize: Long, val size: Long, val localHeader: Long, val crc: Long)
 
     fun names(): Set<String> = entries.keys
 
@@ -36,11 +36,12 @@ class ZipArchive private constructor(private val handle: FileHandle, private val
         val nameLen = header.readShortLe().toInt() and 0xffff
         val extraLen = header.readShortLe().toInt() and 0xffff
         val raw: Source = LimitedSource(handle.source(e.localHeader + 30 + nameLen + extraLen), e.compressedSize)
-        return when (e.method) {
+        val content = when (e.method) {
             0 -> raw
             8 -> InflaterSource(raw.buffer(), Inflater(true))
             else -> throw IOException("unsupported compression ${e.method} for $name")
-        }.buffer()
+        }
+        return CheckedSource(content, name, e.crc, e.size).buffer()
     }
 
     override fun close() = handle.close()
@@ -52,6 +53,53 @@ class ZipArchive private constructor(private val handle: FileHandle, private val
             if (n > 0) remaining -= n
             return n
         }
+    }
+
+    /** Verifies size and CRC32 once the entry has been read to its end; an early close checks nothing. */
+    private class CheckedSource(source: Source, val name: String, val expectedCrc: Long, val expectedSize: Long) : ForwardingSource(source) {
+        private val tmp = Buffer()
+        private val scratch = ByteArray(8192)
+        private var crc = Crc32.INIT
+        private var size = 0L
+        private var done = false
+
+        override fun read(sink: Buffer, byteCount: Long): Long {
+            val n = super.read(tmp, minOf(byteCount, expectedSize - size + 1)) // one byte past the declared size is enough to know
+            if (n < 0) {
+                if (!done) {
+                    done = true
+                    if (size != expectedSize) throw IOException("size mismatch: $name")
+                    if (Crc32.finish(crc) != expectedCrc) throw IOException("crc mismatch: $name")
+                }
+                return -1
+            }
+            while (true) {
+                val k = tmp.read(scratch)
+                if (k <= 0) break
+                crc = Crc32.update(crc, scratch, k)
+                sink.write(scratch, 0, k)
+            }
+            size += n
+            if (size > expectedSize) throw IOException("size mismatch: $name")
+            return n
+        }
+    }
+
+    private object Crc32 {
+        const val INIT = -1
+        private val table = IntArray(256) { n ->
+            var c = n
+            repeat(8) { c = if (c and 1 != 0) (c ushr 1) xor 0xEDB88320.toInt() else c ushr 1 }
+            c
+        }
+
+        fun update(crc: Int, b: ByteArray, len: Int): Int {
+            var c = crc
+            for (i in 0 until len) c = table[(c xor b[i].toInt()) and 0xff] xor (c ushr 8)
+            return c
+        }
+
+        fun finish(crc: Int): Long = crc.inv().toLong() and 0xffffffffL
     }
 
     companion object {
@@ -108,7 +156,8 @@ class ZipArchive private constructor(private val handle: FileHandle, private val
                 if (cd.readIntLe() != CENTRAL_SIG) throw IOException("bad central directory")
                 cd.skip(6)
                 val method = cd.readShortLe().toInt() and 0xffff
-                cd.skip(8)
+                cd.skip(4) // time, date
+                val crc = cd.readIntLe().toLong() and MAX32
                 var compressed = cd.readIntLe().toLong() and MAX32
                 var uncompressed = cd.readIntLe().toLong() and MAX32
                 val nameLen = cd.readShortLe().toInt() and 0xffff
@@ -130,7 +179,7 @@ class ZipArchive private constructor(private val handle: FileHandle, private val
                     }
                 }
                 cd.skip(commentLen.toLong())
-                if (!name.endsWith("/")) out[name] = Entry(method, compressed, uncompressed, offset)
+                if (!name.endsWith("/")) out[name] = Entry(method, compressed, uncompressed, offset, crc)
             }
             cd.close()
             return out

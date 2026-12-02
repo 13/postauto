@@ -64,7 +64,12 @@ class WidgetConfigActivity : ComponentActivity() {
         val recents = (listOfNotNull(prefs.lastSearch?.let(WidgetTarget::of)) + prefs.recents.value.map { WidgetTarget(it.id, it.name, null, null) })
             .distinctBy { it.key }
             .filter { r -> saved.none { it.key == r.key } }
-        val glanceId = GlanceAppWidgetManager(this).getGlanceIdBy(appWidgetId)
+        // An id that is not one of our widgets (foreign or removed) has no GlanceId.
+        val glanceId = runCatching { GlanceAppWidgetManager(this).getGlanceIdBy(appWidgetId) }.getOrElse {
+            setResult(RESULT_CANCELED)
+            finish()
+            return
+        }
 
         fun choose(t: WidgetTarget?) = lifecycleScope.launch {
             DeparturesWidget.configure(this@WidgetConfigActivity, glanceId, t)

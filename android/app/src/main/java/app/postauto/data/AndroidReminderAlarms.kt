@@ -46,6 +46,7 @@ class AndroidReminderAlarms(private val context: Context) : ReminderAlarms {
     )
 
     override fun schedule(key: String, at: LocalDateTime) {
+        ensureChannel(context)
         val am = alarms()
         val ms = at.toInstant(ZONE).toEpochMilliseconds()
         val exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
@@ -58,10 +59,7 @@ class AndroidReminderAlarms(private val context: Context) : ReminderAlarms {
 
     override suspend fun notify(r: Reminder, departure: LocalDateTime, cancelled: Boolean) {
         if (!canNotify()) return
-        val nm = context.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, context.getString(R.string.reminder_channel), NotificationManager.IMPORTANCE_HIGH),
-        )
+        ensureChannel(context)
         val delay = between(r.planned, departure).inWholeMinutes
         val time = departure.hm() + if (delay > 0) " (+$delay)" else ""
         val text = if (cancelled) {
@@ -99,6 +97,13 @@ class AndroidReminderAlarms(private val context: Context) : ReminderAlarms {
     companion object {
         private const val TAG = "postauto"
         private const val CHANNEL = "reminders"
+
+        /** Creates the reminder notification channel; idempotent (the system keeps an existing one). */
+        fun ensureChannel(context: Context) {
+            context.getSystemService(NotificationManager::class.java).createNotificationChannel(
+                NotificationChannel(CHANNEL, context.getString(R.string.reminder_channel), NotificationManager.IMPORTANCE_HIGH),
+            )
+        }
         const val ACTION_CHECK = "app.postauto.REMINDER_CHECK"
         const val EXTRA_KEY = "key"
     }

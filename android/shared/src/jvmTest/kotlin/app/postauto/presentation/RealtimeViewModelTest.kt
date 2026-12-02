@@ -22,6 +22,7 @@ import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -52,6 +53,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlin.test.assertFalse
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -100,6 +102,9 @@ class RealtimeViewModelTest {
     private val bodies = ConcurrentHashMap<String, String>()
     private val requests = ConcurrentHashMap<String, AtomicInteger>()
 
+    /** A feed whose gate is set answers only once the gate is completed. */
+    private val gates = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
+
     /** What was on screen when trip updates were requested. */
     @Volatile private var sourceAtTripUpdates: Source? = null
 
@@ -120,7 +125,10 @@ class RealtimeViewModelTest {
             ?: return respond(gtfs, HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, gtfs.size.toString()))
         requests.getOrPut(key) { AtomicInteger() }.incrementAndGet()
         if (key == "trip-updates") sourceAtTripUpdates = if (::vm.isInitialized) vm.state.value.source else null
-        val body = bodies[key] ?: return respond("boom", HttpStatusCode.InternalServerError)
+        // EFA departures can also be keyed per station ("XML_DM_REQUEST@it:1:3"), to tell one board from another.
+        val station = if (key == "XML_DM_REQUEST") "$key@${req.url.parameters["name_dm"]}" else key
+        (gates[station] ?: gates[key])?.let { runBlocking { it.await() } }
+        val body = bodies[station] ?: bodies[key] ?: return respond("boom", HttpStatusCode.InternalServerError)
         return respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
     }
 
@@ -156,6 +164,9 @@ class RealtimeViewModelTest {
         }
     }
 
+    /** A failed vehicle download is cached for 5 s (real time); tests forget it to let the next poll ask again. */
+    private fun expireVehicles() = runBlocking { graph.repository.expireVehicleCache() }
+
     /** Lets Main run for a while without a condition (to show that something does *not* happen). */
     private fun idle() {
         repeat(40) { scheduler.runCurrent(); Thread.sleep(5) }
@@ -190,7 +201,7 @@ class RealtimeViewModelTest {
     @Test fun pollingStartsAndStopsWithSheet() {
         board()
         val d = vm.state.value.departures.first { it.line == "221" }
-        // A failed fetch is not cached, so every poll is one request.
+        // A failed fetch is cached for 5 s; the test expires it before each poll.
         vm.showDetails(d)
         settle { count("vehicle-positions") == 1 && vm.details.value?.loading == false }
         assertTrue(vm.details.value!!.vehicles.isEmpty())
@@ -198,6 +209,7 @@ class RealtimeViewModelTest {
         assertEquals(1, count("vehicle-positions")) // nothing more before 30 s
 
         bodies["vehicle-positions"] = positions("it:1:1:0:1")
+        expireVehicles()
         scheduler.advanceTimeBy(30_000)
         settle { vm.details.value?.vehicles?.isNotEmpty() == true }
         assertEquals(2, count("vehicle-positions"))
@@ -247,8 +259,10 @@ class RealtimeViewModelTest {
         val d = vm.state.value.departures.first { it.line == "221" }
         vm.showDetails(d)
         settle { count("vehicle-positions") == 1 }
+        expireVehicles()
         vm.showDetails(d) // starts its own poll right away, the old one is gone
         settle { count("vehicle-positions") == 2 }
+        expireVehicles()
         scheduler.advanceTimeBy(30_000)
         settle { count("vehicle-positions") == 3 }
         idle()
@@ -306,6 +320,61 @@ class RealtimeViewModelTest {
         assertNull(vm.state.value.problem)
     }
 
+    @Test fun secondPhaseFailureKeepsFirstBoard() {
+        val uncaught = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        val thread = Thread.currentThread()
+        val previous = thread.uncaughtExceptionHandler
+        thread.uncaughtExceptionHandler = Thread.UncaughtExceptionHandler { _, e -> uncaught += e }
+        try {
+            // The EFA answer is held (it will be a failure) while the timetable disappears: the first board is
+            // already shown, then the second phase's offline read throws.
+            val gate = CompletableDeferred<Unit>()
+            gates["XML_DM_REQUEST"] = gate
+            bodies["trip-updates"] = tripUpdates(120)
+            vm.setTime(LocalDateTime(today, LocalTime(9, 0)))
+            vm.pick(PickTarget.FROM, Station("it:1:3", "C"))
+            scheduler.runCurrent()
+            settle { count("XML_DM_REQUEST") == 1 && vm.state.value.departures.isNotEmpty() }
+            File(dir, "data/timetable.db").delete()
+            runBlocking { graph.repository.store.open() }
+            gate.complete(Unit)
+            settle { !vm.state.value.loading }
+            idle()
+            assertTrue(vm.state.value.departures.isNotEmpty())
+            assertEquals(false, vm.state.value.loading)
+            assertTrue(uncaught.isEmpty(), "uncaught: $uncaught")
+        } finally {
+            thread.uncaughtExceptionHandler = previous
+        }
+    }
+
+    @Test fun loadMoreDroppedAfterStationChange() {
+        val a = Station("it:1:3", "C")
+        val b = Station("it:1:2", "B")
+        val fixture = javaClass.getResource("/efa/dm_bozen_notices.json")!!.readText()
+        // A's board is live; its next page (an hour later, so nothing is deduplicated) is held. B has no EFA: timetable.
+        bodies["XML_DM_REQUEST@${a.id}"] = fixture
+        board()
+        assertEquals(Source.LIVE, vm.state.value.source)
+        bodies["XML_DM_REQUEST@${a.id}"] = fixture.replace("T16:", "T17:")
+        val gate = CompletableDeferred<Unit>()
+        gates["XML_DM_REQUEST@${a.id}"] = gate
+        vm.loadMore()
+        scheduler.runCurrent()
+        settle { vm.state.value.loadingMore && count("XML_DM_REQUEST") == 2 }
+        vm.pick(PickTarget.FROM, b)
+        scheduler.runCurrent()
+        settle { !vm.state.value.loading && vm.state.value.source == Source.OFFLINE }
+        assertFalse(vm.state.value.loadingMore)
+        gate.complete(Unit)
+        idle()
+        val s = vm.state.value
+        assertTrue(s.departures.isNotEmpty())
+        // Rows of A come from the EFA fixture (line 221 is B's timetable): none may be on B's board.
+        assertTrue(s.departures.all { it.line == "221" }, "A's rows leaked: ${s.departures.map { it.line to it.stationId }}")
+        assertFalse(s.loadingMore)
+    }
+
     @Test fun nowBoardKeepsBackupDelaysAcrossRefreshes() {
         // Delays for today's and tomorrow's run, so whichever is next from C gets one.
         val now = epoch(nowLocal())
@@ -353,12 +422,14 @@ class RealtimeViewModelTest {
         vm.showDetails(d)
         settle { count("vehicle-positions") == 1 && vm.details.value?.loading == false }
         bodies["vehicle-positions"] = "not json {"
+        expireVehicles()
         scheduler.advanceTimeBy(30_000)
         settle { count("vehicle-positions") == 2 }
         idle()
         assertTrue(vm.details.value!!.vehicles.isEmpty())
         assertTrue(vm.details.value!!.legs.first().second.isNotEmpty())
         assertNull(vm.state.value.problem)
+        expireVehicles()
         scheduler.advanceTimeBy(30_000)
         settle { count("vehicle-positions") == 3 } // still polling
     }

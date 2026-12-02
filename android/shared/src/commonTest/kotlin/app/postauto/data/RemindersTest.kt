@@ -19,10 +19,11 @@ class RemindersTest {
     private class FakeAlarms : ReminderAlarms {
         val scheduled = mutableMapOf<String, LocalDateTime>()
         val withdrawn = mutableListOf<String>()
+        val cancelled = mutableListOf<String>()
         val notified = mutableListOf<Pair<String, Boolean>>()
         override val available = true
         override fun schedule(key: String, at: LocalDateTime) { scheduled[key] = at }
-        override fun cancel(key: String) { scheduled.remove(key) }
+        override fun cancel(key: String) { cancelled += key; scheduled.remove(key) }
         override suspend fun notify(r: Reminder, departure: LocalDateTime, cancelled: Boolean) { notified += r.key to cancelled }
         override fun withdraw(key: String) { withdrawn += key }
         override fun canNotify() = true
@@ -48,6 +49,58 @@ class RemindersTest {
     @Test fun addSchedulesCheckTenMinutesBeforeReminderTime() {
         reminders().add(r)
         assertEquals(dep.plusMinutes(-15), alarms.scheduled[r.key])
+    }
+
+    @Test fun pastRemindersPrunedOnReschedule() {
+        val past = r.copy(planned = dep.plusMinutes(-120))
+        val again = reminders()
+        again.add(r); again.add(past)
+        alarms.cancelled.clear()
+        again.rescheduleAll()
+        assertEquals(setOf(r.key), again.active.value)
+        assertEquals(listOf(past.key), alarms.cancelled)
+        assertEquals(setOf(r.key), reminders().active.value)
+    }
+
+    @Test fun remindersLongPastArePrunedWhenRemindersIsCreated() {
+        val past = r.copy(planned = nowLocal().truncatedToMinutes().plusMinutes(-180))
+        reminders().apply { add(r); add(past) }
+        alarms.cancelled.clear()
+        val fresh = reminders()
+        assertEquals(setOf(r.key), fresh.active.value)
+        assertEquals(listOf(past.key), alarms.cancelled)
+        assertEquals(null, fresh.find(past.key))
+    }
+
+    /**
+     * A late check alarm (inexact, or held back by Doze) may start a cold process well after the departure: the
+     * construction-time prune must leave that reminder to its check(), which still notifies a delayed bus.
+     */
+    @Test fun reminderHalfAnHourPastSurvivesConstructionForItsLateCheck() {
+        val late = r.copy(planned = nowLocal().truncatedToMinutes().plusMinutes(-30))
+        reminders().add(late)
+        alarms.cancelled.clear()
+        val coldStart = reminders()
+        assertEquals(setOf(late.key), coldStart.active.value)
+        assertEquals(late, coldStart.find(late.key))
+        assertEquals(emptyList(), alarms.cancelled)
+    }
+
+    @Test fun reminderDueDuringRebootIsKeptAndCheckedNow() {
+        val recent = r.copy(planned = nowLocal().truncatedToMinutes().plusMinutes(-3))
+        reminders().add(recent)
+        val again = reminders()
+        again.rescheduleAll()
+        assertEquals(setOf(recent.key), again.active.value)
+        assertTrue(alarms.scheduled.getValue(recent.key) <= nowLocal())
+    }
+
+    @Test fun laterLiveEstimateKeepsAReminderPastItsPlannedTime() {
+        val delayed = r.copy(planned = dep.plusMinutes(-120), estimate = nowLocal().plusMinutes(5))
+        reminders().add(delayed)
+        val again = reminders()
+        again.prunePast()
+        assertEquals(setOf(delayed.key), again.active.value)
     }
 
     @Test fun survivesRestartAndCanBeRemoved() {

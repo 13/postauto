@@ -193,4 +193,70 @@ class JourneyPlannerTest {
             assertTrue(tt.connections("it:1:1", "it:1:5", at, 5).isEmpty())
         }
     }
+
+    private fun full(c: Connection) = c.legs.joinToString(" | ") {
+        "${it.line ?: "walk"}#${it.offlineRef} ${it.from.name}@${it.from.planned!!.toLocalTime()} -> ${it.to.name}@${it.to.planned!!.toLocalTime()}"
+    }
+
+    /** Pins the exact connection lists, including tie-breaking between hops with equal times. */
+    @Test fun sameConnectionsAfterSortRewrite() {
+        load(
+            listOf("b1" to "bus", "b2" to "bus", "b3" to "bus", "f1" to "fast", "f2" to "fast", "r1" to "rail", "n1" to "bus", "n2" to "fast"),
+            """
+            "b1","10:00:00","10:00:00","it:1:1:0:1","1","0","0"
+            "b1","10:20:00","10:20:00","it:1:2:0:1","2","0","0"
+            "b1","10:45:00","10:45:00","it:1:4:0:1","3","0","0"
+            "b2","10:00:00","10:00:00","it:1:1:0:1","1","0","0"
+            "b2","10:20:00","10:20:00","it:1:2:0:1","2","0","0"
+            "b2","10:45:00","10:45:00","it:1:4:0:1","3","0","0"
+            "b3","10:30:00","10:30:00","it:1:1:0:1","1","0","0"
+            "b3","10:50:00","10:51:00","it:1:2:0:1","2","0","0"
+            "b3","11:30:00","11:30:00","it:1:4:0:1","3","0","0"
+            "f1","10:25:00","10:25:00","it:1:2:0:1","1","0","0"
+            "f1","10:50:00","10:50:00","it:1:4:0:1","2","0","0"
+            "f2","11:00:00","11:00:00","it:1:2:0:1","1","1","0"
+            "f2","11:25:00","11:25:00","it:1:4:0:1","2","0","0"
+            "r1","10:26:00","10:26:00","it:1:3:0:1","1","0","0"
+            "r1","10:49:00","10:49:00","it:1:4:0:1","2","0","0"
+            "r1","11:40:00","11:40:00","it:1:5:0:1","3","0","0"
+            "n1","23:40:00","23:40:00","it:1:1:0:1","1","0","0"
+            "n1","23:55:00","23:55:00","it:1:2:0:1","2","0","0"
+            "n2","24:10:00","24:10:00","it:1:2:0:1","1","0","0"
+            "n2","24:40:00","24:40:00","it:1:4:0:1","2","0","0"
+            """,
+        ).use { tt ->
+            fun q(from: String, to: String, t: LocalDateTime) =
+                tt.connections(from, to, t, 5).map(::full)
+            val day = LocalDateTime(2026, 12, 1, 9, 0)
+            val actual = listOf(
+                q("it:1:1", "it:1:4", day),
+                q("it:1:1", "it:1:5", day),
+                q("it:1:2", "it:1:4", LocalDateTime(2026, 12, 1, 10, 30)),
+                q("it:1:1", "it:1:4", LocalDateTime(2026, 12, 1, 23, 0)),
+                q("it:1:4", "it:1:1", day),
+            )
+            assertEquals(listOf(
+            listOf(
+                "100#OfflineTripRef(trip=1, serviceDay=2026-12-01, fromSeq=1, toSeq=3) A@10:00 -> C@10:45",
+                "100#OfflineTripRef(trip=3, serviceDay=2026-12-01, fromSeq=1, toSeq=3) A@10:30 -> C@11:30",
+                "100#OfflineTripRef(trip=1, serviceDay=2026-12-02, fromSeq=1, toSeq=3) A@10:00 -> C@10:45",
+            ),
+            listOf(
+                "100#OfflineTripRef(trip=1, serviceDay=2026-12-01, fromSeq=1, toSeq=2) A@10:00 -> B@10:20 | walk#null B@10:20 -> B2@10:23:57 | R#OfflineTripRef(trip=6, serviceDay=2026-12-01, fromSeq=1, toSeq=3) B2@10:26 -> D@11:40",
+            ),
+            listOf(
+                "100#OfflineTripRef(trip=3, serviceDay=2026-12-01, fromSeq=2, toSeq=3) B@10:51 -> C@11:30",
+                "200#OfflineTripRef(trip=8, serviceDay=2026-12-01, fromSeq=1, toSeq=2) B@00:10 -> C@00:40",
+                "100#OfflineTripRef(trip=1, serviceDay=2026-12-02, fromSeq=2, toSeq=3) B@10:20 -> C@10:45",
+                "200#OfflineTripRef(trip=4, serviceDay=2026-12-02, fromSeq=1, toSeq=2) B@10:25 -> C@10:50",
+            ),
+            listOf(
+                "100#OfflineTripRef(trip=7, serviceDay=2026-12-01, fromSeq=1, toSeq=2) A@23:40 -> B@23:55 | 200#OfflineTripRef(trip=8, serviceDay=2026-12-01, fromSeq=1, toSeq=2) B@00:10 -> C@00:40",
+                "100#OfflineTripRef(trip=1, serviceDay=2026-12-02, fromSeq=1, toSeq=3) A@10:00 -> C@10:45",
+                "100#OfflineTripRef(trip=3, serviceDay=2026-12-02, fromSeq=1, toSeq=3) A@10:30 -> C@11:30",
+            ),
+            listOf(),
+        ), actual)
+        }
+    }
 }

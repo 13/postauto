@@ -317,13 +317,37 @@ class RealtimeRepositoryTest {
         assertEquals(1, requests["vehicle-positions"]!!.get())
     }
 
+    @Test fun vehicleFailureCached() = runBlocking {
+        bodies["vehicle-positions"] = null
+        val d = repo.offlineDepartures("it:1:3", at).items.first()
+        assertNull(repo.vehicleFor(d))
+        assertNull(repo.vehicleFor(d))
+        assertEquals(1, requests["vehicle-positions"]!!.get())
+        Unit
+    }
+
+    @Test fun oversizedBodyIsAFailureNotACrash() = runBlocking {
+        bodies["service-alerts"] = alertsFeed(stopAlertC)
+        var now = nowLocal()
+        val store = AlertStore(dir.path.toPath() / "alerts2", FileSystem.SYSTEM, RealtimeClient(http), clock = { now })
+        store.refreshIfOld(online = true)
+        val before = store.alerts.value
+        assertEquals(listOf("stopC"), before.map { it.id })
+        bodies["service-alerts"] = "[".repeat(9 * 1024 * 1024)
+        now = now.plusMinutes(120)
+        store.refreshIfOld(online = true) // returns normally
+        assertEquals(2, requests["service-alerts"]!!.get())
+        assertEquals(before, store.alerts.value)
+        Unit
+    }
+
     @Test fun vehicleForWithoutFeedIsNull() = runBlocking {
         bodies["vehicle-positions"] = null
         val d = repo.offlineDepartures("it:1:3", at).items.first()
         assertNull(repo.vehicleFor(d))
     }
 
-    @Test fun backupDelaysAppliedAfterEfaFailure() = runBlocking {
+    @Test fun backupDelaysAppliedAfterEfaFailure() = runBlocking<Unit> {
         bodies["XML_DM_REQUEST"] = null
         val feedAt = epoch(nowLocal())
         bodies["trip-updates"] = tripUpdates(120, feedAt)

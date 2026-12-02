@@ -1,0 +1,145 @@
+import http.client, io, json, os, shutil, socket, sqlite3, sys, tempfile, threading, time, unittest, zipfile
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+import sta
+
+FEED = {
+    "stops.txt": "stop_id,stop_name,stop_lat,stop_lon,location_type\nit:22021:1:0:1,Bressanone,46.7,11.6,\n",
+    "routes.txt": "route_id,route_short_name,route_long_name,route_type\nR1,211,Line,3\n",
+    "trips.txt": "trip_id,route_id,service_id,trip_headsign\n" + "".join(f"T{i},R1,S1,X\n" for i in range(300)),
+    "calendar.txt": "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n"
+                    "S1,1,1,1,1,1,1,1,20200101,20991231\n",
+    "calendar_dates.txt": "service_id,date,exception_type\n",
+    "stop_times.txt": "trip_id,stop_sequence,stop_id,arrival_time,departure_time\n"
+                      + "".join(f"T{i},1,it:22021:1:0:1,08:00:00,08:00:00\nT{i},2,it:22021:1:0:1,09:00:00,09:00:00\n"
+                               for i in range(300)),
+}
+
+
+def build_db(tmp):
+    zp = os.path.join(tmp, "f.zip")
+    with zipfile.ZipFile(zp, "w") as z:
+        for k, v in FEED.items():
+            z.writestr(k, v)
+    with mock.patch.object(sta, "DATA_DIR", tmp), mock.patch.object(sta, "DB_PATH", os.path.join(tmp, "sta.sqlite")), \
+            mock.patch("sys.stderr", io.StringIO()):
+        sta.update(zip_path=zp)
+
+
+class ServeTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        build_db(self.tmp)
+        self.db = os.path.join(self.tmp, "sta.sqlite")
+        p = mock.patch.object(sta, "DB_PATH", self.db); p.start(); self.addCleanup(p.stop)
+        self.calls = []
+        self.http = mock.Mock(side_effect=lambda url, *a, **k: self.calls.append(url) or {"ok": 1})
+        p = mock.patch.object(sta, "http_json", self.http); p.start(); self.addCleanup(p.stop)
+        self.srv = sta.make_server("127.0.0.1", 0)
+        self.port = self.srv.server_address[1]
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+
+    def get(self, path):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        c.request("GET", path)
+        r = c.getresponse()
+        return r.status, r.read()
+
+    def test_realtime_rejects_unknown_feed(self):
+        st, _ = self.get("/realtime/..%2F..%2Fdataset%2Fsta-time-tables%2Fraw")
+        self.assertEqual(st, 404)
+        self.assertEqual(self.calls, [])
+
+    def test_realtime_known_feed_passes(self):
+        st, _ = self.get("/realtime/service-alerts")
+        self.assertEqual(st, 200)
+        self.assertEqual(self.calls, [sta.RT_URL + "service-alerts"])
+
+    def test_limit_clamped(self):
+        url = "/departures?stop=it:22021:1&date=2026-12-24&time=00:00&limit="
+        n = lambda v: len(json.loads(self.get(url + v)[1])["departures"])
+        self.assertLessEqual(n("-1"), 20)
+        self.assertLessEqual(n("100000"), 200)
+        self.assertEqual(n("100000"), 200)
+
+    def test_clamp_limit(self):
+        self.assertEqual(sta.clamp_limit(None, 20), 20)
+        self.assertEqual(sta.clamp_limit("abc", 20), 20)
+        self.assertEqual(sta.clamp_limit("-1", 20), 20)
+        self.assertEqual(sta.clamp_limit("5", 20), 5)
+        self.assertEqual(sta.clamp_limit("999", 20), 200)
+
+    def test_server_sees_updated_db(self):
+        self.assertIn("imported_at", json.loads(self.get("/")[1])["meta"])
+        new = os.path.join(self.tmp, "new.sqlite")
+        shutil.copy(self.db, new)
+        c = sqlite3.connect(new); c.execute("UPDATE meta SET value='\"NEWVALUE\"' WHERE key='imported_at'"); c.commit(); c.close()
+        os.replace(new, self.db)
+        self.assertEqual(json.loads(self.get("/")[1])["meta"]["imported_at"], "NEWVALUE")
+
+    def test_502_body_is_generic(self):
+        self.http.side_effect = RuntimeError("secret path /home/x")
+        with mock.patch("sys.stderr", io.StringIO()):
+            st, body = self.get("/realtime/trip-updates")
+        self.assertEqual(st, 502)
+        self.assertEqual(json.loads(body), {"error": "upstream unavailable"})
+
+    def test_offline_only_disables_name_fallback(self):
+        self.srv.shutdown(); self.srv.server_close()
+        with mock.patch.object(sta, "efa_stopfinder", side_effect=AssertionError("online")) as ef:
+            srv = sta.make_server("127.0.0.1", 0, offline_only=True)
+            threading.Thread(target=srv.serve_forever, daemon=True).start()
+            self.addCleanup(srv.server_close); self.addCleanup(srv.shutdown)
+            c = http.client.HTTPConnection("127.0.0.1", srv.server_address[1], timeout=10)
+            c.request("GET", "/stops?q=Brixen"); r = c.getresponse()
+            self.assertEqual((r.status, json.loads(r.read())), (200, []))
+            ef.assert_not_called()
+
+    def test_saturated_server_returns_503(self):
+        srv = self.srv
+        held = [srv.slots.acquire() for _ in range(32)]
+        try:
+            with mock.patch.object(sta, "ACQUIRE_TIMEOUT", 0.2):
+                s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+                s.sendall(b"GET / HTTP/1.0\r\n\r\n")
+                data = s.recv(1000)
+                self.assertTrue(data.startswith(b"HTTP/1.1 503"), data)
+        finally:
+            for _ in held:
+                srv.slots.release()
+
+    @unittest.skipUnless(os.environ.get("SLOW"), "slow")
+    def test_idle_connection_closed(self):
+        s = socket.create_connection(("127.0.0.1", self.port), timeout=20)
+        time.sleep(11)
+        self.assertEqual(s.recv(10), b"")
+
+
+class ServeStartTest(unittest.TestCase):
+    def test_missing_db_exits_before_serving(self):
+        missing = os.path.join(tempfile.mkdtemp(), "none.sqlite")
+        with mock.patch.object(sta, "DB_PATH", missing), mock.patch.object(sta, "make_server") as make:
+            with self.assertRaises(SystemExit) as cm:
+                sta.serve("127.0.0.1", 0)
+        self.assertIn("No database", str(cm.exception.code))
+        make.assert_not_called()
+
+
+class HarvestTest(unittest.TestCase):
+    def test_acceptable(self):
+        import harvest_names as h
+        old = [("a", "A")] * 10 + [("b", "")]
+        self.assertTrue(h.acceptable(old, [("a", "A")] * 10 + [("b", "")]))
+        self.assertTrue(h.acceptable(old, [("a", "A")] * 9 + [("a", "")]))
+        self.assertFalse(h.acceptable(old, [("a", "A")] * 8 + [("a", "")] * 2))
+        self.assertTrue(h.acceptable([], [("a", "")]))
+
+
+if __name__ == "__main__":
+    unittest.main()
