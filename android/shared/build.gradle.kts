@@ -78,3 +78,11 @@ tasks.named<Test>("jvmTest") {
     systemProperty("gtfs.zip", System.getProperty("gtfs.zip") ?: "")
     systemProperty("efa.live", System.getProperty("efa.live") ?: "")
 }
+
+// iOS String Catalog from the single text source (shared/strings, Android format). Committed, so Xcode needs no Gradle run.
+tasks.register<GenerateXcStrings>("generateIosStrings") {
+    group = "build"
+    description = "Writes iosApp/iosApp/Localizable.xcstrings from shared/strings"
+    sources = layout.projectDirectory.dir("strings")
+    catalog = rootProject.layout.projectDirectory.file("iosApp/iosApp/Localizable.xcstrings")
+}

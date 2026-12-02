@@ -1,0 +1,69 @@
+import groovy.json.JsonSlurper
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Test
+
+class XcStringsTest {
+    private fun res(body: String) = """<?xml version="1.0" encoding="utf-8"?>
+<resources>
+$body
+</resources>"""
+
+    @Suppress("UNCHECKED_CAST")
+    private fun catalog(vararg langs: Pair<String, String>): Map<String, Any?> =
+        JsonSlurper().parseText(XcStrings.convert(mapOf(*langs).mapValues { res(it.value) })) as Map<String, Any?>
+
+    @Suppress("UNCHECKED_CAST")
+    private fun Map<String, Any?>.at(vararg path: String): Any? =
+        path.fold(this as Any?) { m, k -> (m as Map<String, Any?>?)?.get(k) }
+
+    private fun Map<String, Any?>.value(key: String, lang: String) =
+        at("strings", key, "localizations", lang, "stringUnit", "value")
+
+    @Test fun plainStringInAllLanguages() {
+        val c = catalog(
+            "en" to """<string name="now">Now</string>""",
+            "de" to """<string name="now">Jetzt</string>""",
+            "it" to """<string name="now">Adesso</string>""",
+        )
+        assertEquals("en", c["sourceLanguage"])
+        assertEquals("1.0", c["version"])
+        assertEquals("Now", c.value("now", "en"))
+        assertEquals("Jetzt", c.value("now", "de"))
+        assertEquals("Adesso", c.value("now", "it"))
+        assertEquals("translated", c.at("strings", "now", "localizations", "de", "stringUnit", "state"))
+    }
+
+    @Test fun placeholdersBecomeSwiftFormats() {
+        val c = catalog("en" to """<string name="t">%1${'$'}s at %2${'$'}s, %1${'$'}d min, 50%%</string>""")
+        assertEquals("%1\$@ at %2\$@, %1\$lld min, 50%%", c.value("t", "en"))
+    }
+
+    @Test fun androidEscapesAreRemoved() {
+        val c = catalog("it" to """<string name="t">l\'orario \"x\" a &amp; b\nc</string>""", "en" to """<string name="t">x</string>""")
+        assertEquals("l'orario \"x\" a & b\nc", c.value("t", "it"))
+    }
+
+    @Test fun pluralsBecomeVariations() {
+        val c = catalog(
+            "en" to """<plurals name="transfers"><item quantity="one">%1${'$'}d transfer</item><item quantity="other">%1${'$'}d transfers</item></plurals>""",
+            "de" to """<plurals name="transfers"><item quantity="one">%1${'$'}d Umstieg</item><item quantity="other">%1${'$'}d Umstiege</item></plurals>""",
+        )
+        assertEquals("%1\$lld Umstieg", c.at("strings", "transfers", "localizations", "de", "variations", "plural", "one", "stringUnit", "value"))
+        assertEquals("%1\$lld transfers", c.at("strings", "transfers", "localizations", "en", "variations", "plural", "other", "stringUnit", "value"))
+    }
+
+    @Test fun untranslatableOnlyInSource() {
+        val c = catalog("en" to """<string name="app_name" translatable="false">postauto</string>""", "de" to "")
+        assertEquals(false, c.at("strings", "app_name", "shouldTranslate"))
+        assertEquals("postauto", c.value("app_name", "en"))
+        assertNull(c.at("strings", "app_name", "localizations", "de"))
+    }
+
+    @Test fun missingTranslationIsLeftOut() {
+        val c = catalog("en" to """<string name="a">A</string>""", "de" to "")
+        assertNull(c.at("strings", "a", "localizations", "de"))
+        assertFalse((c.at("strings", "a") as Map<*, *>).containsKey("shouldTranslate"))
+    }
+}
