@@ -127,10 +127,11 @@ class Repository(
     /** Reads only the current index: callable from the main thread, never takes the store lock. */
     fun station(id: String): Station? = _index.value?.get(id)
 
-    suspend fun search(q: String): List<Station> {
+    /** [preferred]: station ids ranked first among equally good matches (favourites, recent stops). */
+    suspend fun search(q: String, preferred: Set<String> = emptySet()): List<Station> {
         // May wait for the store lock (swap or index rebuild in progress): that is blocking I/O, not CPU work.
         withContext(IO) { ensureLanguage() }
-        return withContext(Dispatchers.Default) { _index.value?.search(q).orEmpty() }
+        return withContext(Dispatchers.Default) { _index.value?.search(q, preferred = preferred).orEmpty() }
     }
 
     fun isOnline(): Boolean = platform.isOnline()

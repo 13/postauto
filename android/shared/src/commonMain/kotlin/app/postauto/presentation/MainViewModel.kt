@@ -385,7 +385,13 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         load()
     }
 
-    suspend fun search(q: String): List<Station> = repo.search(q)
+    /** Stops for the picker; the user's favourite and recent stops go first among equally good matches. */
+    suspend fun search(q: String): List<Station> {
+        val preferred = HashSet<String>()
+        prefs.favorites.value.forEach { f -> preferred += f.from.id; f.to?.let { preferred += it.id } }
+        prefs.recents.value.forEach { preferred += it.id }
+        return repo.search(q, preferred)
+    }
 
     /** Addresses and POIs (EFA, online only) for the picker's second section; empty on any problem. */
     suspend fun searchPlaces(q: String): List<Station> = repo.searchPlaces(q)
