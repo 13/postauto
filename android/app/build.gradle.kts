@@ -1,9 +1,29 @@
+import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
+
+/** Today (UTC), as a value source so the configuration cache is redone when the day changes. */
+abstract class BuildDate : ValueSource<String, ValueSourceParameters.None> {
+    override fun obtain(): String = LocalDate.now(ZoneOffset.UTC).toString()
+}
+
+val buildDate = providers.of(BuildDate::class.java) {}.get()
+
+/** Short hash of HEAD, "+dirty" with uncommitted changes; "unknown" outside a git checkout. */
+fun git(vararg args: String): String? {
+    val out = providers.exec {
+        commandLine("git", *args)
+        isIgnoreExitValue = true
+    }
+    return out.standardOutput.asText.get().trim().takeIf { out.result.get().exitValue == 0 }
+}
+val gitCommit = (git("rev-parse", "--short=10", "HEAD") ?: "unknown") +
+    (if (git("status", "--porcelain", "--untracked-files=no").isNullOrEmpty()) "" else "+dirty")
 
 // Release key: android/keystore.properties (not in git; a copy lives in ~/.config/postauto/).
 val keystoreProps = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { f ->
@@ -23,6 +43,13 @@ android {
         versionCode = 4
         versionName = "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
+        buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
+    }
+
+    androidResources {
+        // res/xml/locales_config.xml: the per-app language list (Android 13+ system settings and our picker).
+        localeFilters += listOf("en", "de", "it")
     }
 
     sourceSets {

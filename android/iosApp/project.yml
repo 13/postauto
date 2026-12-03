@@ -41,3 +41,15 @@ targets:
         script: |
           cd "$SRCROOT/.."
           ./gradlew :shared:embedAndSignAppleFrameworkForXcode
+    postBuildScripts:
+      - name: Build info
+        basedOnDependencyAnalysis: false
+        script: |
+          # Commit and build date for the About screen (runs before signing).
+          plist="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
+          commit=$(git -C "$SRCROOT" rev-parse --short=10 HEAD 2>/dev/null || echo unknown)
+          if [ "$commit" != unknown ] && [ -n "$(git -C "$SRCROOT" status --porcelain --untracked-files=no)" ]; then commit="$commit+dirty"; fi
+          for kv in "PostautoCommit:$commit" "PostautoBuildDate:$(date -u +%Y-%m-%d)"; do
+            k=${kv%%:*}; v=${kv#*:}
+            /usr/libexec/PlistBuddy -c "Set :$k $v" "$plist" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :$k string $v" "$plist"
+          done

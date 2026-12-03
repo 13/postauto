@@ -92,3 +92,6 @@ fun MainViewModel.watchReminders(onEach: (Set<String>) -> Unit) = reminders.watc
 fun MainViewModel.watchDataStatus(onEach: (TimetableStore.Status) -> Unit) = dataStatus.watch(onEach)
 fun MainViewModel.watchDataProgress(onEach: (TimetableStore.Progress?) -> Unit) = dataProgress.watch(onEach)
 fun MainViewModel.watchDataError(onEach: (String?) -> Unit) = dataError.watch(onEach)
+fun MainViewModel.watchTheme(onEach: (app.postauto.data.ThemeMode) -> Unit) = theme.watch(onEach)
+fun MainViewModel.watchStopNames(onEach: (app.postauto.data.StopNames) -> Unit) = stopNames.watch(onEach)
+fun MainViewModel.watchReminderLead(onEach: (Int) -> Unit) = reminderLead.watch(onEach)

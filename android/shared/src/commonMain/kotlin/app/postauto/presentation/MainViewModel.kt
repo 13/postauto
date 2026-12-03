@@ -42,6 +42,7 @@ sealed interface Screen {
     data object Home : Screen
     data class Picker(val target: PickTarget) : Screen
     data object Settings : Screen
+    data object About : Screen
 }
 
 data class UiState(
@@ -103,6 +104,10 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     val dataInterrupted = repo.store.interrupted
     val wifiOnly = prefs.wifiOnly
     val scheduledUpdates get() = actions.scheduledUpdates
+    val theme = prefs.theme
+    val dynamicColor = prefs.dynamicColor
+    val stopNames = prefs.stopNames
+    val reminderLead = prefs.reminderLead
 
     private var loadJob: Job? = null
     private var loadGeneration = 0
@@ -140,8 +145,11 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     }
 
     fun back(): Boolean {
-        if (_screen.value == Screen.Home) return false
-        _screen.value = Screen.Home
+        _screen.value = when (_screen.value) {
+            Screen.Home -> return false
+            Screen.About -> Screen.Settings
+            else -> Screen.Home
+        }
         return true
     }
 
@@ -510,16 +518,17 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     /** What a reminder for the opened details would be (first ride of a journey), if it is far enough away. */
     fun reminderFor(d: Details): Reminder? {
         val now = nowLocal()
+        val lead = reminderLead.value
         val r = d.departure?.let { dep ->
-            if (dep.effective < now.plusMinutes(Reminder.LEAD_MINUTES + 1L)) return null
+            if (dep.effective < now.plusMinutes(lead + 1L)) return null
             val name = repo.station(dep.stationId)?.name ?: _state.value.from?.name ?: return null
-            Reminder(dep.stationId, name, dep.line, dep.mode, dep.destination, dep.planned)
+            Reminder(dep.stationId, name, dep.line, dep.mode, dep.destination, dep.planned, lead)
         } ?: run {
             val leg = d.legs.map { it.first }.firstOrNull { it.mode != Mode.WALK } ?: return null
             val id = leg.from.stationId ?: return null
             val planned = leg.from.depPlanned ?: return null
-            if ((leg.from.depEstimated ?: planned) < now.plusMinutes(Reminder.LEAD_MINUTES + 1L)) return null
-            Reminder(id, leg.from.name, leg.line.orEmpty(), leg.mode, leg.direction.ifBlank { leg.to.name }, planned)
+            if ((leg.from.depEstimated ?: planned) < now.plusMinutes(lead + 1L)) return null
+            Reminder(id, leg.from.name, leg.line.orEmpty(), leg.mode, leg.direction.ifBlank { leg.to.name }, planned, lead)
         }
         return r
     }
@@ -549,6 +558,31 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     fun setWifiOnly(v: Boolean) {
         prefs.setWifiOnly(v)
         actions.wifiOnlyChanged(v)
+    }
+
+    // ---------------------------------------------------------------- settings
+    fun setTheme(v: app.postauto.data.ThemeMode) = prefs.setTheme(v)
+
+    fun setDynamicColor(v: Boolean) = prefs.setDynamicColor(v)
+
+    /** Only affects new reminders; existing ones keep the lead they were set with. */
+    fun setReminderLead(minutes: Int) = prefs.setReminderLead(minutes)
+
+    fun clearRecents() = prefs.clearRecents()
+
+    /** Rebuilds the stop names in the chosen language, renames what is saved and on screen, and reloads. */
+    fun setStopNames(v: app.postauto.data.StopNames) {
+        if (v == prefs.stopNames.value) return
+        prefs.setStopNames(v)
+        viewModelScope.launch {
+            repo.refreshNames()
+            prefs.renameStations(repo::station)
+            _state.update { s ->
+                s.copy(from = s.from?.let { repo.station(it.id) ?: it }, to = s.to?.let { repo.station(it.id) ?: it })
+            }
+            if (_state.value.from != null) load()
+            actions.favoritesChanged() // widgets show stop names
+        }
     }
 
     private companion object {
