@@ -29,6 +29,71 @@ def build_db(tmp):
         sta.update(zip_path=zp)
 
 
+class UpdateGateTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        build_db(self.tmp)
+        self.db = os.path.join(self.tmp, "sta.sqlite")
+        for target, val in (("DATA_DIR", self.tmp), ("DB_PATH", self.db)):
+            p = mock.patch.object(sta, target, val); p.start(); self.addCleanup(p.stop)
+        p = mock.patch("sys.stderr", io.StringIO()); p.start(); self.addCleanup(p.stop)
+
+    def zip_of(self, **over):
+        feed = dict(FEED); feed.update(over)
+        zp = os.path.join(self.tmp, "g.zip")
+        with zipfile.ZipFile(zp, "w") as z:
+            for k, v in feed.items():
+                if v is not None:
+                    z.writestr(k, v)
+        return zp
+
+    def count(self):
+        con = sqlite3.connect(self.db)
+        try:
+            return con.execute("SELECT COUNT(*) FROM stop_times").fetchone()[0]
+        finally:
+            con.close()
+
+    def assertRejected(self, zp):
+        with self.assertRaises(sta.FeedRejected):
+            sta.update(zip_path=zp)
+        self.assertEqual(self.count(), 600)
+        self.assertEqual(sorted(set(os.listdir(self.tmp)) - {".update.lock", "g.zip"}), ["f.zip", "sta.sqlite"])
+
+    def test_update_missing_stop_times_keeps_db(self):
+        self.assertRejected(self.zip_of(**{"stop_times.txt": None}))
+
+    def test_update_shrunk_feed_rejected(self):
+        small = FEED["stop_times.txt"].splitlines(True)[:200]
+        self.assertRejected(self.zip_of(**{"stop_times.txt": "".join(small)}))
+
+    def test_update_expired_feed_rejected(self):
+        self.assertRejected(self.zip_of(**{"calendar.txt": FEED["calendar.txt"].replace("20991231", "20200102")}))
+
+    def test_concurrent_update_refused(self):
+        import fcntl
+        with open(os.path.join(self.tmp, ".update.lock"), "w") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            with self.assertRaises(sta.UpdateRunning):
+                sta.update(zip_path=self.zip_of())
+        self.assertEqual(self.count(), 600)
+
+    def test_first_install_skips_shrink_check(self):
+        os.remove(self.db)
+        sta.update(zip_path=self.zip_of())
+        self.assertEqual(self.count(), 600)
+
+    def test_cli_exit_codes(self):
+        with self.assertRaises(SystemExit) as c:
+            sta.main(["update", "--zip", self.zip_of(**{"stop_times.txt": None})])
+        self.assertEqual(c.exception.code, 1)
+        with mock.patch.object(sta, "update", side_effect=sta.UpdateRunning()):
+            with self.assertRaises(SystemExit) as c:
+                sta.main(["update"])
+        self.assertEqual(c.exception.code, 75)
+
+
 class ServeTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()

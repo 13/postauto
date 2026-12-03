@@ -25,11 +25,13 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime as dt
+import fcntl
 import io
 import json
 import os
 import sqlite3
 import sys
+import tempfile
 import threading
 import traceback
 import urllib.parse
@@ -130,27 +132,113 @@ def db() -> sqlite3.Connection:
 
 
 # ---------------------------------------------------------------- import
+class FeedRejected(Exception):
+    """The downloaded feed failed an integrity check; the existing database is kept."""
+
+
+class UpdateRunning(Exception):
+    """Another `update` holds the lock."""
+
+
+REQUIRED_FILES = ("stops.txt", "routes.txt", "trips.txt", "stop_times.txt")
+
+
+def verify_db(con, previous_stop_times: int | None) -> None:
+    counts = {}
+    for t in ("stops", "routes", "trips", "stop_times"):
+        counts[t] = con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+        if not counts[t]:
+            raise FeedRejected(f"feed has no {t}")
+    if previous_stop_times and counts["stop_times"] * 2 < previous_stop_times:
+        raise FeedRejected(f"stop_times shrank from {previous_stop_times} to {counts['stop_times']}")
+    last = max(con.execute("SELECT MAX(end) FROM calendar").fetchone()[0] or "",
+               con.execute("SELECT MAX(date) FROM calendar_dates WHERE type=1").fetchone()[0] or "")
+    today = dt.datetime.now(TZ).strftime("%Y%m%d")
+    if not last or last < today:
+        raise FeedRejected(f"feed expired (valid to {last or 'never'}, today {today})")
+    qc = con.execute("PRAGMA quick_check").fetchone()[0]
+    if qc != "ok":
+        raise FeedRejected(f"database integrity check failed: {qc}")
+
+
 def update(with_shapes: bool = False, url: str = GTFS_URL, zip_path: str | None = None) -> None:
     os.makedirs(DATA_DIR, exist_ok=True)
-    if zip_path is None:
-        zip_path = ZIP_PATH
-        print(f"Downloading {url} ...", file=sys.stderr)
-        tmp = zip_path + ".part"
-        req = urllib.request.Request(url, headers={"User-Agent": "sta-timetable-client/1.0"})
-        with urllib.request.urlopen(req, timeout=600) as r, open(tmp, "wb") as f:
-            while chunk := r.read(1 << 20):
-                f.write(chunk)
-        os.replace(tmp, zip_path)
+    lock = open(os.path.join(DATA_DIR, ".update.lock"), "w")
+    try:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise UpdateRunning("update already running") from None
+        _update(with_shapes, url, zip_path)
+    finally:
+        lock.close()
 
-    tmp_db = DB_PATH + ".tmp"
-    if os.path.exists(tmp_db):
-        os.remove(tmp_db)
+
+def _update(with_shapes: bool, url: str, zip_path: str | None) -> None:
+    temps = []
+    try:
+        if zip_path is None:
+            zip_path = ZIP_PATH
+            print(f"Downloading {url} ...", file=sys.stderr)
+            fd, part = tempfile.mkstemp(dir=DATA_DIR, prefix=".gtfs-", suffix=".part")
+            temps.append(part)
+            req = urllib.request.Request(url, headers={"User-Agent": "sta-timetable-client/1.0"})
+            with urllib.request.urlopen(req, timeout=600) as r, os.fdopen(fd, "wb") as f:
+                while chunk := r.read(1 << 20):
+                    f.write(chunk)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(part, zip_path)
+        fd, tmp_db = tempfile.mkstemp(dir=DATA_DIR, prefix=".sta-", suffix=".tmp")
+        os.close(fd)
+        temps.append(tmp_db)
+        _import(with_shapes, url, zip_path, tmp_db)
+    finally:
+        for t in temps:
+            try:
+                os.remove(t)
+            except FileNotFoundError:
+                pass
+
+
+def _import(with_shapes: bool, url: str, zip_path: str, tmp_db: str) -> None:
+    previous = None
+    if os.path.exists(DB_PATH):
+        try:
+            old = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+            try:
+                previous = old.execute("SELECT COUNT(*) FROM stop_times").fetchone()[0]
+            finally:
+                old.close()
+        except sqlite3.Error:
+            previous = None
     con = sqlite3.connect(tmp_db)
+    try:
+        _import_into(con, with_shapes, url, zip_path, previous, tmp_db)
+    finally:
+        con.close()
+
+
+def _import_into(con, with_shapes, url, zip_path, previous, tmp_db) -> None:
     con.executescript("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;" + SCHEMA)
-    z = zipfile.ZipFile(zip_path)
+    try:
+        z = zipfile.ZipFile(zip_path)
+    except zipfile.BadZipFile as e:
+        raise FeedRejected(f"not a valid zip: {e}") from None
+    with z:
+        _import_zip(con, z, with_shapes, url, previous, tmp_db)
+
+
+def _import_zip(con, z, with_shapes, url, previous, tmp_db) -> None:
+    names = set(z.namelist())
+    for n in REQUIRED_FILES:
+        if n not in names:
+            raise FeedRejected(f"feed is missing {n}")
+    if not names & {"calendar.txt", "calendar_dates.txt"}:
+        raise FeedRejected("feed has neither calendar.txt nor calendar_dates.txt")
 
     def rows(name):
-        if name not in z.namelist():
+        if name not in names:
             return iter(())
         return csv.DictReader(io.TextIOWrapper(z.open(name), encoding="utf-8-sig", newline=""))
 
@@ -193,9 +281,21 @@ def update(with_shapes: bool = False, url: str = GTFS_URL, zip_path: str | None 
             "valid_from": rng[0], "valid_to": rng[1], "shapes": with_shapes}
     con.executemany("INSERT INTO meta VALUES(?,?)", ((k, json.dumps(v)) for k, v in info.items()))
     con.commit()
+    verify_db(con, previous)
     con.execute("ANALYZE")
+    con.commit()
     con.close()
+    fd = os.open(tmp_db, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
     os.replace(tmp_db, DB_PATH)
+    dfd = os.open(os.path.dirname(os.path.abspath(DB_PATH)), os.O_RDONLY)
+    try:
+        os.fsync(dfd)
+    finally:
+        os.close(dfd)
     print(f"Done: {DB_PATH}  (valid {rng[0]} – {rng[1]})", file=sys.stderr)
 
 
@@ -523,7 +623,14 @@ def main(argv=None):
             fmt(obj)
 
     if a.cmd == "update":
-        return update(a.shapes, zip_path=a.zip)
+        try:
+            return update(a.shapes, zip_path=a.zip)
+        except FeedRejected as e:
+            print(f"update rejected: {e}", file=sys.stderr)
+            sys.exit(1)
+        except UpdateRunning:
+            print("update already running", file=sys.stderr)
+            sys.exit(75)
     if a.cmd == "serve":
         return serve(a.host, a.port, a.offline_only)
     con = db()

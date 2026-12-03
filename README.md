@@ -58,3 +58,5 @@ The feed changes, for example with the yearly timetable change in mid-December a
 ```
 0 4 * * 1  $HOME/repo/postauto/sta.py update
 ```
+
+A second `update` started while one runs exits with code 75, and a rejected feed exits with code 1 and keeps the old database.
