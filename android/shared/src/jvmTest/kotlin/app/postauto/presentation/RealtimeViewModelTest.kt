@@ -412,6 +412,71 @@ class RealtimeViewModelTest {
         assertNotNull(vm.state.value.delaysAt)
     }
 
+    /** A live "now" board of station C from the EFA fixture; returns the fixture text. */
+    private fun liveNowBoard(): String {
+        // Dated tomorrow, so the "now" board does not drop the rows as already departed.
+        val fixture = javaClass.getResource("/efa/dm_bozen_notices.json")!!.readText().replace("2026-12-01", today.plus(DatePeriod(days = 1)).toString())
+        bodies["XML_DM_REQUEST"] = fixture
+        vm.pick(PickTarget.FROM, Station("it:1:3", "C")) // time = now
+        scheduler.runCurrent()
+        settle { !vm.state.value.loading && vm.state.value.source == Source.LIVE }
+        return fixture
+    }
+
+    @Test fun autoRefreshKeepsLoadedMore() {
+        val fixture = liveNowBoard()
+        bodies["XML_DM_REQUEST"] = fixture.replace("T16:", "T17:")
+        vm.loadMore()
+        scheduler.runCurrent()
+        settle { count("XML_DM_REQUEST") == 2 && !vm.state.value.loadingMore }
+        val n = vm.state.value.departures.size
+        bodies["XML_DM_REQUEST"] = fixture
+        vm.autoRefresh()
+        scheduler.runCurrent()
+        settle { count("XML_DM_REQUEST") == 3 && !vm.state.value.loading && !vm.state.value.liveLoading }
+        assertTrue(vm.state.value.departures.size >= n, "board shrank from $n to ${vm.state.value.departures.size}")
+        assertEquals(vm.state.value.departures.map { it.planned }.sorted(), vm.state.value.departures.map { it.planned })
+    }
+
+    @Test fun autoRefreshSkippedWhileLoadingMore() {
+        val fixture = liveNowBoard()
+        val before = vm.state.value.departures.size
+        bodies["XML_DM_REQUEST"] = fixture.replace("T16:", "T17:")
+        val gate = CompletableDeferred<Unit>()
+        gates["XML_DM_REQUEST"] = gate
+        vm.loadMore()
+        scheduler.runCurrent()
+        settle { vm.state.value.loadingMore && count("XML_DM_REQUEST") == 2 }
+        vm.autoRefresh()
+        idle()
+        assertEquals(2, count("XML_DM_REQUEST"))
+        gate.complete(Unit)
+        settle { !vm.state.value.loadingMore }
+        assertTrue(vm.state.value.departures.size > before)
+    }
+
+    @Test fun loadMoreFailureIsLoggedAndClearsFlag() {
+        val fixture = liveNowBoard()
+        val err = java.io.ByteArrayOutputStream()
+        val old = System.err
+        System.setErr(java.io.PrintStream(err, true))
+        try {
+            // EFA answers 500 and the timetable is gone: the page request throws.
+            bodies.remove("XML_DM_REQUEST")
+            File(dir, "data/timetable.db").delete()
+            runBlocking { graph.repository.store.open() }
+            vm.loadMore()
+            scheduler.runCurrent()
+            settle { count("XML_DM_REQUEST") == 2 && !vm.state.value.loadingMore }
+            idle()
+        } finally {
+            System.setErr(old)
+        }
+        assertFalse(vm.state.value.loadingMore)
+        assertEquals(1, err.toString().lines().count { "load more failed" in it }, err.toString())
+        assertTrue(fixture.isNotEmpty())
+    }
+
     @Test fun realtimeFailureIsSilent() {
         board() // EFA, trip updates and positions all answer 500
         assertNull(vm.state.value.problem)

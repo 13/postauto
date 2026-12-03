@@ -75,4 +75,16 @@ class TwoPhaseLoadTest {
         assertEquals(LoadOutcome.Live, r)
         assertEquals(listOf("x", "x"), shown)
     }
+
+    @Test fun emptyLiveDoesNotBlankLiveOnScreen() = runTest {
+        val r = loadTwoPhase(true, true, { listOf("06:00") }, { emptyList() }, { shown += it.joinToString() }, isEmpty = { it.isEmpty() })
+        assertEquals(LoadOutcome.Offline, r)
+        assertEquals(listOf("06:00"), shown)
+    }
+
+    @Test fun emptyLiveAndEmptyOfflinePublishesEmpty() = runTest {
+        val r = loadTwoPhase(true, true, { emptyList<String>() }, { emptyList() }, { shown += it.joinToString() }, isEmpty = { it.isEmpty() })
+        assertEquals(LoadOutcome.Live, r)
+        assertEquals(listOf(""), shown)
+    }
 }

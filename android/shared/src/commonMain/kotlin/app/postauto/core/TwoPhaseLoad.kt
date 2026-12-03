@@ -49,6 +49,20 @@ suspend fun <T> loadTwoPhase(
         try {
             val l = live()
             if (isEmpty(l) && offlineHasItems) return LoadOutcome.Offline
+            if (isEmpty(l) && liveOnScreen) {
+                // Live data was on screen and now comes back empty: the timetable (tomorrow's first bus) beats a blank board.
+                val o = try {
+                    offline()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                if (o != null && !isEmpty(o)) {
+                    publish(o)
+                    return LoadOutcome.Offline
+                }
+            }
             publish(l)
             return LoadOutcome.Live
         } catch (e: CancellationException) {

@@ -274,15 +274,49 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     /** Background refresh while the screen is visible and showing "now". */
     fun autoRefresh() {
         val s = _state.value
-        if (s.time == null && s.from != null && !s.loading) load(silent = true)
+        if (s.time == null && s.from != null && !s.loading && !s.loadingMore) load(silent = true)
     }
 
-    private fun publishDepartures(b: Board<Departure>) = _state.update {
-        it.copy(departures = b.items, connections = emptyList(), source = b.source, fetchedAt = b.fetchedAt, problem = null, stale = false, notices = b.notices, delaysAt = b.delaysAt)
+    private fun departureKey(d: Departure) = d.planned to d.line + d.destination
+    private fun connectionKey(c: Connection) = c.departure.planned to c.arrival.planned
+
+    /** [first] followed by those of [then] not already in it (same keys for load more and silent refresh). */
+    private fun mergeDepartures(first: List<Departure>, then: List<Departure>): List<Departure> {
+        val seen = first.mapTo(HashSet(), ::departureKey)
+        return first + then.filter { departureKey(it) !in seen }
     }
 
-    private fun publishConnections(b: Board<Connection>) = _state.update {
-        it.copy(connections = b.items, departures = emptyList(), source = b.source, fetchedAt = b.fetchedAt, problem = null, stale = false, notices = b.notices, delaysAt = b.delaysAt)
+    private fun mergeConnections(first: List<Connection>, then: List<Connection>): List<Connection> {
+        val seen = first.mapTo(HashSet(), ::connectionKey)
+        return first + then.filter { connectionKey(it) !in seen }
+    }
+
+    /**
+     * A silent refresh must not shrink a board the user paged through: the new first page, then the earlier rows
+     * planned after its last row. Returns the list now on screen.
+     */
+    private fun publishDepartures(b: Board<Departure>, silent: Boolean = false): List<Departure> {
+        var shown = b.items
+        _state.update {
+            val last = b.items.lastOrNull()?.planned
+            shown = if (silent && last != null && it.source == b.source && it.departures.size > b.items.size) {
+                mergeDepartures(b.items, it.departures.filter { d -> d.planned.let { p -> p != null && p > last } })
+            } else b.items
+            it.copy(departures = shown, connections = emptyList(), source = b.source, fetchedAt = b.fetchedAt, problem = null, stale = false, notices = b.notices, delaysAt = b.delaysAt)
+        }
+        return shown
+    }
+
+    private fun publishConnections(b: Board<Connection>, silent: Boolean = false): List<Connection> {
+        var shown = b.items
+        _state.update {
+            val last = b.items.lastOrNull()?.departure?.planned
+            shown = if (silent && last != null && it.source == b.source && it.connections.size > b.items.size) {
+                mergeConnections(b.items, it.connections.filter { c -> c.departure.planned.let { p -> p != null && p > last } })
+            } else b.items
+            it.copy(connections = shown, departures = emptyList(), source = b.source, fetchedAt = b.fetchedAt, problem = null, stale = false, notices = b.notices, delaysAt = b.delaysAt)
+        }
+        return shown
     }
 
     /**
@@ -315,15 +349,15 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
                     throw e
                 }
                 // The last board published by this load, i.e. the one on screen when it ends.
-                var shownDepartures: Board<Departure>? = null
-                var shownConnections: Board<Connection>? = null
+                var shownDepartures: List<Departure>? = null
+                var shownConnections: List<Connection>? = null
                 val outcome = if (to == null) {
                     loadTwoPhase(
                         liveOnScreen, repo.isOnline(),
                         // "Now": delays downloaded by a recent refresh are applied at once (no download), so they don't flicker away.
                         offline = { if (s.time == null) repo.backupDepartures(from.id, null, cachedOnly = true) else repo.offlineDepartures(from.id, s.time) },
                         live = { efa { repo.liveDepartures(from.id, s.time) } },
-                        publish = { shownDepartures = it; publishDepartures(it) },
+                        publish = { shownDepartures = publishDepartures(it, silent) },
                         liveStarted = { _state.update { it.copy(liveLoading = true) } },
                         isEmpty = { it.items.isEmpty() },
                     )
@@ -332,7 +366,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
                         liveOnScreen, repo.isOnline(),
                         offline = { if (s.time == null) repo.backupConnections(from.id, to.id, null, cachedOnly = true) else repo.offlineConnections(from.id, to.id, s.time) },
                         live = { efa { repo.liveConnections(from.id, to.id, s.time) } },
-                        publish = { shownConnections = it; publishConnections(it) },
+                        publish = { shownConnections = publishConnections(it, silent) },
                         liveStarted = { _state.update { it.copy(liveLoading = true) } },
                         isEmpty = { it.items.isEmpty() },
                     )
@@ -341,11 +375,11 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
                     // Only onto the same board, still on screen, of the newest load (load more may have added rows).
                     shownDepartures?.let { b ->
                         val delayed = repo.backupDepartures(from.id, s.time)
-                        if (delayed.delaysAt != null && generation == loadGeneration && _state.value.departures === b.items) publishDepartures(delayed)
+                        if (delayed.delaysAt != null && generation == loadGeneration && _state.value.departures === b) publishDepartures(delayed, silent)
                     }
                     if (to != null) shownConnections?.let { b ->
                         val delayed = repo.backupConnections(from.id, to.id, s.time)
-                        if (delayed.delaysAt != null && generation == loadGeneration && _state.value.connections === b.items) publishConnections(delayed)
+                        if (delayed.delaysAt != null && generation == loadGeneration && _state.value.connections === b) publishConnections(delayed, silent)
                     }
                 }
                 when (outcome) {
@@ -394,23 +428,16 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         loadMoreJob = viewModelScope.launch {
             _state.update { it.copy(loadingMore = true) }
             try {
-                val after = last.plusMinutes(1)
-                if (s.to == null) {
-                    val more = (if (s.source == Source.OFFLINE) repo.offlineDepartures(from.id, after) else repo.departures(from.id, after)).items
-                    _state.update { st ->
-                        if (!current(st)) return@update st
-                        val seen = st.departures.map { it.planned to it.line + it.destination }.toHashSet()
-                        st.copy(departures = st.departures + more.filter { (it.planned to it.line + it.destination) !in seen })
-                    }
-                } else {
-                    val more = (if (s.source == Source.OFFLINE) repo.offlineConnections(from.id, s.to.id, after) else repo.connections(from.id, s.to.id, after)).items
-                    _state.update { st ->
-                        if (!current(st)) return@update st
-                        val seen = st.connections.map { it.departure.planned to it.arrival.planned }.toHashSet()
-                        st.copy(connections = st.connections + more.filter { (it.departure.planned to it.arrival.planned) !in seen })
+                quietly("load more") {
+                    val after = last.plusMinutes(1)
+                    if (s.to == null) {
+                        val more = (if (s.source == Source.OFFLINE) repo.offlineDepartures(from.id, after) else repo.departures(from.id, after)).items
+                        _state.update { st -> if (!current(st)) st else st.copy(departures = mergeDepartures(st.departures, more)) }
+                    } else {
+                        val more = (if (s.source == Source.OFFLINE) repo.offlineConnections(from.id, s.to.id, after) else repo.connections(from.id, s.to.id, after)).items
+                        _state.update { st -> if (!current(st)) st else st.copy(connections = mergeConnections(st.connections, more)) }
                     }
                 }
-            } catch (_: Exception) {
             } finally {
                 if (gen == loadGeneration) _state.update { it.copy(loadingMore = false) }
             }
