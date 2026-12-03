@@ -104,11 +104,15 @@ internal object WidgetState {
         return (prefs.favorites.value.firstOrNull() ?: prefs.lastSearch)?.let(WidgetTarget::of)
     }
 
-    fun resolve(context: Context, p: Preferences): WidgetTarget? = chosen(p) ?: automatic(context)
+    /** A chosen stop that is a favourite uses the favourite's current line filter. */
+    fun resolve(context: Context, p: Preferences): WidgetTarget? = chosen(p)?.let { c ->
+        val prefs = (context.applicationContext as PostautoApp).prefs
+        prefs.favorites.value.firstOrNull { it.key == c.key }?.let { c.copy(lines = WidgetTarget.of(it).lines) } ?: c
+    } ?: automatic(context)
 
-    /** Data for the target the widget shows now; data loaded for an earlier choice does not count. */
+    /** Data for the target the widget shows now; data loaded for an earlier choice or filter does not count. */
     fun data(p: Preferences, target: WidgetTarget?): WidgetData? =
-        target?.let { t -> WidgetData.decode(p[WidgetKeys.DATA])?.takeIf { it.targetKey == t.key } }
+        target?.let { t -> WidgetData.decode(p[WidgetKeys.DATA])?.takeIf { it.targetKey == t.dataKey } }
 
     fun loading(p: Preferences): Boolean =
         p[WidgetKeys.LOADING_SINCE]?.let { System.currentTimeMillis() - it < WidgetKeys.LOADING_TIMEOUT_MS } == true
@@ -242,10 +246,16 @@ class DeparturesWidget : GlanceAppWidget() {
 
         suspend fun refreshAll(context: Context) = refresh(context, ids(context))
 
-        /** Favourites or the last search changed: only "automatic" widgets can show something else now. */
+        /**
+         * Favourites or the last search changed: "automatic" widgets can show something else now, and a chosen one
+         * whose favourite's line filter changed needs new rows (its data no longer matches).
+         */
         suspend fun refreshAutomatic(context: Context) = refresh(
             context,
-            ids(context).filter { WidgetState.chosen(getAppWidgetState(context, PreferencesGlanceStateDefinition, it)) == null },
+            ids(context).filter {
+                val p = getAppWidgetState(context, PreferencesGlanceStateDefinition, it)
+                WidgetState.chosen(p) == null || WidgetState.data(p, WidgetState.resolve(context, p)) == null
+            },
         )
 
         /**
@@ -259,13 +269,13 @@ class DeparturesWidget : GlanceAppWidget() {
             }
             ids.forEach { id -> if (targets[id] != null) edit(context, id, WidgetState::setLoading) }
             val loaded = coroutineScope {
-                targets.values.filterNotNull().distinctBy { it.key }
-                    .map { t -> async { t.key to load(context, t) } }
+                targets.values.filterNotNull().distinctBy { it.dataKey }
+                    .map { t -> async { t.dataKey to load(context, t) } }
                     .awaitAll().toMap()
             }
             ids.forEach { id ->
                 val t = targets[id] ?: return@forEach
-                edit(context, id) { WidgetState.setResult(it, loaded[t.key]) }
+                edit(context, id) { WidgetState.setResult(it, loaded[t.dataKey]) }
             }
             WidgetTicker.schedule(context)
         }
@@ -307,11 +317,8 @@ class DeparturesWidget : GlanceAppWidget() {
             return try {
                 withTimeout(20_000) {
                     if (t.toId == null) {
-                        val b = repo.departures(t.fromId, null, limit = 16)
-                        val rows = b.items.map {
-                            WidgetRow(it.planned, it.estimated, null, it.line, it.mode, it.destination, it.cancelled, tracked = it.tracked)
-                        }
-                        WidgetData(t.key, rows, b.source, b.fetchedAt, b.delaysAt)
+                        val b = repo.departures(t.fromId, null, limit = t.fetchLimit)
+                        WidgetData(t.dataKey, departureRows(t, b.items), b.source, b.fetchedAt, b.delaysAt)
                     } else {
                         val b = repo.connections(t.fromId, t.toId, null)
                         val rows = b.items.mapNotNull { c ->
@@ -329,7 +336,7 @@ class DeparturesWidget : GlanceAppWidget() {
                                 ride.tracked,
                             )
                         }
-                        WidgetData(t.key, rows, b.source, b.fetchedAt, b.delaysAt)
+                        WidgetData(t.dataKey, rows, b.source, b.fetchedAt, b.delaysAt)
                     }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {

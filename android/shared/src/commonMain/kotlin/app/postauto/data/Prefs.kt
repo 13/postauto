@@ -22,8 +22,11 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 /** Language of stop names (Bozen / Bolzano); AUTO = Italian for an Italian UI, else German. */
 enum class StopNames { AUTO, GERMAN, ITALIAN }
 
-/** A saved stop (to == null) or a saved route from → to. */
-data class Favorite(val from: Station, val to: Station?) {
+/**
+ * A saved stop (to == null) or a saved route from → to. [lines]: the departure board's line filter (see
+ * `lineKey`), empty = all lines; not part of the identity, so changing the filter updates the favourite.
+ */
+data class Favorite(val from: Station, val to: Station?, val lines: Set<String> = emptySet()) {
     val key get() = from.id + "|" + (to?.id ?: "")
 }
 
@@ -62,12 +65,26 @@ class Prefs(private val sp: Settings) {
     fun isFavorite(from: Station?, to: Station?) =
         from != null && _favorites.value.any { it.from.id == from.id && it.to?.id == to?.id }
 
-    fun toggleFavorite(from: Station, to: Station?) {
-        val f = Favorite(from, to)
+    fun favorite(from: Station?, to: Station?): Favorite? =
+        from?.let { _favorites.value.firstOrNull { f -> f.from.id == from.id && f.to?.id == to?.id } }
+
+    fun toggleFavorite(from: Station, to: Station?, lines: Set<String> = emptySet()) {
+        val f = Favorite(from, to, lines)
         val list = _favorites.value
-        val next = if (list.any { it.key == f.key }) list.filterNot { it.key == f.key } else list + f
-        _favorites.value = next
-        sp.putString("favorites", JsonArray(next.map(::favJson)).toString())
+        saveFavorites(if (list.any { it.key == f.key }) list.filterNot { it.key == f.key } else list + f)
+    }
+
+    /** Sets the line filter of the favourite from → to, if there is one. */
+    fun setFavoriteLines(from: Station, to: Station?, lines: Set<String>) {
+        val key = Favorite(from, to).key
+        val list = _favorites.value
+        if (list.none { it.key == key && it.lines != lines }) return
+        saveFavorites(list.map { if (it.key == key) it.copy(lines = lines) else it })
+    }
+
+    private fun saveFavorites(list: List<Favorite>) {
+        _favorites.value = list
+        sp.putString("favorites", JsonArray(list.map(::favJson)).toString())
     }
 
     fun removeFavorite(f: Favorite) {
@@ -88,17 +105,14 @@ class Prefs(private val sp: Settings) {
     /** Saved favorites and recents keep the names they were saved with; [lookup] gives the current ones. */
     fun renameStations(lookup: (String) -> Station?) {
         fun Station.renamed() = lookup(id)?.let { copy(name = it.name, altName = it.altName) } ?: this
-        val favs = _favorites.value.map { Favorite(it.from.renamed(), it.to?.renamed()) }
-        if (favs != _favorites.value) {
-            _favorites.value = favs
-            sp.putString("favorites", JsonArray(favs.map(::favJson)).toString())
-        }
+        val favs = _favorites.value.map { it.copy(from = it.from.renamed(), to = it.to?.renamed()) }
+        if (favs != _favorites.value) saveFavorites(favs)
         val rec = _recents.value.map { it.renamed() }
         if (rec != _recents.value) {
             _recents.value = rec
             sp.putString("recents", JsonArray(rec.map(::stationJson)).toString())
         }
-        lastSearch?.let { l -> lastSearch = Favorite(l.from.renamed(), l.to?.renamed()) }
+        lastSearch?.let { l -> lastSearch = l.copy(from = l.from.renamed(), to = l.to?.renamed()) }
     }
 
     fun clearRecents() {
@@ -148,11 +162,20 @@ class Prefs(private val sp: Settings) {
         o["loc"]?.jsonPrimitive?.contentOrNull.orEmpty(),
     )
 
-    private fun favJson(f: Favorite) = JsonObject(mapOf("from" to stationJson(f.from), "to" to (f.to?.let(::stationJson) ?: JsonNull)))
+    /** "lines" only when filtered: an unfiltered favourite is stored exactly as before it existed. */
+    private fun favJson(f: Favorite) = JsonObject(
+        buildMap {
+            put("from", stationJson(f.from))
+            put("to", f.to?.let(::stationJson) ?: JsonNull)
+            if (f.lines.isNotEmpty()) put("lines", JsonArray(f.lines.sorted().map { JsonPrimitive(it) }))
+        },
+    )
 
     private fun favFrom(o: JsonObject) = Favorite(
         stationFrom((o["from"] ?: error("favourite without from")).jsonObject),
         (o["to"] as? JsonObject)?.let(::stationFrom),
+        // Missing (older versions) or unreadable: no filter rather than losing the favourite.
+        (o["lines"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.toSet().orEmpty(),
     )
 
     private fun readFavorites(): List<Favorite> = runCatching {

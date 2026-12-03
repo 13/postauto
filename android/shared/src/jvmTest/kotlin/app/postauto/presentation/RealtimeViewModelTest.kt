@@ -629,4 +629,47 @@ class RealtimeViewModelTest {
         assertEquals(listOf(LocalTime(9, 0), LocalTime(10, 0), LocalTime(11, 0)), s.connections.map { it.departure.planned!!.time })
         assertEquals(before, s.connections.drop(1))
     }
+
+    @Test fun lineFilterSavedWithFavouriteAndAppliedOnOpen() {
+        board()
+        val c = vm.state.value.from!!
+        val key = lineKey(vm.state.value.departures.first { it.line == "221" })
+        vm.toggleFavorite()
+        vm.toggleLine(key)
+        vm.toggleLine("999|Nowhere") // kept as a chip without rows
+        val s = vm.state.value
+        assertEquals(setOf(key, "999|Nowhere"), s.lines)
+        assertTrue(s.shownDepartures.isNotEmpty() && s.shownDepartures.all { lineKey(it) in s.lines })
+        assertEquals(listOf(key, "999|Nowhere"), s.lineChips.map { it.key })
+        assertTrue(s.lineChips.all { it.selected })
+        // Saved on the existing favourite: no second one.
+        assertEquals(listOf(setOf(key, "999|Nowhere")), graph.prefs.favorites.value.map { it.lines })
+        assertTrue(graph.prefs.isFavorite(c, null))
+
+        // Another stop starts unfiltered; opening the favourite applies its filter again.
+        vm.pick(PickTarget.FROM, Station("it:1:2", "B"))
+        assertTrue(vm.state.value.lines.isEmpty())
+        vm.openFavorite(graph.prefs.favorites.value.single())
+        assertEquals(setOf(key, "999|Nowhere"), vm.state.value.lines)
+        vm.clearLines()
+        assertTrue(graph.prefs.favorites.value.single().lines.isEmpty())
+        assertEquals(vm.state.value.departures, vm.state.value.shownDepartures)
+    }
+
+    @Test fun lineFilterOfASearchIsRestoredAndCarriedIntoANewFavourite() {
+        board()
+        vm.toggleLine("221|D")
+        assertEquals(setOf("221|D"), graph.prefs.lastSearch?.lines)
+        // A destination set and cleared again keeps the stop's filter; connections show no chips.
+        vm.pick(PickTarget.TO, Station("it:1:4", "D"))
+        assertTrue(vm.state.value.lineChips.isEmpty())
+        vm.clearTo()
+        assertEquals(setOf("221|D"), vm.state.value.lines)
+        // Restart: restored from the last search.
+        val again = MainViewModel(graph, AppActions.None)
+        assertEquals(setOf("221|D"), again.state.value.lines)
+        again.viewModelScope.cancel()
+        vm.toggleFavorite()
+        assertEquals(setOf("221|D"), graph.prefs.favorites.value.single().lines)
+    }
 }

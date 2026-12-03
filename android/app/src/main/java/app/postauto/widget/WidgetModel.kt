@@ -1,10 +1,12 @@
 package app.postauto.widget
 
+import app.postauto.core.Departure
 import app.postauto.core.Mode
 import app.postauto.core.Source
 import app.postauto.core.between
 import app.postauto.core.plusMinutes
 import app.postauto.data.Favorite
+import app.postauto.presentation.filterDepartures
 import kotlinx.datetime.LocalDateTime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -19,15 +21,40 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.time.Duration.Companion.minutes
 
-/** What a widget shows: departures from a stop, or connections from → to. */
-data class WidgetTarget(val fromId: String, val fromName: String, val toId: String?, val toName: String?) {
-    /** Identity for caching; names can change with the phone language. */
+/**
+ * What a widget shows: departures from a stop, or connections from → to. [lines]: the departure board's line filter
+ * (`lineKey`s, empty = all), taken from the favourite or last search; connections are not filtered.
+ */
+data class WidgetTarget(
+    val fromId: String,
+    val fromName: String,
+    val toId: String?,
+    val toName: String?,
+    val lines: Set<String> = emptySet(),
+) {
+    /** Which stop or route this is (the widget's choice); names can change with the phone language. */
     val key: String get() = fromId + "|" + toId.orEmpty()
 
+    /** Identity of the loaded rows: a changed filter needs new rows. Unfiltered it is [key], as before filters existed. */
+    val dataKey: String get() = if (lines.isEmpty()) key else key + "|" + lines.sorted().joinToString(",")
+
+    /** Departures fetched per load: more with a filter, so a few rows are left after filtering. */
+    val fetchLimit: Int get() = if (lines.isEmpty()) ROWS else FILTERED_FETCH
+
     companion object {
-        fun of(f: Favorite) = WidgetTarget(f.from.id, f.from.name, f.to?.id, f.to?.name)
+        /** Rows kept per load. */
+        const val ROWS = 16
+        const val FILTERED_FETCH = 60
+
+        fun of(f: Favorite) = WidgetTarget(f.from.id, f.from.name, f.to?.id, f.to?.name, if (f.to == null) f.lines else emptySet())
     }
 }
+
+/** The widget rows of a departure board for [t]: filtered like the app's board (shared filter), at most [WidgetTarget.ROWS]. */
+internal fun departureRows(t: WidgetTarget, departures: List<Departure>): List<WidgetRow> =
+    filterDepartures(departures, t.lines).take(WidgetTarget.ROWS).map {
+        WidgetRow(it.planned, it.estimated, null, it.line, it.mode, it.destination, it.cancelled, tracked = it.tracked)
+    }
 
 /** One line in the widget: a departure, or a connection with its arrival time. */
 data class WidgetRow(

@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -69,7 +70,18 @@ data class UiState(
     val notices: List<Notice> = emptyList(),
     /** Time of the GTFS-RT delays applied to the timetable on screen (EFA failed); null = none applied. */
     val delaysAt: LocalDateTime? = null,
-)
+    /**
+     * Line filter of a departure board ([lineKey]s), empty = all. Applied on display only: [departures] keeps every
+     * row, so paging and refreshes work as without a filter. Saved with the favourite when the board is one.
+     */
+    val lines: Set<String> = emptySet(),
+) {
+    /** The departure rows to show: [departures] filtered by [lines]. */
+    val shownDepartures: List<Departure> get() = filterDepartures(departures, lines)
+
+    /** The filter chips of a departure board; none for connections. */
+    val lineChips: List<LineChip> get() = if (to == null) app.postauto.presentation.lineChips(departures, lines) else emptyList()
+}
 
 /** What the details sheet shows. [vehicles]: where the vehicle of a ride leg is now, by index into [legs]. */
 data class Details(
@@ -128,7 +140,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     private val visible = MutableStateFlow(true)
 
     init {
-        prefs.lastSearch?.let { _state.value = UiState(from = it.from, to = it.to) }
+        prefs.lastSearch?.let { _state.value = UiState(from = it.from, to = it.to, lines = it.lines) }
         viewModelScope.launch {
             while (isActive) {
                 _now.value = nowLocal()
@@ -230,21 +242,29 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
             when (target) {
                 PickTarget.FROM -> if (it.to?.id == station.id) it.copy(from = station, to = it.from) else it.copy(from = station)
                 PickTarget.TO -> if (it.from?.id == station.id) it.copy(to = station, from = it.to) else it.copy(to = station)
-            }
+            }.withLinesFrom(it)
         }
         _screen.value = Screen.Home
         searchChanged()
     }
 
     fun swap() {
-        _state.update { if (it.to == null) it else it.copy(from = it.to, to = it.from) }
+        _state.update { if (it.to == null) it else it.copy(from = it.to, to = it.from).withLinesFrom(it) }
         searchChanged()
     }
 
     fun clearTo() {
-        _state.update { it.copy(to = null) }
+        _state.update { it.copy(to = null).withLinesFrom(it) }
         searchChanged()
     }
+
+    /**
+     * The line filter after from/to changed from [before]: a favourite's own filter; otherwise the filter stays
+     * while the stop stays (e.g. a destination set and cleared again), and a new stop starts unfiltered.
+     */
+    private fun UiState.withLinesFrom(before: UiState): UiState = copy(
+        lines = prefs.favorite(from, to)?.lines ?: if (from?.id == before.from?.id) before.lines else emptySet(),
+    )
 
     /**
      * [t] is cut to whole minutes: pickers may carry seconds, and "07:05:37" would skip the 07:05 bus. [arriveBy]
@@ -256,14 +276,34 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     }
 
     fun openFavorite(f: Favorite) {
-        _state.update { it.copy(from = f.from, to = f.to) }
+        _state.update { it.copy(from = f.from, to = f.to, lines = f.lines) }
         searchChanged()
     }
 
+    /** A new favourite keeps the board's line filter (connections are not filtered). */
     fun toggleFavorite() {
         val s = _state.value
-        s.from?.let { prefs.toggleFavorite(it, s.to) }
+        s.from?.let { prefs.toggleFavorite(it, s.to, if (s.to == null) s.lines else emptySet()) }
         refreshWidgets()
+    }
+
+    /** Selects or unselects one line chip ([LineChip.key]). */
+    fun toggleLine(key: String) = setLines(_state.value.lines.let { if (key in it) it - key else it + key })
+
+    /** "All lines". */
+    fun clearLines() = setLines(emptySet())
+
+    /** No reload: the filter only changes which loaded rows are shown. Saved with the favourite or the last search. */
+    private fun setLines(lines: Set<String>) {
+        val s = _state.updateAndGet { it.copy(lines = lines) }
+        val from = s.from ?: return
+        prefs.lastSearch = Favorite(from, s.to, lines)
+        if (prefs.isFavorite(from, s.to)) {
+            prefs.setFavoriteLines(from, s.to, lines)
+            refreshWidgets()
+        } else if (prefs.favorites.value.isEmpty()) {
+            refreshWidgets() // the widget shows the last search
+        }
     }
 
     fun removeFavorite(f: Favorite) {
@@ -276,7 +316,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
 
     private fun searchChanged() {
         val s = _state.value
-        prefs.lastSearch = s.from?.let { Favorite(it, s.to) }
+        prefs.lastSearch = s.from?.let { Favorite(it, s.to, s.lines) }
         if (prefs.favorites.value.isEmpty()) refreshWidgets()
         _state.update {
             it.copy(

@@ -1,6 +1,11 @@
 package app.postauto.widget
 
+import app.postauto.core.Departure
 import app.postauto.core.Mode
+import app.postauto.core.Station
+import app.postauto.core.plusMinutes
+import app.postauto.data.Favorite
+import app.postauto.presentation.lineKey
 import app.postauto.core.Source
 import kotlinx.datetime.LocalDateTime
 import kotlin.test.Test
@@ -137,5 +142,26 @@ class WidgetModelTest {
                 shouldFetchLive(false, 60), shouldFetchLive(false, null),
             ),
         )
+    }
+
+    @Test
+    fun favouriteFilterAppliesToDepartureRowsAndDataKey() {
+        val a = Station("a", "A")
+        val unfiltered = WidgetTarget.of(Favorite(a, null))
+        assertEquals("a|", unfiltered.dataKey) // data stored before filters existed still matches
+        assertEquals(16, unfiltered.fetchLimit)
+        val filtered = WidgetTarget.of(Favorite(a, null, setOf(lineKey("201", "Meran"))))
+        assertEquals("a|", filtered.key)
+        assertTrue(filtered.dataKey != filtered.key, "a changed filter needs new rows")
+        assertTrue(filtered.fetchLimit > unfiltered.fetchLimit)
+        val deps = (0 until 40).map { i ->
+            Departure(t(10, 0).plusMinutes(i.toLong()), null, if (i % 3 == 0) "201" else "202", Mode.BUS, "Meran", stationId = "a")
+        }
+        val rows = departureRows(filtered, deps)
+        assertEquals(14, rows.size)
+        assertTrue(rows.all { it.line == "201" })
+        assertEquals(16, departureRows(unfiltered, deps).size)
+        // Connections are not filtered.
+        assertTrue(WidgetTarget.of(Favorite(a, Station("b", "B"), setOf("x|y"))).lines.isEmpty())
     }
 }

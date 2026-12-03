@@ -93,6 +93,29 @@
         }
       }
     },
+    "all_lines" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Linien"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All lines"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tutte le linee"
+          }
+        }
+      }
+    },
     "app_language" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -818,6 +841,29 @@
         }
       }
     },
+    "filter_no_match" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine der gewählten Linien in diesem Zeitraum."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None of the selected lines in this period."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessuna delle linee scelte in questo periodo."
+          }
+        }
+      }
+    },
     "from" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1034,6 +1080,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Licenza"
+          }
+        }
+      }
+    },
+    "line_to" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linie %1$@ nach %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Line %1$@ to %2$@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linea %1$@ per %2$@"
           }
         }
       }

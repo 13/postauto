@@ -75,6 +75,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -203,6 +206,10 @@ fun HomeScreen(vm: MainViewModel) {
                 }
                 val noticeLines = s.notices.flatMap { it.lines }.toSet()
                 val empty = s.departures.isEmpty() && s.connections.isEmpty()
+                val chips = s.lineChips
+                if (chips.size > 1 || s.lines.isNotEmpty()) {
+                    item(key = "lines") { LineChipsRow(chips, allSelected = s.lines.isEmpty(), onAll = vm::clearLines, onToggle = vm::toggleLine) }
+                }
                 if (!empty) {
                     // Earlier rows are inserted below this item: the list stays where it is, they appear under the button.
                     item(key = "earlier") {
@@ -216,9 +223,21 @@ fun HomeScreen(vm: MainViewModel) {
                     }
                 }
                 if (s.to == null) {
-                    items(s.departures) { d ->
+                    val shown = s.shownDepartures
+                    items(shown) { d ->
                         DepartureRow(d, now, live, s.time != null, notice = d.line in noticeLines) { vm.showDetails(d) }
                         HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    }
+                    if (!empty && shown.isEmpty()) {
+                        // Rows are loaded, just none of the chosen lines: "Later" below fetches more.
+                        item {
+                            Text(
+                                stringResource(R.string.filter_no_match),
+                                textAlign = TextAlign.Center,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 16.dp),
+                            )
+                        }
                     }
                 } else {
                     items(s.connections) { c ->
@@ -402,6 +421,31 @@ private fun FavoritesRow(favorites: List<Favorite>, from: Station?, to: Station?
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.widthIn(max = 260.dp),
                     )
+                },
+            )
+        }
+    }
+}
+
+/** Line + direction filter of a departure board; nothing selected ("All lines") shows every row. */
+@Composable
+private fun LineChipsRow(chips: List<LineChip>, allSelected: Boolean, onAll: () -> Unit, onToggle: (String) -> Unit) {
+    LazyRow(
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item(key = "all") {
+            FilterChip(selected = allSelected, onClick = onAll, label = { Text(stringResource(R.string.all_lines)) })
+        }
+        items(chips, key = { it.key }) { c ->
+            val description = stringResource(R.string.line_to, c.line, c.destination)
+            FilterChip(
+                selected = c.selected,
+                onClick = { onToggle(c.key) },
+                modifier = Modifier.semantics { contentDescription = description },
+                leadingIcon = { LineBadge(c.line, c.mode, Modifier.clearAndSetSemantics {}) },
+                label = {
+                    Text(c.destination, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp).clearAndSetSemantics {})
                 },
             )
         }

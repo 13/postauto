@@ -172,6 +172,10 @@ struct HomeView: View {
             if s.loading && s.departures.isEmpty && s.connections.isEmpty {
                 HStack { Spacer(); ProgressView(); Spacer() }.padding()
             }
+            let chips = s.lineChips
+            if chips.count > 1 || !s.lines.isEmpty {
+                lineChipsRow(chips, allSelected: s.lines.isEmpty)
+            }
             if !(s.departures.isEmpty && s.connections.isEmpty) {
                 // Earlier rows are inserted below this one: the list keeps its place, they appear under the button.
                 HStack {
@@ -181,11 +185,16 @@ struct HomeView: View {
                 }
             }
             if s.to == nil {
-                ForEach(Array(s.departures.enumerated()), id: \.offset) { _, d in
+                let shown = s.shownDepartures
+                ForEach(Array(shown.enumerated()), id: \.offset) { _, d in
                     Button { model.vm.showDetails(d: d) } label: {
                         DepartureRow(d: d, now: model.now, live: model.live, timeChosen: s.time != nil, notice: noticeLines.contains(d.line))
                     }
                     .foregroundStyle(.primary)
+                }
+                if !s.departures.isEmpty && shown.isEmpty {
+                    // Rows are loaded, just none of the chosen lines: "Later" below fetches more.
+                    Text(L("filter_no_match")).foregroundStyle(.secondary)
                 }
             } else {
                 ForEach(Array(s.connections.enumerated()), id: \.offset) { _, c in
@@ -221,6 +230,29 @@ struct HomeView: View {
         }
     }
 
+    /// Line + direction filter of a departure board; nothing selected ("All lines") shows every row.
+    private func lineChipsRow(_ chips: [LineChip], allSelected: Bool) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ChipButton(selected: allSelected) { model.vm.clearLines() } label: { Text(L("all_lines")) }
+                ForEach(chips, id: \.key) { c in
+                    ChipButton(selected: c.selected) { model.vm.toggleLine(key: c.key) } label: {
+                        HStack(spacing: 6) {
+                            LineBadge(line: c.line, mode: c.mode)
+                            Text(c.destination).lineLimit(1)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(L("line_to", c.line, c.destination))
+                    .accessibilityAddTraits(c.selected ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+        }
+        .listRowInsets(EdgeInsets())
+    }
+
     private func problem(_ p: Problem) -> some View {
         let (title, body): (String, String?) = switch p {
         case .noDataOffline: (L("problem_offline_title"), L("problem_offline_body"))
@@ -233,6 +265,21 @@ struct HomeView: View {
             if let body { Text(body) }
         } actions: {
             Button(L("retry")) { model.vm.refresh() }.buttonStyle(.bordered)
+        }
+    }
+}
+
+/// A capsule toggle: prominent when selected.
+private struct ChipButton<Content: View>: View {
+    let selected: Bool
+    let action: () -> Void
+    @ViewBuilder let label: () -> Content
+
+    var body: some View {
+        if selected {
+            Button(action: action, label: label).buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
+        } else {
+            Button(action: action, label: label).buttonStyle(.bordered).buttonBorderShape(.capsule)
         }
     }
 }

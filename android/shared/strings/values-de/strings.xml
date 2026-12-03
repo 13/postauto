@@ -27,6 +27,9 @@
     <string name="no_connections">Keine Verbindungen gefunden.</string>
     <string name="later">Später</string>
     <string name="earlier">Früher</string>
+    <string name="all_lines">Alle Linien</string>
+    <string name="filter_no_match">Keine der gewählten Linien in diesem Zeitraum.</string>
+    <string name="line_to">Linie %1$s nach %2$s</string>
     <string name="from">Von</string>
     <string name="from_placeholder">Haltestelle wählen</string>
     <string name="to">Nach</string>

@@ -1,0 +1,52 @@
+package app.postauto.presentation
+
+import app.postauto.core.Departure
+import app.postauto.core.Mode
+import kotlinx.datetime.LocalDateTime
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class LineFilterTest {
+    private fun dep(m: Int, line: String, dest: String, mode: Mode = Mode.BUS) =
+        Departure(LocalDateTime(2026, 12, 3, 10, m), null, line, mode, dest, stationId = "s")
+
+    private val board = listOf(
+        dep(0, "201", "Meran"), dep(5, "10A", "Bozen"), dep(10, "201", "Bozen"), dep(15, "R", "Brenner", Mode.TRAIN),
+        dep(20, "201", "Meran"), dep(25, "14", "Bozen"),
+    )
+
+    @Test fun emptyFilterShowsAll() {
+        assertEquals(board, filterDepartures(board, emptySet()))
+    }
+
+    @Test fun filterKeepsLineAndDirection() {
+        val shown = filterDepartures(board, setOf(lineKey("201", "Meran"), lineKey("R", "Brenner")))
+        assertEquals(listOf(0, 15, 20), shown.map { it.planned.minute })
+    }
+
+    @Test fun chipsOnePerLineAndDirectionSortedByLine() {
+        val chips = lineChips(board, setOf(lineKey("201", "Bozen")))
+        assertEquals(
+            listOf("14|Bozen", "201|Bozen", "201|Meran", "10A|Bozen", "R|Brenner"),
+            chips.map { it.key },
+        )
+        assertEquals(listOf(false, true, false, false, false), chips.map { it.selected })
+        assertEquals(Mode.TRAIN, chips.last().mode)
+    }
+
+    @Test fun selectedLineWithoutRowsKeepsItsChip() {
+        val chips = lineChips(board.take(1), setOf(lineKey("300", "Lana")))
+        assertEquals(listOf("201|Meran", "300|Lana"), chips.map { it.key })
+        val gone = chips.last()
+        assertEquals("300", gone.line)
+        assertEquals("Lana", gone.destination)
+        assertEquals(true, gone.selected)
+        assertEquals(emptyList(), filterDepartures(board.take(1), setOf(gone.key)))
+    }
+
+    @Test fun keyWithSeparatorInDestinationRoundTrips() {
+        val chip = lineChips(emptyList(), setOf(lineKey("5", "A|B"))).single()
+        assertEquals("5", chip.line)
+        assertEquals("A|B", chip.destination)
+    }
+}

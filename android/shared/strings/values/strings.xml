@@ -28,6 +28,9 @@
     <string name="no_connections">No connections found.</string>
     <string name="later">Later</string>
     <string name="earlier">Earlier</string>
+    <string name="all_lines">All lines</string>
+    <string name="filter_no_match">None of the selected lines in this period.</string>
+    <string name="line_to">Line %1$s to %2$s</string>
     <string name="from">From</string>
     <string name="from_placeholder">Choose your stop</string>
     <string name="to">To</string>

@@ -35,8 +35,45 @@ class PrefsTest {
         )
         val p = Prefs(s)
         assertEquals(listOf(Favorite(a, null)), p.favorites.value)
+        assertTrue(p.favorites.value.single().lines.isEmpty(), "no stored filter: all lines")
         assertEquals(listOf(b), p.recents.value)
         assertTrue(p.wifiOnly.value, "default: Wi-Fi only")
+    }
+
+    @Test fun lineFilterSurvivesRestartAndKeepsIdentity() {
+        val s = MapSettings()
+        Prefs(s).apply {
+            toggleFavorite(a, null, setOf("201|Meran"))
+            toggleFavorite(b, null)
+            setFavoriteLines(b, null, setOf("10A|Bozen", "14|Bozen"))
+            setFavoriteLines(a, b, setOf("x|y")) // not a favourite: nothing
+            lastSearch = Favorite(b, null, setOf("14|Bozen"))
+        }
+        val p = Prefs(s)
+        assertEquals(listOf(Favorite(a, null, setOf("201|Meran")), Favorite(b, null, setOf("10A|Bozen", "14|Bozen"))), p.favorites.value)
+        assertEquals(setOf("14|Bozen"), p.lastSearch?.lines)
+        assertTrue(p.isFavorite(a, null))
+        assertEquals(setOf("201|Meran"), p.favorite(a, null)?.lines)
+        // Unfiltered: stored as before; toggling removes regardless of the filter.
+        p.setFavoriteLines(a, null, emptySet())
+        assertFalse(s.getString("favorites", "").substringBefore("it:1:20").contains("lines"))
+        p.toggleFavorite(b, null)
+        assertEquals(listOf(a.id), Prefs(s).favorites.value.map { it.from.id })
+    }
+
+    @Test fun renameKeepsLineFilter() {
+        val p = Prefs(MapSettings()).apply {
+            toggleFavorite(a, null, setOf("201|Meran"))
+            lastSearch = Favorite(a, null, setOf("201|Meran"))
+        }
+        p.renameStations { Station(it, "Neu") }
+        assertEquals(setOf("201|Meran"), p.favorites.value.single().lines)
+        assertEquals(setOf("201|Meran"), p.lastSearch?.lines)
+    }
+
+    @Test fun unreadableLineFilterMeansAllLines() {
+        val p = Prefs(MapSettings("favorites" to """[{"from":{"id":"a","name":"A"},"to":null,"lines":"201"},{"from":{"id":"b","name":"B"},"lines":["1|X",3,null]}]"""))
+        assertEquals(listOf(emptySet(), setOf("1|X", "3")), p.favorites.value.map { it.lines })
     }
 
     @Test fun oneBrokenFavoriteKeepsTheRest() {

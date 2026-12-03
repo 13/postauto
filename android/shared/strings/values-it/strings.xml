@@ -28,6 +28,9 @@
     <string name="no_connections">Nessun collegamento trovato.</string>
     <string name="later">Più tardi</string>
     <string name="earlier">Prima</string>
+    <string name="all_lines">Tutte le linee</string>
+    <string name="filter_no_match">Nessuna delle linee scelte in questo periodo.</string>
+    <string name="line_to">Linea %1$s per %2$s</string>
     <string name="from">Da</string>
     <string name="from_placeholder">Scegli la fermata</string>
     <string name="to">A</string>
