@@ -128,11 +128,11 @@ class Reminders(private val sp: Settings, private val repo: Repository, val alar
 
     /** Called by the alarm. */
     suspend fun check(key: String) {
-        val r = load().firstOrNull { it.key == key } ?: return
+        val asked = find(key) ?: return
         val live = withTimeoutOrNull(9_000) {
             try {
-                repo.liveDepartures(r.stationId, r.planned.minusMinutes(1), limit = 30).items
-                    .firstOrNull { it.line == r.line && it.planned == r.planned }
+                repo.liveDepartures(asked.stationId, asked.planned.minusMinutes(1), limit = 30).items
+                    .firstOrNull { it.line == asked.line && it.planned == asked.planned }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -141,7 +141,7 @@ class Reminders(private val sp: Settings, private val repo: Repository, val alar
             }
         }
         // The user may have removed it while we waited for the network.
-        if (find(key) == null) return
+        val r = find(key) ?: return
         // No live answer this time: trust the last one rather than the timetable (a 20-minute delay must not
         // turn into "already departed").
         val estimate = live?.estimated ?: live?.planned ?: r.estimate
