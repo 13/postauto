@@ -1,4 +1,4 @@
-import http.client, io, json, os, shutil, socket, sqlite3, sys, tempfile, threading, time, unittest, zipfile
+import http.client, io, json, os, shutil, socket, sqlite3, sys, tempfile, threading, time, unittest, warnings, zipfile
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -29,6 +29,104 @@ def build_db(tmp):
         sta.update(zip_path=zp)
 
 
+class UpdateGateTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        build_db(self.tmp)
+        self.db = os.path.join(self.tmp, "sta.sqlite")
+        for target, val in (("DATA_DIR", self.tmp), ("DB_PATH", self.db)):
+            p = mock.patch.object(sta, target, val); p.start(); self.addCleanup(p.stop)
+        p = mock.patch("sys.stderr", io.StringIO()); p.start(); self.addCleanup(p.stop)
+
+    def zip_of(self, **over):
+        feed = dict(FEED); feed.update(over)
+        zp = os.path.join(self.tmp, "g.zip")
+        with zipfile.ZipFile(zp, "w") as z:
+            for k, v in feed.items():
+                if v is not None:
+                    z.writestr(k, v)
+        return zp
+
+    def count(self):
+        con = sqlite3.connect(self.db)
+        try:
+            return con.execute("SELECT COUNT(*) FROM stop_times").fetchone()[0]
+        finally:
+            con.close()
+
+    def assertRejected(self, zp):
+        with self.assertRaises(sta.FeedRejected):
+            sta.update(zip_path=zp)
+        self.assertEqual(self.count(), 600)
+        self.assertEqual(sorted(set(os.listdir(self.tmp)) - {".update.lock", "g.zip"}), ["f.zip", "sta.sqlite"])
+
+    def fake_urlopen(self, zp):
+        return mock.patch("urllib.request.urlopen", lambda *a, **k: open(zp, "rb"))
+
+    def test_rejected_download_keeps_cached_zip(self):
+        zip_path = os.path.join(self.tmp, "sta-gtfs.zip")
+        with open(zip_path, "wb") as f:
+            f.write(b"good")
+        bad = self.zip_of(**{"stop_times.txt": None})
+        with mock.patch.object(sta, "ZIP_PATH", zip_path), self.fake_urlopen(bad):
+            with self.assertRaises(sta.FeedRejected):
+                sta.update()
+        with open(zip_path, "rb") as f:
+            self.assertEqual(f.read(), b"good")
+        self.assertEqual(self.count(), 600)
+        self.assertEqual(sorted(set(os.listdir(self.tmp)) - {".update.lock", "g.zip"}), ["f.zip", "sta-gtfs.zip", "sta.sqlite"])
+
+    def test_accepted_download_replaces_cached_zip(self):
+        zip_path = os.path.join(self.tmp, "sta-gtfs.zip")
+        good = self.zip_of()
+        with mock.patch.object(sta, "ZIP_PATH", zip_path), self.fake_urlopen(good):
+            sta.update()
+        self.assertTrue(zipfile.is_zipfile(zip_path))
+
+    def test_update_missing_stop_times_keeps_db(self):
+        self.assertRejected(self.zip_of(**{"stop_times.txt": None}))
+
+    def test_update_shrunk_feed_rejected(self):
+        small = FEED["stop_times.txt"].splitlines(True)[:200]
+        self.assertRejected(self.zip_of(**{"stop_times.txt": "".join(small)}))
+
+    def test_update_expired_feed_rejected(self):
+        self.assertRejected(self.zip_of(**{"calendar.txt": FEED["calendar.txt"].replace("20991231", "20200102")}))
+
+    def test_concurrent_update_refused(self):
+        import fcntl
+        with open(os.path.join(self.tmp, ".update.lock"), "w") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            with self.assertRaises(sta.UpdateRunning):
+                sta.update(zip_path=self.zip_of())
+        self.assertEqual(self.count(), 600)
+
+    def test_update_removes_stale_temps(self):
+        stale = [".gtfs-abc123.part", ".sta-xyz789.tmp", "sta.sqlite.tmp", "sta-gtfs.zip.part"]
+        for n in stale:
+            with open(os.path.join(self.tmp, n), "wb") as f:
+                f.write(b"junk")
+        sta.update(zip_path=self.zip_of())
+        left = set(os.listdir(self.tmp))
+        self.assertFalse(left & set(stale), left)
+        self.assertEqual(self.count(), 600)
+
+    def test_first_install_skips_shrink_check(self):
+        os.remove(self.db)
+        sta.update(zip_path=self.zip_of())
+        self.assertEqual(self.count(), 600)
+
+    def test_cli_exit_codes(self):
+        with self.assertRaises(SystemExit) as c:
+            sta.main(["update", "--zip", self.zip_of(**{"stop_times.txt": None})])
+        self.assertEqual(c.exception.code, 1)
+        with mock.patch.object(sta, "update", side_effect=sta.UpdateRunning()):
+            with self.assertRaises(SystemExit) as c:
+                sta.main(["update"])
+        self.assertEqual(c.exception.code, 75)
+
+
 class ServeTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -50,6 +148,46 @@ class ServeTest(unittest.TestCase):
         c.request("GET", path)
         r = c.getresponse()
         return r.status, r.read()
+
+    def test_stops_too_many_words_400(self):
+        self.assertEqual(self.get("/stops?q=" + "o+" * 33)[0], 400)
+
+    def test_stops_too_long_400(self):
+        self.assertEqual(self.get("/stops?q=" + "a" * 201)[0], 400)
+        self.assertEqual(self.get("/stops?q=" + "a" * 200)[0], 200)
+        self.assertEqual(self.get("/departures?stop=" + "a" * 201)[0], 400)
+
+    def test_long_real_name_resolves(self):
+        name = "Bassano del Grappa, Stazione di Bassano del Grappa Bassano Del Grappa"
+        con = sqlite3.connect(self.db)
+        con.execute("INSERT INTO stops(stop_id,name,lat,lon,location_type,station) "
+                    "VALUES('it:99999:1:0:1',?,45.7,11.7,NULL,'it:99999')", (name,))
+        con.commit(); con.close()
+        import urllib.parse
+        st, body = self.get("/departures?stop=" + urllib.parse.quote(name) + "&date=2026-12-24")
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(body)["station"]["name"], name)
+
+    def test_departures_absurd_date_400(self):
+        self.assertEqual(self.get("/departures?stop=it:22021:1&date=0001-01-01")[0], 400)
+        self.assertEqual(self.get("/departures?stop=it:22021:1&date=9999-12-31")[0], 400)
+
+    def test_missing_db_503(self):
+        os.rename(self.db, self.db + ".gone")
+        st, body = self.get("/")
+        self.assertEqual(st, 503)
+        self.assertEqual(json.loads(body), {"error": "timetable not installed; run sta.py update"})
+        os.rename(self.db + ".gone", self.db)
+        self.assertEqual(self.get("/")[0], 200)
+
+    def test_no_unclosed_connections(self):
+        import gc
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always", ResourceWarning)
+            for _ in range(5):
+                self.get("/stops?q=bress")
+            gc.collect()
+        self.assertEqual([x for x in w if "sqlite3" in str(x.message)], [])
 
     def test_realtime_rejects_unknown_feed(self):
         st, _ = self.get("/realtime/..%2F..%2Fdataset%2Fsta-time-tables%2Fraw")
@@ -107,6 +245,7 @@ class ServeTest(unittest.TestCase):
         try:
             with mock.patch.object(sta, "ACQUIRE_TIMEOUT", 0.2):
                 s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+                self.addCleanup(s.close)
                 s.sendall(b"GET / HTTP/1.0\r\n\r\n")
                 data = s.recv(1000)
                 self.assertTrue(data.startswith(b"HTTP/1.1 503"), data)
@@ -114,11 +253,12 @@ class ServeTest(unittest.TestCase):
             for _ in held:
                 srv.slots.release()
 
-    @unittest.skipUnless(os.environ.get("SLOW"), "slow")
     def test_idle_connection_closed(self):
-        s = socket.create_connection(("127.0.0.1", self.port), timeout=20)
-        time.sleep(11)
-        self.assertEqual(s.recv(10), b"")
+        with mock.patch.object(sta.Api, "timeout", 1):
+            s = socket.create_connection(("127.0.0.1", self.port), timeout=10)
+            self.addCleanup(s.close)
+            time.sleep(1.5)
+            self.assertEqual(s.recv(10), b"")
 
 
 class ServeStartTest(unittest.TestCase):

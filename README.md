@@ -6,7 +6,7 @@
 
 | What | URL | Notes |
 |---|---|---|
-| Static timetable, GTFS zip (~70 MB) | https://gtfs.api.opendatahub.com/v1/dataset/sta-time-tables/raw | All STA lines: bus, train, cable car. Regenerated daily, covers ~1 year ahead. Stop names are **Italian only**. |
+| Static timetable, GTFS zip (~155 MB) | https://gtfs.api.opendatahub.com/v1/dataset/sta-time-tables/raw | All STA lines: bus, train, cable car. Regenerated daily, covers ~1 year ahead. Stop names are **Italian only**. |
 | Realtime GTFS-RT (JSON) | https://gtfs.api.opendatahub.com/v1/realtime/sta-time-tables/{trip-updates,vehicle-positions,service-alerts} | Delays, positions, disruptions |
 | Live EFA API (backend of suedtirolmobil.info) | `https://efa.sta.bz.it/apb/XML_DM_REQUEST?outputFormat=rapidJSON&type_dm=any&name_dm=it:22021:210&mode=direct&useRealtime=1&language=de` | German/Italian names, realtime, trip planner (`XML_TRIP_REQUEST`), stop search (`XML_STOPFINDER_REQUEST`) |
 
@@ -58,3 +58,5 @@ The feed changes, for example with the yearly timetable change in mid-December a
 ```
 0 4 * * 1  $HOME/repo/postauto/sta.py update
 ```
+
+A second `update` started while one runs exits with code 75, and a rejected feed exits with code 1 and keeps the old database.

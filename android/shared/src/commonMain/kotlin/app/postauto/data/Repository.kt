@@ -117,14 +117,13 @@ class Repository(
         }
     }
 
-    fun station(id: String): Station? {
-        ensureLanguage()
-        return _index.value?.get(id)
-    }
+    /** Reads only the current index: callable from the main thread, never takes the store lock. */
+    fun station(id: String): Station? = _index.value?.get(id)
 
-    suspend fun search(q: String): List<Station> = withContext(Dispatchers.Default) {
-        ensureLanguage()
-        _index.value?.search(q).orEmpty()
+    suspend fun search(q: String): List<Station> {
+        // May wait for the store lock (swap or index rebuild in progress): that is blocking I/O, not CPU work.
+        withContext(IO) { ensureLanguage() }
+        return withContext(Dispatchers.Default) { _index.value?.search(q).orEmpty() }
     }
 
     fun isOnline(): Boolean = platform.isOnline()
@@ -140,6 +139,7 @@ class Repository(
     /** Runs a query on the timetable; throws [NoDataException] if there is none or the date is not covered. */
     private suspend fun <T> offline(at: LocalDateTime?, query: (OfflineTimetable, LocalDateTime) -> List<T>): Board<T> =
         withContext(IO) {
+            ensureLanguage()
             val now = nowLocal()
             val t = at ?: now
             val result = store.read { tt ->
@@ -201,7 +201,7 @@ class Repository(
      */
     private suspend fun <T> live(block: suspend () -> T): T {
         if (!isOnline()) throw IOException("no network")
-        val call = liveScope.async { block() }
+        val call = liveScope.async { ensureLanguage(); block() }
         try {
             return withTimeoutOrNull(LIVE_DEADLINE_MS) { call.await() } ?: throw IOException("live data timed out")
         } finally {
@@ -266,6 +266,7 @@ class Repository(
 
     /** Stops near a position with their distance in metres; null without an offline timetable (no coordinates). */
     suspend fun nearby(lat: Double, lon: Double): List<Pair<Station, Int>>? = withContext(IO) {
+        ensureLanguage()
         store.read { tt -> tt.nearby(lat, lon, servedFrom = nowLocal()) }?.map { n -> (station(n.stationId) ?: Station(n.stationId, n.stationId)) to n.meters }
     }
 
@@ -355,7 +356,7 @@ class Repository(
                 store.read { tt -> tt.resolve(ref, stationId, line, mode, planned)?.let { it to tt.tripStations(it.ref) } }
             } ?: return null
             val feed = vehicles() ?: return null
-            val v = vehicleOn(r.key, stations, feed, nowLocal()) ?: return null
+            val v = vehicleOn(r.key, stations, feed) ?: return null
             return VehicleView(v, stopsAway(r.ref.fromSeq, v, stations))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

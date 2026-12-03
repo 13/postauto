@@ -32,18 +32,20 @@ class AndroidReminderAlarms(private val context: Context) : ReminderAlarms {
     override fun canNotify(): Boolean = Build.VERSION.SDK_INT < 33 ||
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    override fun cancel(key: String) = alarms().cancel(pending(key))
+    override fun cancel(key: String) = alarms().cancel(pending(key)!!)
 
     override fun withdraw(key: String) = NotificationManagerCompat.from(context).cancel(key.hashCode())
 
     private fun alarms() = context.getSystemService(AlarmManager::class.java)
 
-    private fun pending(key: String): PendingIntent = PendingIntent.getBroadcast(
+    private fun pending(key: String, flags: Int = PendingIntent.FLAG_UPDATE_CURRENT): PendingIntent? = PendingIntent.getBroadcast(
         context,
         key.hashCode(),
         Intent(context, ReminderReceiver::class.java).setAction(ACTION_CHECK).putExtra(EXTRA_KEY, key),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        PendingIntent.FLAG_IMMUTABLE or flags,
     )
+
+    override fun isScheduled(key: String): Boolean = pending(key, PendingIntent.FLAG_NO_CREATE) != null
 
     override fun schedule(key: String, at: LocalDateTime) {
         ensureChannel(context)
@@ -51,9 +53,9 @@ class AndroidReminderAlarms(private val context: Context) : ReminderAlarms {
         val ms = at.toInstant(ZONE).toEpochMilliseconds()
         val exact = Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()
         if (exact) {
-            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pending(key))
+            am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pending(key)!!)
         } else {
-            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pending(key))
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, ms, pending(key)!!)
         }
     }
 

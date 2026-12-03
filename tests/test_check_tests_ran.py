@@ -24,6 +24,18 @@ class ParseTest(unittest.TestCase):
             ("FooTest", "plain"), ("FooTest", "onNextLine"), ("FooTest", "with spaces"),
             ("FooTest", "ignored"), ("BarTest", "withArgs")])
 
+    def test_open_and_protected_tests_counted(self):
+        src = "class A { @Test open fun a() { }\n @Test protected fun b() { } }"
+        self.assertEqual(c.declared_tests(src), [("A", "a"), ("A", "b")])
+        self.assertTrue(c.TEST_RE.search("@Test open fun a()"))
+        self.assertTrue(c.TEST_RE.search("@Test protected fun b()"))
+
+    def test_buildsrc_included(self):
+        self.assertIn("android/buildSrc/src/test", c.SRC_DIRS)
+        self.assertTrue(any("buildSrc" in g for g in c.RESULT_GLOBS))
+        for d in c.SRC_DIRS:
+            self.assertTrue((c.ROOT / d).is_dir(), d)
+
     def test_non_test_functions_ignored(self):
         self.assertEqual(c.declared_tests("class A { fun helper() {} }"), [])
 

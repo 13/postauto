@@ -120,4 +120,42 @@ class ZipArchiveTest {
         CsvReader(Buffer().writeUtf8("a,b\n1,2\n3,4")).forEach { rows += it.toList() }
         assertEquals(listOf(listOf("1", "2"), listOf("3", "4")), rows)
     }
+
+    private fun plainZipBytes(): ByteArray {
+        val bo = java.io.ByteArrayOutputStream()
+        ZipOutputStream(bo).use { zo ->
+            zo.putNextEntry(ZipEntry("x.txt")); zo.write("hello world".toByteArray()); zo.closeEntry()
+        }
+        return bo.toByteArray()
+    }
+
+    private fun lastIndexOfSig(b: ByteArray, sig: Int): Int =
+        (b.size - 4 downTo 0).first { i -> java.nio.ByteBuffer.wrap(b, i, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).int == sig }
+
+    @Test fun corruptCentralDirectoryClosesFile() {
+        val b = plainZipBytes()
+        val cd = lastIndexOfSig(b, 0x02014b50)
+        val eocd = lastIndexOfSig(b, 0x06054b50)
+        // Keep the first 10 bytes of the central directory and the end record: the entry is cut short.
+        val cut = b.copyOfRange(0, cd + 10) + b.copyOfRange(eocd, b.size)
+        val fs = okio.fakefilesystem.FakeFileSystem()
+        val p = "/bad.zip".toPath()
+        fs.write(p) { write(cut) }
+        assertThrows(Exception::class.java) { ZipArchive.open(fs, p) }
+        fs.checkNoOpenFiles()
+    }
+
+    @Test fun unsupportedCompressionClosesFile() {
+        val b = plainZipBytes()
+        // Method 12 in the local header (offset 8) and the central directory (offset 10 of its record).
+        b[8] = 12
+        b[lastIndexOfSig(b, 0x02014b50) + 10] = 12
+        val fs = okio.fakefilesystem.FakeFileSystem()
+        val p = "/m12.zip".toPath()
+        fs.write(p) { write(b) }
+        val z = ZipArchive.open(fs, p)
+        assertThrows(Exception::class.java) { z.read("x.txt") }
+        z.close()
+        fs.checkNoOpenFiles()
+    }
 }

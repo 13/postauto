@@ -12,6 +12,7 @@ import okio.InflaterSource
 import okio.Path
 import okio.Source
 import okio.buffer
+import okio.use
 
 /**
  * Minimal read-only ZIP reader (stored + deflate, ZIP64). Exists because Okio's `openZip` mis-reads archives whose
@@ -36,12 +37,17 @@ class ZipArchive private constructor(private val handle: FileHandle, private val
         val nameLen = header.readShortLe().toInt() and 0xffff
         val extraLen = header.readShortLe().toInt() and 0xffff
         val raw: Source = LimitedSource(handle.source(e.localHeader + 30 + nameLen + extraLen), e.compressedSize)
-        val content = when (e.method) {
-            0 -> raw
-            8 -> InflaterSource(raw.buffer(), Inflater(true))
-            else -> throw IOException("unsupported compression ${e.method} for $name")
+        try {
+            val content = when (e.method) {
+                0 -> raw
+                8 -> InflaterSource(raw.buffer(), Inflater(true))
+                else -> throw IOException("unsupported compression ${e.method} for $name")
+            }
+            return CheckedSource(content, name, e.crc, e.size).buffer()
+        } catch (t: Throwable) {
+            raw.close()
+            throw t
         }
-        return CheckedSource(content, name, e.crc, e.size).buffer()
     }
 
     override fun close() = handle.close()
@@ -150,39 +156,39 @@ class ZipArchive private constructor(private val handle: FileHandle, private val
                 z.skip(8) // central directory size
                 cdOffset = z.readLongLe()
             }
-            val cd = h.source(cdOffset).buffer()
-            val out = LinkedHashMap<String, Entry>()
-            repeat(count.toInt()) {
-                if (cd.readIntLe() != CENTRAL_SIG) throw IOException("bad central directory")
-                cd.skip(6)
-                val method = cd.readShortLe().toInt() and 0xffff
-                cd.skip(4) // time, date
-                val crc = cd.readIntLe().toLong() and MAX32
-                var compressed = cd.readIntLe().toLong() and MAX32
-                var uncompressed = cd.readIntLe().toLong() and MAX32
-                val nameLen = cd.readShortLe().toInt() and 0xffff
-                val extraLen = cd.readShortLe().toInt() and 0xffff
-                val commentLen = cd.readShortLe().toInt() and 0xffff
-                cd.skip(8)
-                var offset = cd.readIntLe().toLong() and MAX32
-                val name = cd.readUtf8(nameLen.toLong())
-                val extra = Buffer().also { cd.readFully(it, extraLen.toLong()) }
-                while (extra.size >= 4) {
-                    val id = extra.readShortLe().toInt() and 0xffff
-                    val len = extra.readShortLe().toInt() and 0xffff
-                    val field = Buffer().also { extra.readFully(it, minOf(len.toLong(), extra.size)) }
-                    if (id == 1) {
-                        // Only the values that overflowed in the fixed header are present, in this order.
-                        if (uncompressed == MAX32 && field.size >= 8) uncompressed = field.readLongLe()
-                        if (compressed == MAX32 && field.size >= 8) compressed = field.readLongLe()
-                        if (offset == MAX32 && field.size >= 8) offset = field.readLongLe()
+            return h.source(cdOffset).buffer().use { cd ->
+                val out = LinkedHashMap<String, Entry>()
+                repeat(count.toInt()) {
+                    if (cd.readIntLe() != CENTRAL_SIG) throw IOException("bad central directory")
+                    cd.skip(6)
+                    val method = cd.readShortLe().toInt() and 0xffff
+                    cd.skip(4) // time, date
+                    val crc = cd.readIntLe().toLong() and MAX32
+                    var compressed = cd.readIntLe().toLong() and MAX32
+                    var uncompressed = cd.readIntLe().toLong() and MAX32
+                    val nameLen = cd.readShortLe().toInt() and 0xffff
+                    val extraLen = cd.readShortLe().toInt() and 0xffff
+                    val commentLen = cd.readShortLe().toInt() and 0xffff
+                    cd.skip(8)
+                    var offset = cd.readIntLe().toLong() and MAX32
+                    val name = cd.readUtf8(nameLen.toLong())
+                    val extra = Buffer().also { cd.readFully(it, extraLen.toLong()) }
+                    while (extra.size >= 4) {
+                        val id = extra.readShortLe().toInt() and 0xffff
+                        val len = extra.readShortLe().toInt() and 0xffff
+                        val field = Buffer().also { extra.readFully(it, minOf(len.toLong(), extra.size)) }
+                        if (id == 1) {
+                            // Only the values that overflowed in the fixed header are present, in this order.
+                            if (uncompressed == MAX32 && field.size >= 8) uncompressed = field.readLongLe()
+                            if (compressed == MAX32 && field.size >= 8) compressed = field.readLongLe()
+                            if (offset == MAX32 && field.size >= 8) offset = field.readLongLe()
+                        }
                     }
+                    cd.skip(commentLen.toLong())
+                    if (!name.endsWith("/")) out[name] = Entry(method, compressed, uncompressed, offset, crc)
                 }
-                cd.skip(commentLen.toLong())
-                if (!name.endsWith("/")) out[name] = Entry(method, compressed, uncompressed, offset, crc)
+                out
             }
-            cd.close()
-            return out
         }
 
         private fun ByteArray.intLe(i: Int) =

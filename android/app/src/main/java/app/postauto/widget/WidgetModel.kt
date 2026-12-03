@@ -78,7 +78,11 @@ data class WidgetData(val targetKey: String, val rows: List<WidgetRow>, val sour
     }
 
     /** Few buses left: worth fetching more at the next redraw rather than waiting for the periodic refresh. */
-    fun runningLow(now: LocalDateTime) = upcoming(now).size < LOW_ROWS && between(fetchedAt, now) > 5.minutes
+    fun runningLow(now: LocalDateTime): Boolean {
+        val left = upcoming(now).size
+        // An empty or short board is a quiet stop, not a reason to fetch again: only rows that departed count.
+        return left < LOW_ROWS && left < rows.size && between(fetchedAt, now) > 5.minutes
+    }
 
     fun encode(): String = JsonObject(
         mapOf(
@@ -145,3 +149,11 @@ data class WidgetData(val targetKey: String, val rows: List<WidgetRow>, val sour
  */
 internal fun shouldFetchLive(interactive: Boolean, lastFetchAgeMin: Long?): Boolean =
     interactive || lastFetchAgeMin == null || lastFetchAgeMin >= 60
+
+/**
+ * Whether a redraw should start a fetch for one widget: nothing shown yet, or running low and [shouldFetchLive]
+ * agrees (screen on, or the last fetch is an hour old), so quiet stops are not polled all night.
+ */
+internal fun needsLoad(data: WidgetData?, target: WidgetTarget?, loading: Boolean, interactive: Boolean, now: LocalDateTime): Boolean =
+    target != null && !loading && (data == null ||
+        (data.runningLow(now) && shouldFetchLive(interactive, between(data.fetchedAt, now).inWholeMinutes)))

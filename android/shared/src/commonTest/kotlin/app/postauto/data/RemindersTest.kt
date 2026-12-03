@@ -5,6 +5,13 @@ import app.postauto.core.nowLocal
 import app.postauto.core.plusMinutes
 import app.postauto.core.truncatedToMinutes
 import com.russhwolf.settings.MapSettings
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.datetime.LocalDateTime
 import okio.Buffer
 import okio.BufferedSource
@@ -21,7 +28,10 @@ class RemindersTest {
         val withdrawn = mutableListOf<String>()
         val cancelled = mutableListOf<String>()
         val notified = mutableListOf<Pair<String, Boolean>>()
+        /** Keys whose alarm the system still holds; the real ones lose theirs on a force-stop. */
+        val held = mutableSetOf<String>()
         override val available = true
+        override fun isScheduled(key: String) = key in held
         override fun schedule(key: String, at: LocalDateTime) { scheduled[key] = at }
         override fun cancel(key: String) { cancelled += key; scheduled.remove(key) }
         override suspend fun notify(r: Reminder, departure: LocalDateTime, cancelled: Boolean) { notified += r.key to cancelled }
@@ -148,6 +158,45 @@ class RemindersTest {
         assertTrue(alarms.notified.isEmpty())
         assertTrue(r.key in alarms.scheduled)
         assertEquals(r.planned, reminders().find(r.key)?.planned)
+    }
+
+    /** The user removes the reminder while check() waits for EFA: the late answer must not notify. */
+    @Test fun removedDuringCheckDoesNotNotify() = kotlinx.coroutines.test.runTest {
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val slowHttp = HttpClient(MockEngine { started.complete(Unit); gate.await(); respond("boom", HttpStatusCode.InternalServerError) })
+        val online = object : Platform by platform { override fun isOnline() = true }
+        val slowRepo = Repository(online, TimetableStore(platform.dataDir, platform.cacheDir, MapSettings()), slowHttp)
+        val rem = Reminders(settings, slowRepo, alarms)
+        val soon = r.copy(planned = nowLocal().truncatedToMinutes().plusMinutes(3))
+        rem.add(soon)
+        // Real dispatcher: the 9 s live timeout must not run on the test's virtual clock.
+        val check = async(Dispatchers.Default) { rem.check(soon.key) }
+        started.await()
+        rem.remove(soon.key)
+        gate.complete(Unit)
+        check.await()
+        assertTrue(alarms.notified.isEmpty())
+    }
+
+    @Test fun restoreMissingReschedulesOnlyLostAlarms() {
+        val a = r
+        val b = r.copy(line = "201")
+        val rem = reminders()
+        rem.add(a); rem.add(b)
+        alarms.scheduled.clear()
+        alarms.held += a.key
+        rem.restoreMissing()
+        assertEquals(setOf(b.key), alarms.scheduled.keys)
+    }
+
+    @Test fun restoreMissingKeepsReminderWhoseLateCheckAlarmIsRunning() {
+        val late = r.copy(planned = nowLocal().truncatedToMinutes().plusMinutes(-30))
+        val rem = reminders()
+        rem.add(late)
+        rem.restoreMissing()
+        assertTrue(rem.find(late.key) != null)
+        assertEquals(setOf(late.key), rem.active.value)
     }
 
     @Test fun encodingRoundTrips() {

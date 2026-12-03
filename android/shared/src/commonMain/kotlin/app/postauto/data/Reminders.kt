@@ -108,18 +108,32 @@ class Reminders(private val sp: Settings, private val repo: Repository, val alar
 
     /** After a reboot alarms are gone: plan them again (past ones are checked immediately). */
     fun rescheduleAll() {
+        prunePast()
+        dueAlarms().forEach { (r, at) -> alarms.schedule(r.key, at) }
+    }
+
+    /**
+     * At app start: a force-stop drops Android's alarms without a boot event, so plan again only those the
+     * platform no longer holds (the others may be later check alarms that must not be pulled forward).
+     */
+    fun restoreMissing() {
+        // No pruning: init already pruned with the long grace, and a late check alarm may be running check() right now.
+        dueAlarms().forEach { (r, at) -> if (!alarms.isScheduled(r.key)) alarms.schedule(r.key, at) }
+    }
+
+    /** Every stored reminder with when its next check is due (past ones: now). Does not prune. */
+    private fun dueAlarms(): List<Pair<Reminder, LocalDateTime>> {
         val now = nowLocal()
-        prunePast(now)
-        load().forEach { r -> alarms.schedule(r.key, maxOf(now, r.planned.minusMinutes(r.leadMinutes + 10L))) }
+        return load().map { r -> r to maxOf(now, r.planned.minusMinutes(r.leadMinutes + 10L)) }
     }
 
     /** Called by the alarm. */
     suspend fun check(key: String) {
-        val r = load().firstOrNull { it.key == key } ?: return
+        val asked = find(key) ?: return
         val live = withTimeoutOrNull(9_000) {
             try {
-                repo.liveDepartures(r.stationId, r.planned.minusMinutes(1), limit = 30).items
-                    .firstOrNull { it.line == r.line && it.planned == r.planned }
+                repo.liveDepartures(asked.stationId, asked.planned.minusMinutes(1), limit = 30).items
+                    .firstOrNull { it.line == asked.line && it.planned == asked.planned }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -127,6 +141,8 @@ class Reminders(private val sp: Settings, private val repo: Repository, val alar
                 null
             }
         }
+        // The user may have removed it while we waited for the network.
+        val r = find(key) ?: return
         // No live answer this time: trust the last one rather than the timetable (a 20-minute delay must not
         // turn into "already departed").
         val estimate = live?.estimated ?: live?.planned ?: r.estimate

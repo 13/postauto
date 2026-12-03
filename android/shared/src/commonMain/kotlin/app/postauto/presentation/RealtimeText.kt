@@ -25,7 +25,7 @@ fun vehicleLine(v: VehicleView): VehicleLine = when {
 }
 
 /** Shows when the position was reported once it is older than two minutes. */
-fun positionIsOld(state: VehicleState, now: LocalDateTime): Boolean = between(state.at, now) > 2.minutes
+fun positionIsOld(state: VehicleState): Boolean = between(state.at, state.feedAt) > 2.minutes
 
 /**
  * Index of the stop-list row the vehicle belongs to; null when it is not in the list (e.g. before the boarding stop).

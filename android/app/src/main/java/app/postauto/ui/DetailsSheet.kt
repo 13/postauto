@@ -91,7 +91,7 @@ fun DetailsSheet(
                 val color = lineColor(leg.line, leg.mode)
                 val vehicle = d.vehicles[li]
                 if (vehicle != null) {
-                    item(key = "v$li") { VehicleSummary(vehicle, leg.mode, now) }
+                    item(key = "v$li") { VehicleSummary(vehicle, leg.mode) }
                 }
                 val vehicleAt = vehicle?.let { vehicleStopIndex(shown, it.state) }
                 val stopped = vehicle?.state?.status == VehicleStatus.STOPPED_AT
@@ -186,7 +186,7 @@ private fun LegHeader(leg: Leg) {
 }
 
 @Composable
-private fun VehicleSummary(v: VehicleView, mode: Mode, now: LocalDateTime) {
+private fun VehicleSummary(v: VehicleView, mode: Mode) {
     val name = stringResource(
         when (mode) {
             Mode.TRAIN -> R.string.vehicle_train
@@ -199,7 +199,7 @@ private fun VehicleSummary(v: VehicleView, mode: Mode, now: LocalDateTime) {
         VehicleLine.AT -> stringResource(R.string.vehicle_at, name, v.state.name)
         VehicleLine.HEADING -> stringResource(R.string.vehicle_heading, name, v.state.name)
     }
-    val text = if (positionIsOld(v.state, now)) line + " " + stringResource(R.string.position_time, v.state.at.hm()) else line
+    val text = if (positionIsOld(v.state)) line + " " + stringResource(R.string.position_time, v.state.at.hm()) else line
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,

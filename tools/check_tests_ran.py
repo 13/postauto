@@ -3,7 +3,7 @@
 
 JUnit silently skips Kotlin @Test functions whose body returns non-Unit
 (e.g. `fun x() = runBlocking { ... }`). Skipped testcases count as ran.
-Run after the gradle tests, from the repo root.
+Run after the gradle tests (including `-p buildSrc test`), from the repo root.
 """
 import re
 import sys
@@ -11,15 +11,17 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC_DIRS = ["android/shared/src/commonTest", "android/shared/src/jvmTest", "android/app/src/test"]
+SRC_DIRS = ["android/shared/src/commonTest", "android/shared/src/jvmTest", "android/app/src/test",
+            "android/buildSrc/src/test"]
 RESULT_GLOBS = [
     "android/shared/build/test-results/jvmTest/*.xml",
     "android/app/build/test-results/testDebugUnitTest/*.xml",
+    "android/buildSrc/build/test-results/test/*.xml",
 ]
 
 CLASS_RE = re.compile(r"\bclass\s+(\w+)")
 TEST_RE = re.compile(
-    r"@Test\b(?:\([^)]*\))?(?:\s+@\w+(?:\([^)]*\))?)*\s+(?:(?:public|internal|private|override|suspend)\s+)*fun\s+"
+    r"@Test\b(?:\([^)]*\))?(?:\s+@\w+(?:\([^)]*\))?)*\s+(?:(?:public|internal|private|protected|open|override|suspend)\s+)*fun\s+"
     r"(?:`([^`]+)`|(\w+))\s*\("
 )
 

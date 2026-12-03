@@ -29,21 +29,34 @@ class RealtimeTest {
     private fun feed(vararg v: VehiclePosition) = Feed(t(10, 9), v.toList())
 
     @Test fun vehicleExactMatch() {
-        val s = vehicleOn(key, stations, feed(vp()), t(10, 9))
-        assertEquals(VehicleState("it:1:3", 3, "it:1:3", VehicleStatus.STOPPED_AT, t(10, 8)), s)
+        val s = vehicleOn(key, stations, feed(vp()))
+        assertEquals(VehicleState("it:1:3", 3, "it:1:3", VehicleStatus.STOPPED_AT, t(10, 8), t(10, 9)), s)
+    }
+
+    @Test fun vehicleFreshnessUsesFeedTime() {
+        // The phone clock is 10 minutes ahead of the server; the position is 1 minute old by server time.
+        val f = Feed(t(10, 9), listOf(vp(at = t(10, 8))))
+        val s = vehicleOn(key, stations, f)
+        assertNotNull(s)
+        assertEquals(t(10, 9), s.feedAt)
+    }
+
+    @Test fun staleRelativeToFeedIsDropped() {
+        val f = Feed(t(10, 9), listOf(vp(at = t(10, 3))))
+        assertNull(vehicleOn(key, stations, f))
     }
 
     @Test fun vehicleWrongRouteOrDateIgnored() {
-        assertNull(vehicleOn(key, stations, feed(vp(route = "R2")), t(10, 9)))
-        assertNull(vehicleOn(key, stations, feed(vp(trip = "T2")), t(10, 9)))
-        assertNull(vehicleOn(key, stations, feed(vp(start = day.plusDays(1))), t(10, 9)))
+        assertNull(vehicleOn(key, stations, feed(vp(route = "R2"))))
+        assertNull(vehicleOn(key, stations, feed(vp(trip = "T2"))))
+        assertNull(vehicleOn(key, stations, feed(vp(start = day.plusDays(1)))))
     }
 
     @Test fun vehicleOlderThanFiveMinutesIgnored() {
-        assertNotNull(vehicleOn(key, stations, feed(vp(at = t(10, 4))), t(10, 9)))
-        assertNull(vehicleOn(key, stations, feed(vp(at = t(10, 3))), t(10, 9)))
-        assertNull(vehicleOn(key, stations, feed(vp(stop = "it:9:9:0:1")), t(10, 9)))
-        assertNull(vehicleOn(key, stations, feed(vp(stop = null)), t(10, 9)))
+        assertNotNull(vehicleOn(key, stations, feed(vp(at = t(10, 4)))))
+        assertNull(vehicleOn(key, stations, feed(vp(at = t(10, 3)))))
+        assertNull(vehicleOn(key, stations, feed(vp(stop = "it:9:9:0:1"))))
+        assertNull(vehicleOn(key, stations, feed(vp(stop = null))))
     }
 
     @Test fun vehicleMatchesPreviousServiceDay() {
@@ -51,16 +64,16 @@ class RealtimeTest {
         val k = TripKey("T1", "R1", prev)
         val sts = listOf(st(1, "it:1:1", 23, 50, prev), st(2, "it:1:2", 0, 20, day))
         val now = t(0, 22)
-        val f = feed(vp(stop = "it:1:2:0:1", at = t(0, 21), start = prev))
-        assertEquals(2, vehicleOn(k, sts, f, now)?.seq)
-        assertNull(vehicleOn(k, sts, feed(vp(stop = "it:1:2:0:1", at = t(0, 21), start = day)), now))
+        val f = Feed(now, listOf(vp(stop = "it:1:2:0:1", at = t(0, 21), start = prev)))
+        assertEquals(2, vehicleOn(k, sts, f)?.seq)
+        assertNull(vehicleOn(k, sts, Feed(now, listOf(vp(stop = "it:1:2:0:1", at = t(0, 21), start = day)))))
     }
 
     @Test fun loopLinePicksNearestOccurrence() {
         val sts = listOf(st(2, "it:1:7", 10, 5), st(9, "it:1:7", 10, 40))
-        val s = vehicleOn(key, sts, feed(vp(stop = "it:1:7:0:1", at = t(10, 38))), t(10, 39))
+        val s = vehicleOn(key, sts, feed(vp(stop = "it:1:7:0:1", at = t(10, 38))))
         assertEquals(9, s?.seq)
-        val s2 = vehicleOn(key, sts, feed(vp(stop = "it:1:7:0:1", at = t(10, 6))), t(10, 7))
+        val s2 = vehicleOn(key, sts, feed(vp(stop = "it:1:7:0:1", at = t(10, 6))))
         assertEquals(2, s2?.seq)
     }
 
@@ -68,13 +81,12 @@ class RealtimeTest {
         val s = vehicleOn(
             key, stations,
             feed(vp(stop = "it:1:2:0:1", at = t(10, 6)), vp(stop = "it:1:4:0:1", at = t(10, 8)), vp(stop = "it:1:1:0:1", at = t(10, 5))),
-            t(10, 9),
         )
         assertEquals(4, s?.seq)
     }
 
     @Test fun stopsAwayCounts() {
-        fun v(seq: Int, status: VehicleStatus) = VehicleState("g", seq, "n", status, t(10, 0))
+        fun v(seq: Int, status: VehicleStatus) = VehicleState("g", seq, "n", status, t(10, 0), t(10, 0))
         assertEquals(3, stopsAway(5, v(2, VehicleStatus.STOPPED_AT), stations))
         assertEquals(3, stopsAway(5, v(3, VehicleStatus.IN_TRANSIT_TO), stations))
         assertEquals(0, stopsAway(5, v(5, VehicleStatus.STOPPED_AT), stations))

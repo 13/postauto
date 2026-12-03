@@ -50,6 +50,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.test.fail
 import kotlin.time.Instant
 
 /** Repository wiring of the GTFS-RT feeds: stored alerts, bus position and backup delays. */
@@ -62,7 +63,8 @@ class RealtimeRepositoryTest {
         override val dataDir = root / "data"
         override val cacheDir = root / "cache"
         override fun settings(name: String) = stores.getOrPut(name) { MapSettings() }
-        override fun language() = "de"
+        var lang = "de"
+        override fun language() = lang
         override fun isOnline() = online
         override fun bundledStations(): BufferedSource = Buffer()
     }
@@ -122,6 +124,26 @@ class RealtimeRepositoryTest {
     private val http = HttpClient(MockEngine { answer(it) })
     private lateinit var platform: TestPlatform
     private lateinit var repo: Repository
+
+    @Test fun stationDoesNotWaitForStoreLock() {
+        platform.lang = "it"
+        val held = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val holder = Thread { repo.store.read { held.countDown(); release.await() } }.also { it.start() }
+        try {
+            assertTrue(held.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            // A blocking call cannot be cancelled by withTimeout, so run it aside and bound the wait.
+            val lookup = java.util.concurrent.CompletableFuture.supplyAsync { repo.station("it:1:1") }
+            try {
+                lookup.get(100, java.util.concurrent.TimeUnit.MILLISECONDS)
+            } catch (e: java.util.concurrent.TimeoutException) {
+                fail("station() waited for the store lock")
+            }
+        } finally {
+            release.countDown()
+            holder.join()
+        }
+    }
 
     @BeforeEach fun setUp() {
         platform = TestPlatform(dir.path.toPath())

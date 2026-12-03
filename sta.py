@@ -25,11 +25,14 @@ from __future__ import annotations
 import argparse
 import csv
 import datetime as dt
+import fcntl
+import fnmatch
 import io
 import json
 import os
 import sqlite3
 import sys
+import tempfile
 import threading
 import traceback
 import urllib.parse
@@ -99,12 +102,20 @@ def s_to_hm(v: int | None) -> str | None:
     return f"{v // 3600:02d}:{v % 3600 // 60:02d}"
 
 
-def parse_date(s: str | None) -> dt.date:
+MAX_DATE_SKEW = dt.timedelta(days=2 * 366)
+
+
+def parse_date(s: str | None, bounded: bool = False) -> dt.date:
+    """bounded=True (API path) rejects dates further than ~2 years from today with ValueError."""
+    today = dt.datetime.now(TZ).date()
     if not s or s == "today":
-        return dt.datetime.now(TZ).date()
+        return today
     if s == "tomorrow":
-        return dt.datetime.now(TZ).date() + dt.timedelta(days=1)
-    return dt.date.fromisoformat(s.replace("/", "-")) if "-" in s or "/" in s else dt.datetime.strptime(s, "%Y%m%d").date()
+        return today + dt.timedelta(days=1)
+    d = dt.date.fromisoformat(s.replace("/", "-")) if "-" in s or "/" in s else dt.datetime.strptime(s, "%Y%m%d").date()
+    if bounded and abs(d - today) > MAX_DATE_SKEW:
+        raise ValueError("date out of range (more than 2 years from today)")
+    return d
 
 
 def parse_time(s: str | None) -> int:
@@ -121,36 +132,148 @@ def http_json(url: str, timeout: int = 20):
         return json.load(r)
 
 
-def db() -> sqlite3.Connection:
+class NoTimetable(Exception):
+    pass
+
+
+def open_db() -> sqlite3.Connection:
+    """Open the DB read-only; raises NoTimetable (never exits) so server threads survive."""
     if not os.path.exists(DB_PATH):
-        sys.exit(f"No database at {DB_PATH} — run: sta.py update")
+        raise NoTimetable(DB_PATH)
     con = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, check_same_thread=False)
     con.row_factory = sqlite3.Row
     return con
 
 
+def db() -> sqlite3.Connection:
+    try:
+        return open_db()
+    except NoTimetable:
+        sys.exit(f"No database at {DB_PATH} — run: sta.py update")
+
+
 # ---------------------------------------------------------------- import
+class FeedRejected(Exception):
+    """The downloaded feed failed an integrity check; the existing database is kept."""
+
+
+class UpdateRunning(Exception):
+    """Another `update` holds the lock."""
+
+
+REQUIRED_FILES = ("stops.txt", "routes.txt", "trips.txt", "stop_times.txt")
+
+
+def verify_db(con, previous_stop_times: int | None) -> None:
+    counts = {}
+    for t in ("stops", "routes", "trips", "stop_times"):
+        counts[t] = con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+        if not counts[t]:
+            raise FeedRejected(f"feed has no {t}")
+    if previous_stop_times and counts["stop_times"] * 2 < previous_stop_times:
+        raise FeedRejected(f"stop_times shrank from {previous_stop_times} to {counts['stop_times']}")
+    last = max(con.execute("SELECT MAX(end) FROM calendar").fetchone()[0] or "",
+               con.execute("SELECT MAX(date) FROM calendar_dates WHERE type=1").fetchone()[0] or "")
+    today = dt.datetime.now(TZ).strftime("%Y%m%d")
+    if not last or last < today:
+        raise FeedRejected(f"feed expired (valid to {last or 'never'}, today {today})")
+    qc = con.execute("PRAGMA quick_check").fetchone()[0]
+    if qc != "ok":
+        raise FeedRejected(f"database integrity check failed: {qc}")
+
+
 def update(with_shapes: bool = False, url: str = GTFS_URL, zip_path: str | None = None) -> None:
     os.makedirs(DATA_DIR, exist_ok=True)
-    if zip_path is None:
-        zip_path = ZIP_PATH
-        print(f"Downloading {url} ...", file=sys.stderr)
-        tmp = zip_path + ".part"
-        req = urllib.request.Request(url, headers={"User-Agent": "sta-timetable-client/1.0"})
-        with urllib.request.urlopen(req, timeout=600) as r, open(tmp, "wb") as f:
-            while chunk := r.read(1 << 20):
-                f.write(chunk)
-        os.replace(tmp, zip_path)
+    lock = open(os.path.join(DATA_DIR, ".update.lock"), "w")
+    try:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise UpdateRunning("update already running") from None
+        _update(with_shapes, url, zip_path)
+    finally:
+        lock.close()
 
-    tmp_db = DB_PATH + ".tmp"
-    if os.path.exists(tmp_db):
-        os.remove(tmp_db)
+
+def _remove_stale_temps() -> None:
+    """Leftovers of an update that was killed (SIGKILL, OOM, power loss) or of older versions. Needs the lock."""
+    for n in os.listdir(DATA_DIR):
+        if fnmatch.fnmatchcase(n, ".gtfs-*.part") or fnmatch.fnmatchcase(n, ".sta-*.tmp") \
+                or n in ("sta.sqlite.tmp", "sta-gtfs.zip.part"):
+            try:
+                os.remove(os.path.join(DATA_DIR, n))
+            except OSError:
+                pass
+
+
+def _update(with_shapes: bool, url: str, zip_path: str | None) -> None:
+    _remove_stale_temps()
+    temps = []
+    part = None
+    try:
+        if zip_path is None:
+            print(f"Downloading {url} ...", file=sys.stderr)
+            fd, part = tempfile.mkstemp(dir=DATA_DIR, prefix=".gtfs-", suffix=".part")
+            temps.append(part)
+            req = urllib.request.Request(url, headers={"User-Agent": "sta-timetable-client/1.0"})
+            with os.fdopen(fd, "wb") as f, urllib.request.urlopen(req, timeout=600) as r:
+                while chunk := r.read(1 << 20):
+                    f.write(chunk)
+                f.flush()
+                os.fsync(f.fileno())
+            zip_path = part
+        fd, tmp_db = tempfile.mkstemp(dir=DATA_DIR, prefix=".sta-", suffix=".tmp")
+        os.close(fd)
+        temps.append(tmp_db)
+        _import(with_shapes, url, zip_path, tmp_db)
+        if part is not None:  # keep the cached zip only for a feed that passed verification
+            os.replace(part, ZIP_PATH)
+    finally:
+        for t in temps:
+            try:
+                os.remove(t)
+            except FileNotFoundError:
+                pass
+
+
+def _import(with_shapes: bool, url: str, zip_path: str, tmp_db: str) -> None:
+    previous = None
+    if os.path.exists(DB_PATH):
+        try:
+            old = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True)
+            try:
+                previous = old.execute("SELECT COUNT(*) FROM stop_times").fetchone()[0]
+            finally:
+                old.close()
+        except sqlite3.Error:
+            previous = None
     con = sqlite3.connect(tmp_db)
+    try:
+        _import_into(con, with_shapes, url, zip_path, previous, tmp_db)
+    finally:
+        con.close()
+
+
+def _import_into(con, with_shapes, url, zip_path, previous, tmp_db) -> None:
     con.executescript("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;" + SCHEMA)
-    z = zipfile.ZipFile(zip_path)
+    try:
+        z = zipfile.ZipFile(zip_path)
+    except zipfile.BadZipFile as e:
+        raise FeedRejected(f"not a valid zip: {e}") from None
+    with z:
+        _import_zip(con, z, with_shapes, url, previous, tmp_db)
+
+
+def _import_zip(con, z, with_shapes, url, previous, tmp_db) -> None:
+    names = set(z.namelist())
+    for n in REQUIRED_FILES:
+        if n not in names:
+            raise FeedRejected(f"feed is missing {n}")
+    if not names & {"calendar.txt", "calendar_dates.txt"}:
+        raise FeedRejected("feed has neither calendar.txt nor calendar_dates.txt")
 
     def rows(name):
-        if name not in z.namelist():
+        if name not in names:
             return iter(())
         return csv.DictReader(io.TextIOWrapper(z.open(name), encoding="utf-8-sig", newline=""))
 
@@ -193,9 +316,21 @@ def update(with_shapes: bool = False, url: str = GTFS_URL, zip_path: str | None 
             "valid_from": rng[0], "valid_to": rng[1], "shapes": with_shapes}
     con.executemany("INSERT INTO meta VALUES(?,?)", ((k, json.dumps(v)) for k, v in info.items()))
     con.commit()
+    verify_db(con, previous)
     con.execute("ANALYZE")
+    con.commit()
     con.close()
+    fd = os.open(tmp_db, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
     os.replace(tmp_db, DB_PATH)
+    dfd = os.open(os.path.dirname(os.path.abspath(DB_PATH)), os.O_RDONLY)
+    try:
+        os.fsync(dfd)
+    finally:
+        os.close(dfd)
     print(f"Done: {DB_PATH}  (valid {rng[0]} – {rng[1]})", file=sys.stderr)
 
 
@@ -217,6 +352,19 @@ def meta(con) -> dict:
 STATION_SELECT = ("SELECT station, (SELECT s2.name FROM stops s2 WHERE s2.station=stops.station "
                   "ORDER BY (s2.location_type='1'), length(s2.name) LIMIT 1) name, "
                   "AVG(lat) lat, AVG(lon) lon, COUNT(*) n ")
+
+
+MAX_Q_LEN = 200   # API only; the longest real stop name is ~107 chars / 21 words
+MAX_Q_WORDS = 32
+
+
+def check_query(q: str) -> str:
+    """API-layer bound on user-supplied stop queries (the CLI stays unbounded)."""
+    if len(q) > MAX_Q_LEN:
+        raise ValueError(f"query too long (max {MAX_Q_LEN} characters)")
+    if len(q.replace(",", " ").split()) > MAX_Q_WORDS:
+        raise ValueError(f"too many words in query (max {MAX_Q_WORDS})")
+    return q
 
 
 def search_stops(con, q: str, limit: int = 20, online_fallback: bool = True) -> list[dict]:
@@ -386,22 +534,8 @@ def clamp_limit(v: str | None, default: int) -> int:
     return default if n < 1 else min(n, MAX_LIMIT)
 
 
-_tl = threading.local()
-
-
 class Api(BaseHTTPRequestHandler):
     timeout = 10  # idle/slow clients are dropped
-
-    @property
-    def con(self) -> sqlite3.Connection:
-        """Per-thread connection; reopened when `update` replaced the DB file (inode/mtime changed)."""
-        st = os.stat(DB_PATH)
-        cur = getattr(_tl, "c", None)
-        if cur is None or cur[1:] != (st.st_ino, st.st_mtime_ns):
-            if cur:
-                cur[0].close()
-            cur = _tl.c = (db(), st.st_ino, st.st_mtime_ns)
-        return cur[0]
 
     def _send(self, code, obj):
         body = json.dumps(obj, ensure_ascii=False, indent=1).encode()
@@ -419,8 +553,11 @@ class Api(BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         q = {k: v[-1] for k, v in urllib.parse.parse_qs(u.query).items()}
         parts = [urllib.parse.unquote(p) for p in u.path.strip("/").split("/") if p]
-        con = self.con
+        con = None
         try:
+            for k in ("q", "stop"):
+                check_query(q.get(k, ""))
+            con = open_db()  # fresh per request: picks up a replaced DB, nothing to leak
             if not parts:
                 return self._send(200, {"meta": meta(con), "endpoints": [
                     "/stops?q=NAME", "/departures?stop=ID|NAME[&date=YYYY-MM-DD][&time=HH:MM][&limit=N]",
@@ -430,7 +567,7 @@ class Api(BaseHTTPRequestHandler):
                 return self._send(200, search_stops(con, q.get("q", ""), clamp_limit(q.get("limit"), 20)))
             if parts == ["departures"]:
                 st = resolve_station(con, q["stop"])
-                day, t = parse_date(q.get("date")), parse_time(q.get("time"))
+                day, t = parse_date(q.get("date"), bounded=True), parse_time(q.get("time"))
                 return self._send(200, {"station": st, "date": day.isoformat(),
                                         "departures": departures(con, st["station"], day, t, clamp_limit(q.get("limit"), 20))})
             if parts == ["live", "departures"]:
@@ -440,22 +577,31 @@ class Api(BaseHTTPRequestHandler):
             if parts == ["lines"]:
                 return self._send(200, lines(con, q.get("q")))
             if len(parts) == 2 and parts[0] == "lines":
-                day = parse_date(q.get("date"))
+                day = parse_date(q.get("date"), bounded=True)
                 st = resolve_station(con, q["stop"])["station"] if q.get("stop") else None
                 return self._send(200, {"line": parts[1], "date": day.isoformat(),
                                         "trips": line_trips(con, parts[1], day, st)})
             if len(parts) == 2 and parts[0] == "trips":
                 return self._send(200, trip(con, parts[1]))
             if parts == ["services"]:
-                return self._send(200, active_services(con, parse_date(q.get("date"))))
+                return self._send(200, active_services(con, parse_date(q.get("date"), bounded=True)))
             if len(parts) == 2 and parts[0] == "realtime" and parts[1] in RT_FEEDS:
                 return self._send(200, http_json(RT_URL + parts[1]))
             self._send(404, {"error": "not found"})
-        except (LookupError, KeyError, ValueError) as e:
+        except NoTimetable:
+            self._send(503, {"error": "timetable not installed; run sta.py update"})
+        except (LookupError, KeyError, ValueError, OverflowError) as e:
             self._send(400, {"error": str(e)})
+        except sqlite3.Error:
+            # Input is bounded and parameterised, so a DB error is ours, not the client's.
+            traceback.print_exc()
+            self._send(503, {"error": "timetable unavailable"})
         except Exception:
             traceback.print_exc()
             self._send(502, {"error": "upstream unavailable"})
+        finally:
+            if con is not None:
+                con.close()
 
 
 class BoundedThreadingHTTPServer(ThreadingHTTPServer):
@@ -523,7 +669,14 @@ def main(argv=None):
             fmt(obj)
 
     if a.cmd == "update":
-        return update(a.shapes, zip_path=a.zip)
+        try:
+            return update(a.shapes, zip_path=a.zip)
+        except FeedRejected as e:
+            print(f"update rejected: {e}", file=sys.stderr)
+            sys.exit(1)
+        except UpdateRunning:
+            print("update already running", file=sys.stderr)
+            sys.exit(75)
     if a.cmd == "serve":
         return serve(a.host, a.port, a.offline_only)
     con = db()

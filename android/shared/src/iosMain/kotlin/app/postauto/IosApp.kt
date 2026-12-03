@@ -11,12 +11,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import platform.UIKit.UIApplication
+import kotlin.concurrent.AtomicLong
+import platform.UIKit.UIBackgroundTaskInvalid
 
 /** Entry point for the SwiftUI app: `IosApp.shared.start()`, then `IosApp.shared.viewModel`. */
 @Suppress("unused")
 object IosApp {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val alarms = IosReminderAlarms(scope)
+    private val alarms = IosReminderAlarms()
 
     private val graph: AppGraph by lazy {
         AppGraph(IosPlatform(), alarms).also { alarms.lookup = it.reminders::find }
@@ -33,8 +36,22 @@ object IosApp {
         alarms.refreshAuthorization()
         scope.launch {
             graph.repository.init()
-            // No background scheduler on iOS: refresh at start when needed.
-            update(force = false)
+            // No background scheduler on iOS: refresh at start when needed. The first download must survive the
+            // app being backgrounded right after launch, so it runs inside a background task.
+            val app = UIApplication.sharedApplication
+            // begin/endBackgroundTask are documented thread-safe; whichever side (expiration handler or finally) gets
+            // the id first ends the task, the other sees Invalid.
+            val task = AtomicLong(UIBackgroundTaskInvalid.toLong())
+            fun end() {
+                val id = task.getAndSet(UIBackgroundTaskInvalid.toLong())
+                if (id != UIBackgroundTaskInvalid.toLong()) app.endBackgroundTask(id.toULong())
+            }
+            task.value = app.beginBackgroundTaskWithExpirationHandler { end() }.toLong()
+            try {
+                update(force = false)
+            } finally {
+                end()
+            }
         }
     }
 
