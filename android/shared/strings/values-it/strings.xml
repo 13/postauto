@@ -27,6 +27,7 @@
     <string name="no_departures">Nessuna partenza trovata.</string>
     <string name="no_connections">Nessun collegamento trovato.</string>
     <string name="later">Più tardi</string>
+    <string name="earlier">Prima</string>
     <string name="from">Da</string>
     <string name="from_placeholder">Scegli la fermata</string>
     <string name="to">A</string>
@@ -51,6 +52,10 @@
     <string name="empty_body">Tocca “Da” e scegli la tua fermata. Con una destinazione vedi anche l’orario di arrivo.</string>
     <string name="recent">Recenti</string>
     <string name="departure_time">Orario di partenza</string>
+    <string name="arrival_time">Orario di arrivo</string>
+    <string name="depart_at">Partenza dalle</string>
+    <string name="arrive_by">Arrivo entro</string>
+    <string name="arrive_by_time">Arrivo entro %1$s</string>
     <string name="pick_date">Data…</string>
     <string name="apply">Mostra partenze</string>
     <string name="ok">OK</string>

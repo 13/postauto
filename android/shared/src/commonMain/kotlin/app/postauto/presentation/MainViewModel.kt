@@ -50,8 +50,12 @@ data class UiState(
     val to: Station? = null,
     /** null = now (auto-refreshing). */
     val time: LocalDateTime? = null,
+    /** [time] is the latest arrival, not the earliest departure; only with a chosen [time] and a destination. */
+    val arriveBy: Boolean = false,
     val loading: Boolean = false,
     val loadingMore: Boolean = false,
+    /** "Earlier" is fetching the rows before the first shown one. */
+    val loadingEarlier: Boolean = false,
     val departures: List<Departure> = emptyList(),
     val connections: List<Connection> = emptyList(),
     val source: Source? = null,
@@ -112,6 +116,10 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     private var loadJob: Job? = null
     private var loadGeneration = 0
     private var loadMoreJob: Job? = null
+    private var loadEarlierJob: Job? = null
+
+    /** The user paged back with "Earlier": a silent refresh then keeps the rows before its first one. */
+    private var earlierLoaded = false
 
     /** Loads the stops of the open details and polls its vehicles; replaced by each new details request. */
     private var detailsJob: Job? = null
@@ -238,9 +246,12 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         searchChanged()
     }
 
-    /** [t] is cut to whole minutes: pickers may carry seconds, and "07:05:37" would skip the 07:05 bus. */
-    fun setTime(t: LocalDateTime?) {
-        _state.update { it.copy(time = t?.truncatedToMinutes()) }
+    /**
+     * [t] is cut to whole minutes: pickers may carry seconds, and "07:05:37" would skip the 07:05 bus. [arriveBy]
+     * only applies to a chosen time with a destination ("now" always means leaving now).
+     */
+    fun setTime(t: LocalDateTime?, arriveBy: Boolean = false) {
+        _state.update { it.copy(time = t?.truncatedToMinutes(), arriveBy = arriveBy) }
         searchChanged()
     }
 
@@ -267,7 +278,12 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         val s = _state.value
         prefs.lastSearch = s.from?.let { Favorite(it, s.to) }
         if (prefs.favorites.value.isEmpty()) refreshWidgets()
-        _state.update { it.copy(departures = emptyList(), connections = emptyList(), source = null, problem = null, stale = false, notices = emptyList(), delaysAt = null) }
+        _state.update {
+            it.copy(
+                arriveBy = it.arriveBy && it.time != null && it.to != null, // e.g. the destination was cleared
+                departures = emptyList(), connections = emptyList(), source = null, problem = null, stale = false, notices = emptyList(), delaysAt = null,
+            )
+        }
         load()
     }
 
@@ -282,34 +298,43 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     /** Background refresh while the screen is visible and showing "now". */
     fun autoRefresh() {
         val s = _state.value
-        if (s.time == null && s.from != null && !s.loading && !s.loadingMore) load(silent = true)
+        if (s.time == null && s.from != null && !s.loading && !s.loadingMore && !s.loadingEarlier) load(silent = true)
     }
 
-    private fun departureKey(d: Departure) = d.planned to d.line + d.destination
-    private fun connectionKey(c: Connection) = c.departure.planned to c.arrival.planned
+    private fun departureKey(d: Departure): Any = d.planned to d.line + d.destination
+    private fun connectionKey(c: Connection): Any = c.departure.planned to c.arrival.planned
 
-    /** [first] followed by those of [then] not already in it (same keys for load more and silent refresh). */
-    private fun mergeDepartures(first: List<Departure>, then: List<Departure>): List<Departure> {
-        val seen = first.mapTo(HashSet(), ::departureKey)
-        return first + then.filter { departureKey(it) !in seen }
+    /** [first] followed by those of [then] not already in it (same keys for load more, earlier and silent refresh). */
+    private fun <T> merge(first: List<T>, then: List<T>, key: (T) -> Any): List<T> {
+        val seen = first.mapTo(HashSet(), key)
+        return first + then.filter { key(it) !in seen }
     }
 
-    private fun mergeConnections(first: List<Connection>, then: List<Connection>): List<Connection> {
-        val seen = first.mapTo(HashSet(), ::connectionKey)
-        return first + then.filter { connectionKey(it) !in seen }
+    /** [earlier] rows not already shown, then the [shown] rows unchanged. */
+    private fun <T> prepend(earlier: List<T>, shown: List<T>, key: (T) -> Any): List<T> {
+        val seen = shown.mapTo(HashSet(), key)
+        return earlier.filter { key(it) !in seen } + shown
     }
 
     /**
      * A silent refresh must not shrink a board the user paged through: the new first page, then the earlier rows
-     * planned after its last row. Returns the list now on screen.
+     * planned after its last row; after "Earlier", the rows planned before its first row stay in front.
+     * Returns the list now on screen.
      */
+    private fun <T> keepPaged(b: Board<T>, silent: Boolean, onScreen: UiState, rows: List<T>, planned: (T) -> LocalDateTime?, key: (T) -> Any): List<T> {
+        if (!silent || onScreen.source != b.source) return b.items
+        var shown = b.items
+        val last = b.items.lastOrNull()?.let(planned)
+        if (last != null && rows.size > b.items.size) shown = merge(shown, rows.filter { r -> planned(r).let { p -> p != null && p > last } }, key)
+        val first = b.items.mapNotNull(planned).minOrNull()
+        if (earlierLoaded && first != null) shown = prepend(rows.filter { r -> planned(r).let { p -> p != null && p < first } }, shown, key)
+        return shown
+    }
+
     private fun publishDepartures(b: Board<Departure>, silent: Boolean = false): List<Departure> {
         var shown = b.items
         _state.update {
-            val last = b.items.lastOrNull()?.planned
-            shown = if (silent && last != null && it.source == b.source && it.departures.size > b.items.size) {
-                mergeDepartures(b.items, it.departures.filter { d -> d.planned.let { p -> p != null && p > last } })
-            } else b.items
+            shown = keepPaged(b, silent, it, it.departures, { d -> d.planned }, ::departureKey)
             it.copy(departures = shown, connections = emptyList(), source = b.source, fetchedAt = b.fetchedAt, problem = null, stale = false, notices = b.notices, delaysAt = b.delaysAt)
         }
         return shown
@@ -318,10 +343,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     private fun publishConnections(b: Board<Connection>, silent: Boolean = false): List<Connection> {
         var shown = b.items
         _state.update {
-            val last = b.items.lastOrNull()?.departure?.planned
-            shown = if (silent && last != null && it.source == b.source && it.connections.size > b.items.size) {
-                mergeConnections(b.items, it.connections.filter { c -> c.departure.planned.let { p -> p != null && p > last } })
-            } else b.items
+            shown = keepPaged(b, silent, it, it.connections, { c -> c.departure.planned }, ::connectionKey)
             it.copy(connections = shown, departures = emptyList(), source = b.source, fetchedAt = b.fetchedAt, problem = null, stale = false, notices = b.notices, delaysAt = b.delaysAt)
         }
         return shown
@@ -340,7 +362,9 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         val to = s.to
         loadJob?.cancel()
         loadMoreJob?.cancel()
-        _state.update { it.copy(loadingMore = false) }
+        loadEarlierJob?.cancel()
+        if (!silent) earlierLoaded = false
+        _state.update { it.copy(loadingMore = false, loadingEarlier = false) }
         val generation = ++loadGeneration
         loadJob = viewModelScope.launch {
             if (!silent) _state.update { it.copy(loading = true) }
@@ -372,8 +396,8 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
                 } else {
                     loadTwoPhase(
                         liveOnScreen, repo.isOnline(),
-                        offline = { if (s.time == null) repo.backupConnections(from.id, to.id, null, cachedOnly = true) else repo.offlineConnections(from.id, to.id, s.time) },
-                        live = { efa { repo.liveConnections(from.id, to.id, s.time) } },
+                        offline = { if (s.time == null) repo.backupConnections(from.id, to.id, null, cachedOnly = true) else repo.offlineConnections(from.id, to.id, s.time, s.arriveBy) },
+                        live = { efa { repo.liveConnections(from.id, to.id, s.time, s.arriveBy) } },
                         publish = { shownConnections = publishConnections(it, silent) },
                         liveStarted = { _state.update { it.copy(liveLoading = true) } },
                         isEmpty = { it.items.isEmpty() },
@@ -386,7 +410,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
                         if (delayed.delaysAt != null && generation == loadGeneration && _state.value.departures === b) publishDepartures(delayed, silent)
                     }
                     if (to != null) shownConnections?.let { b ->
-                        val delayed = repo.backupConnections(from.id, to.id, s.time)
+                        val delayed = repo.backupConnections(from.id, to.id, s.time, s.arriveBy)
                         if (delayed.delaysAt != null && generation == loadGeneration && _state.value.connections === b) publishConnections(delayed, silent)
                     }
                 }
@@ -440,14 +464,54 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
                     val after = last.plusMinutes(1)
                     if (s.to == null) {
                         val more = (if (s.source == Source.OFFLINE) repo.offlineDepartures(from.id, after) else repo.departures(from.id, after)).items
-                        _state.update { st -> if (!current(st)) st else st.copy(departures = mergeDepartures(st.departures, more)) }
+                        _state.update { st -> if (!current(st)) st else st.copy(departures = merge(st.departures, more, ::departureKey)) }
                     } else {
                         val more = (if (s.source == Source.OFFLINE) repo.offlineConnections(from.id, s.to.id, after) else repo.connections(from.id, s.to.id, after)).items
-                        _state.update { st -> if (!current(st)) st else st.copy(connections = mergeConnections(st.connections, more)) }
+                        _state.update { st -> if (!current(st)) st else st.copy(connections = merge(st.connections, more, ::connectionKey)) }
                     }
                 }
             } finally {
                 if (gen == loadGeneration) _state.update { it.copy(loadingMore = false) }
+            }
+        }
+    }
+
+    /**
+     * Prepends results before the first shown one (counterpart of [loadMore], same source and guards). Departures:
+     * the page before the earliest shown one. Connections, also for arrive-by: the latest ones arriving by the earliest
+     * shown arrival that leave before the earliest shown departure; one leaving earlier and arriving later than a
+     * shown connection would be no use.
+     */
+    fun loadEarlier() {
+        val s = _state.value
+        val from = s.from ?: return
+        if (s.loadingEarlier || s.loading) return
+        val offline = s.source == Source.OFFLINE
+        val firstDeparture = s.departures.minOfOrNull { it.planned }
+        val firstConnection = s.connections.mapNotNull { it.departure.planned }.minOrNull()
+        val firstArrival = s.connections.mapNotNull { it.arrival.planned }.minOrNull()
+        if (if (s.to == null) firstDeparture == null else firstConnection == null || firstArrival == null) return
+        val gen = loadGeneration
+        fun current(st: UiState) = gen == loadGeneration && st.from?.id == from.id && st.source == s.source
+        loadEarlierJob = viewModelScope.launch {
+            _state.update { it.copy(loadingEarlier = true) }
+            try {
+                quietly("load earlier") {
+                    if (s.to == null) {
+                        val more = rowsBefore(firstDeparture!!, DEPARTURE_PAGE, { it.planned }) { t ->
+                            (if (offline) repo.offlineDepartures(from.id, t, DEPARTURE_PAGE) else repo.departures(from.id, t, DEPARTURE_PAGE)).items
+                        }
+                        _state.update { st -> if (!current(st)) st else st.copy(departures = prepend(more, st.departures, ::departureKey)) }
+                    } else {
+                        val by = firstArrival!!
+                        val board = if (offline) repo.offlineConnections(from.id, s.to.id, by, arriveBy = true) else repo.connections(from.id, s.to.id, by, arriveBy = true)
+                        val more = board.items.filter { c -> c.departure.planned.let { it != null && it < firstConnection!! } }
+                        _state.update { st -> if (!current(st)) st else st.copy(connections = prepend(more, st.connections, ::connectionKey)) }
+                    }
+                    if (gen == loadGeneration) earlierLoaded = true
+                }
+            } finally {
+                if (gen == loadGeneration) _state.update { it.copy(loadingEarlier = false) }
             }
         }
     }
@@ -587,6 +651,8 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
 
     private companion object {
         const val VEHICLE_POLL_MS = 30_000L
+        /** Rows per departures request (the repository's default board size). */
+        const val DEPARTURE_PAGE = 40
     }
 }
 

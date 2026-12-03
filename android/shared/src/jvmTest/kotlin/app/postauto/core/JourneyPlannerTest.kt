@@ -182,6 +182,26 @@ class JourneyPlannerTest {
         }
     }
 
+    @Test fun arriveByLatestInTime() {
+        // Buses every hour 06:00 … 13:00, 50 minutes A → B.
+        val runs = (6..13).map { h -> "b$h" to "bus" }
+        val times = (6..13).joinToString("\n") { h ->
+            val hh = h.toString().padStart(2, '0')
+            "\"b$h\",\"$hh:00:00\",\"$hh:00:00\",\"it:1:1:0:1\",\"1\",\"0\",\"0\"\n" +
+                "\"b$h\",\"$hh:50:00\",\"$hh:50:00\",\"it:1:2:0:1\",\"2\",\"0\",\"0\""
+        }
+        load(runs, times).use { tt ->
+            // Arrive at B by 11:00: the 10:00 bus (10:50) is the last in time, 11:00 (11:50) is too late.
+            val c = tt.connectionsArrivingBy("it:1:1", "it:1:2", LocalDateTime(2026, 12, 1, 11, 0), limit = 2)
+            assertEquals(listOf("09:00-09:50/100", "10:00-10:50/100"), c.map(::hm))
+            // At the target counts.
+            assertEquals("10:00-10:50/100", tt.connectionsArrivingBy("it:1:1", "it:1:2", LocalDateTime(2026, 12, 1, 10, 50), 1).single().let(::hm))
+            // Nothing leaves in the 3 h before 17:00: the window is widened to 12 h, back to the 06:00 bus.
+            val late = tt.connectionsArrivingBy("it:1:1", "it:1:2", LocalDateTime(2026, 12, 1, 17, 0), 12)
+            assertEquals((6..13).map { h -> "${h.toString().padStart(2, '0')}:00-${h.toString().padStart(2, '0')}:50/100" }, late.map(::hm))
+        }
+    }
+
     @Test fun unreachable() {
         load(
             listOf("b1" to "bus"),

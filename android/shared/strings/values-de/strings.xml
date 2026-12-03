@@ -26,6 +26,7 @@
     <string name="no_departures">Keine Abfahrten gefunden.</string>
     <string name="no_connections">Keine Verbindungen gefunden.</string>
     <string name="later">Später</string>
+    <string name="earlier">Früher</string>
     <string name="from">Von</string>
     <string name="from_placeholder">Haltestelle wählen</string>
     <string name="to">Nach</string>
@@ -50,6 +51,10 @@
     <string name="empty_body">Tippe auf „Von“ und wähle deine Haltestelle. Mit einem Ziel siehst du auch die Ankunftszeit.</string>
     <string name="recent">Zuletzt</string>
     <string name="departure_time">Abfahrtszeit</string>
+    <string name="arrival_time">Ankunftszeit</string>
+    <string name="depart_at">Abfahrt ab</string>
+    <string name="arrive_by">Ankunft bis</string>
+    <string name="arrive_by_time">Ankunft bis %1$s</string>
     <string name="pick_date">Datum…</string>
     <string name="apply">Abfahrten anzeigen</string>
     <string name="ok">OK</string>

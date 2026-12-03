@@ -78,7 +78,7 @@ struct HomeView: View {
                 }
             }
             Button { showTime = true } label: {
-                LabeledContent(L("departure_time")) {
+                LabeledContent(L(s.arriveBy ? "arrival_time" : "departure_time")) {
                     Text(s.time.map { Texts.day($0.date, today: model.now.date) + ", " + Texts.time($0) } ?? L("now"))
                 }
             }
@@ -171,6 +171,14 @@ struct HomeView: View {
             }
             if s.loading && s.departures.isEmpty && s.connections.isEmpty {
                 HStack { Spacer(); ProgressView(); Spacer() }.padding()
+            }
+            if !(s.departures.isEmpty && s.connections.isEmpty) {
+                // Earlier rows are inserted below this one: the list keeps its place, they appear under the button.
+                HStack {
+                    Spacer()
+                    if s.loadingEarlier { ProgressView() } else { Button(L("earlier")) { model.vm.loadEarlier() } }
+                    Spacer()
+                }
             }
             if s.to == nil {
                 ForEach(Array(s.departures.enumerated()), id: \.offset) { _, d in

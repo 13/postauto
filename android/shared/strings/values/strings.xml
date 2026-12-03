@@ -27,6 +27,7 @@
     <string name="no_departures">No departures found.</string>
     <string name="no_connections">No connections found.</string>
     <string name="later">Later</string>
+    <string name="earlier">Earlier</string>
     <string name="from">From</string>
     <string name="from_placeholder">Choose your stop</string>
     <string name="to">To</string>
@@ -51,6 +52,10 @@
     <string name="empty_body">Tap “From” and choose your stop. Add a destination to see arrival times.</string>
     <string name="recent">Recent</string>
     <string name="departure_time">Departure time</string>
+    <string name="arrival_time">Arrival time</string>
+    <string name="depart_at">Depart at</string>
+    <string name="arrive_by">Arrive by</string>
+    <string name="arrive_by_time">Arrive by %1$s</string>
     <string name="pick_date">Date…</string>
     <string name="apply">Show departures</string>
     <string name="ok">OK</string>

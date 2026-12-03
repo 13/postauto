@@ -34,10 +34,11 @@ class EfaClient(
         return EfaParser.parseDepartureResponse(body, stationId)
     }
 
-    suspend fun connections(fromId: String, toId: String, at: LocalDateTime?, count: Int = 6): Live<Connection> {
+    /** With [arriveBy], [at] is the latest arrival instead of the earliest departure. */
+    suspend fun connections(fromId: String, toId: String, at: LocalDateTime?, count: Int = 6, arriveBy: Boolean = false): Live<Connection> {
         val p = mutableMapOf(
             "outputFormat" to "rapidJSON", "type_origin" to "any", "name_origin" to fromId,
-            "type_destination" to "any", "name_destination" to toId, "itdTripDateTimeDepArr" to "dep",
+            "type_destination" to "any", "name_destination" to toId, "itdTripDateTimeDepArr" to if (arriveBy) "arr" else "dep",
             "useRealtime" to "1", "calcNumberOfTrips" to count.toString(), "language" to language,
         )
         at?.let { p += dateParams(it) }

@@ -158,8 +158,11 @@ class Repository(
         offline(at) { tt, t -> tt.departures(stationId, if (at == null) t.minusMinutes(1) else t, limit) }
             .withStoredAlerts(stationId, at) { d -> listOf(d.offlineRef to d.line) }
 
-    suspend fun offlineConnections(fromId: String, toId: String, at: LocalDateTime?): Board<Connection> =
-        offline(at) { tt, t -> tt.connections(fromId, toId, t, limit = 12) }
+    /** With [arriveBy] (only for a chosen [at]): the connections arriving at or before [at], the latest ones. */
+    suspend fun offlineConnections(fromId: String, toId: String, at: LocalDateTime?, arriveBy: Boolean = false): Board<Connection> =
+        offline(at) { tt, t ->
+            if (arriveBy && at != null) tt.connectionsArrivingBy(fromId, toId, t, limit = 12) else tt.connections(fromId, toId, t, limit = 12)
+        }
             .withStoredAlerts(fromId, at) { c -> c.legs.filter { it.mode != Mode.WALK }.map { it.offlineRef to it.line.orEmpty() } }
 
     /**
@@ -225,15 +228,19 @@ class Repository(
             Board(items, Source.LIVE, now, live.notices)
         }
 
-    suspend fun liveConnections(fromId: String, toId: String, at: LocalDateTime?): Board<Connection> =
+    suspend fun liveConnections(fromId: String, toId: String, at: LocalDateTime?, arriveBy: Boolean = false): Board<Connection> =
         live {
             val now = nowLocal()
             // EFA also returns a few journeys *before* the requested time; when showing "now", drop the ones
             // that have already left (taking delays into account).
             val cutoff = now.minusMinutes(1)
-            val live = efa.connections(fromId, toId, at ?: now, count = 8)
+            val by = at?.takeIf { arriveBy }
+            val live = efa.connections(fromId, toId, at ?: now, count = 8, arriveBy = by != null)
+            // Arrive by: EFA may add a journey or two arriving later; like the timetable, keep those due in time.
             val items = live.items
                 .filter { at != null || (it.departure.estimated ?: it.departure.planned ?: cutoff) >= cutoff }
+                .filter { c -> by == null || c.arrival.planned.let { it != null && it <= by } }
+                .let { cs -> if (by == null) cs else cs.sortedBy { it.departure.planned } }
                 .map(::rename)
             Board(items, Source.LIVE, now, live.notices)
         }
@@ -266,8 +273,8 @@ class Repository(
     suspend fun departures(stationId: String, at: LocalDateTime?, limit: Int = 40): Board<Departure> =
         liveElseOffline({ liveDepartures(stationId, at, limit) }, { backupDepartures(stationId, at, limit) })
 
-    suspend fun connections(fromId: String, toId: String, at: LocalDateTime?): Board<Connection> =
-        liveElseOffline({ liveConnections(fromId, toId, at) }, { backupConnections(fromId, toId, at) })
+    suspend fun connections(fromId: String, toId: String, at: LocalDateTime?, arriveBy: Boolean = false): Board<Connection> =
+        liveElseOffline({ liveConnections(fromId, toId, at, arriveBy) }, { backupConnections(fromId, toId, at, arriveBy) })
 
     /** Stops near a position with their distance in metres; null without an offline timetable (no coordinates). */
     suspend fun nearby(lat: Double, lon: Double): List<Pair<Station, Int>>? = withContext(IO) {
@@ -464,8 +471,8 @@ class Repository(
     }
 
     /** Same as [backupDepartures] for connections. */
-    suspend fun backupConnections(fromId: String, toId: String, at: LocalDateTime?, cachedOnly: Boolean = false): Board<Connection> {
-        val plain = offlineConnections(fromId, toId, at)
+    suspend fun backupConnections(fromId: String, toId: String, at: LocalDateTime?, arriveBy: Boolean = false, cachedOnly: Boolean = false): Board<Connection> {
+        val plain = offlineConnections(fromId, toId, at, arriveBy)
         val feed = (if (cachedOnly) recentTripUpdates() else tripUpdatesFor(plain)) ?: return plain
         val earlier = if (at != null) null else { tt: OfflineTimetable ->
             val start = plain.fetchedAt // the timetable board starts here

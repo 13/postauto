@@ -105,6 +105,10 @@ class RealtimeViewModelTest {
     /** A feed whose gate is set answers only once the gate is completed. */
     private val gates = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
 
+    /** `itdTripDateTimeDepArr` of the last EFA trip request. */
+    @Volatile private var tripDepArr: String? = null
+    @Volatile private var tripTime: String? = null
+
     /** What was on screen when trip updates were requested. */
     @Volatile private var sourceAtTripUpdates: Source? = null
 
@@ -125,6 +129,10 @@ class RealtimeViewModelTest {
             ?: return respond(gtfs, HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, gtfs.size.toString()))
         requests.getOrPut(key) { AtomicInteger() }.incrementAndGet()
         if (key == "trip-updates") sourceAtTripUpdates = if (::vm.isInitialized) vm.state.value.source else null
+        if (key == "XML_TRIP_REQUEST2") {
+            tripDepArr = req.url.parameters["itdTripDateTimeDepArr"]
+            tripTime = req.url.parameters["itdTime"]
+        }
         // EFA departures can also be keyed per station ("XML_DM_REQUEST@it:1:3"), to tell one board from another.
         val station = if (key == "XML_DM_REQUEST") "$key@${req.url.parameters["name_dm"]}" else key
         (gates[station] ?: gates[key])?.let { runBlocking { it.await() } }
@@ -503,5 +511,122 @@ class RealtimeViewModelTest {
         settle { vm.stationAlert("it:1:3") != null }
         assertEquals("a1", vm.stationAlert("it:1:3")?.id)
         assertNull(vm.stationAlert("it:1:4"))
+    }
+
+    @Test fun arriveByOnlyWithChosenTimeAndDestination() {
+        val d = Station("it:1:4", "D")
+        vm.pick(PickTarget.FROM, Station("it:1:3", "C"))
+        vm.setTime(LocalDateTime(today, LocalTime(10, 30)), arriveBy = true)
+        assertFalse(vm.state.value.arriveBy) // no destination: departures, arrive-by means nothing
+        vm.pick(PickTarget.TO, d)
+        vm.setTime(LocalDateTime(today, LocalTime(10, 30)), arriveBy = true)
+        assertTrue(vm.state.value.arriveBy)
+        scheduler.runCurrent()
+        settle { !vm.state.value.loading && vm.state.value.source != null && tripDepArr != null }
+        assertEquals("arr", tripDepArr) // EFA asked for an arrival time
+        // EFA fails: the timetable's run C 10:20 → D 10:30 arrives exactly at the target.
+        assertEquals(listOf(LocalDateTime(today, LocalTime(10, 30))), vm.state.value.connections.map { it.arrival.planned })
+
+        vm.setTime(LocalDateTime(today, LocalTime(10, 29)), arriveBy = true)
+        scheduler.runCurrent()
+        settle { !vm.state.value.loading && vm.state.value.source != null }
+        // Arrives a minute late; yesterday's run is more than 12 h before.
+        assertTrue(vm.state.value.connections.isEmpty())
+
+        vm.clearTo()
+        assertFalse(vm.state.value.arriveBy)
+        vm.pick(PickTarget.TO, d)
+        assertFalse(vm.state.value.arriveBy)
+        vm.setTime(null, arriveBy = true) // "now" always departs
+        assertFalse(vm.state.value.arriveBy)
+        scheduler.runCurrent()
+        settle { !vm.state.value.loading && tripDepArr == "dep" }
+    }
+
+    @Test fun earlierPrependsDepartures() {
+        board() // C from 09:00: today's 10:20 run first
+        val before = vm.state.value.departures
+        assertEquals(LocalDateTime(today, LocalTime(10, 20)), before.first().planned)
+        vm.loadEarlier()
+        scheduler.runCurrent()
+        settle { !vm.state.value.loadingEarlier }
+        val after = vm.state.value.departures
+        // Only one run a day: the window widened back to yesterday's run, put in front of the unchanged board.
+        assertEquals(LocalDateTime(today.minusDays(1), LocalTime(10, 20)), after.first().planned)
+        assertEquals(before, after.drop(1))
+        assertEquals(after.size, after.map { it.planned to it.line }.distinct().size)
+
+        // Again: nothing before the day before yesterday's start of service, the board stays as it is.
+        vm.loadEarlier()
+        scheduler.runCurrent()
+        settle { !vm.state.value.loadingEarlier }
+        assertEquals(after, vm.state.value.departures)
+    }
+
+    @Test fun earlierKeptByAutoRefresh() {
+        val fixture = liveNowBoard()
+        val before = vm.state.value.departures
+        bodies["XML_DM_REQUEST"] = fixture.replace("T16:", "T15:") // three rows an hour earlier, one the same
+        vm.loadEarlier()
+        scheduler.runCurrent()
+        settle { count("XML_DM_REQUEST") == 2 && !vm.state.value.loadingEarlier }
+        val paged = vm.state.value.departures
+        assertEquals(before.size + 3, paged.size)
+        assertEquals(before, paged.drop(3))
+        bodies["XML_DM_REQUEST"] = fixture
+        vm.autoRefresh()
+        scheduler.runCurrent()
+        settle { count("XML_DM_REQUEST") == 3 && !vm.state.value.loading && !vm.state.value.liveLoading }
+        assertEquals(paged.map { it.planned }, vm.state.value.departures.map { it.planned })
+    }
+
+    @Test fun earlierDroppedAfterStationChange() {
+        val fixture = liveNowBoard()
+        // A's earlier page is held; B has no EFA (timetable, line 221 only).
+        bodies.remove("XML_DM_REQUEST")
+        bodies["XML_DM_REQUEST@it:1:3"] = fixture.replace("T16:", "T15:")
+        val gate = CompletableDeferred<Unit>()
+        gates["XML_DM_REQUEST@it:1:3"] = gate
+        vm.loadEarlier()
+        scheduler.runCurrent()
+        settle { vm.state.value.loadingEarlier && count("XML_DM_REQUEST") == 2 }
+        vm.pick(PickTarget.FROM, Station("it:1:2", "B"))
+        scheduler.runCurrent()
+        settle { !vm.state.value.loading && vm.state.value.source == Source.OFFLINE }
+        assertFalse(vm.state.value.loadingEarlier)
+        gate.complete(Unit)
+        idle()
+        val s = vm.state.value
+        assertTrue(s.departures.isNotEmpty())
+        assertTrue(s.departures.all { it.line == "221" }, "A's rows leaked: ${s.departures.map { it.line }}")
+        assertFalse(s.loadingEarlier)
+    }
+
+    /** An EFA trip answer with one direct C → D journey per (departure, arrival) pair, today. */
+    private fun journeys(vararg runs: Pair<LocalTime, LocalTime>): String = runs.joinToString(",", """{"journeys":[""", "]}") { (dep, arr) ->
+        fun iso(t: LocalTime) = LocalDateTime(today, t).toInstant(ZONE).toString()
+        """{"legs":[{"origin":{"id":"it:1:3:0:1","name":"C","departureTimePlanned":"${iso(dep)}"},
+            "destination":{"id":"it:1:4:0:1","name":"D","arrivalTimePlanned":"${iso(arr)}"},
+            "transportation":{"number":"9","product":{"class":5},"destination":{"name":"D"}}}]}"""
+    }
+
+    @Test fun earlierConnectionsArriveByFirstShown() {
+        bodies["XML_TRIP_REQUEST2"] = journeys(LocalTime(10, 0) to LocalTime(10, 30), LocalTime(11, 0) to LocalTime(11, 30))
+        board(to = Station("it:1:4", "D"))
+        assertEquals(Source.LIVE, vm.state.value.source)
+        val before = vm.state.value.connections
+        assertEquals("dep", tripDepArr)
+        // Earlier: arrive by the first arrival (10:30); 09:30 → 10:40 arrives too late, 10:00 is already shown.
+        bodies["XML_TRIP_REQUEST2"] = journeys(
+            LocalTime(9, 0) to LocalTime(9, 28), LocalTime(9, 30) to LocalTime(10, 40), LocalTime(10, 0) to LocalTime(10, 30),
+        )
+        vm.loadEarlier()
+        scheduler.runCurrent()
+        settle { count("XML_TRIP_REQUEST2") == 2 && !vm.state.value.loadingEarlier }
+        assertEquals("arr", tripDepArr)
+        assertEquals("1030", tripTime)
+        val s = vm.state.value
+        assertEquals(listOf(LocalTime(9, 0), LocalTime(10, 0), LocalTime(11, 0)), s.connections.map { it.departure.planned!!.time })
+        assertEquals(before, s.connections.drop(1))
     }
 }

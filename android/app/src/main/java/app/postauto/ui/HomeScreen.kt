@@ -48,6 +48,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
@@ -145,6 +148,7 @@ fun HomeScreen(vm: MainViewModel) {
                         from = s.from,
                         to = s.to,
                         timeLabel = s.time?.let { dayLabel(it.toLocalDate(), now.toLocalDate()) + ", " + it.hm() }
+                            ?.let { if (s.arriveBy) stringResource(R.string.arrive_by_time, it) else it }
                             ?: stringResource(R.string.now),
                         isFavorite = s.from != null && favorites.any { it.from.id == s.from?.id && it.to?.id == s.to?.id },
                         onFrom = { vm.open(Screen.Picker(PickTarget.FROM)) },
@@ -194,6 +198,19 @@ fun HomeScreen(vm: MainViewModel) {
                     }
                 }
                 val noticeLines = s.notices.flatMap { it.lines }.toSet()
+                val empty = s.departures.isEmpty() && s.connections.isEmpty()
+                if (!empty) {
+                    // Earlier rows are inserted below this item: the list stays where it is, they appear under the button.
+                    item(key = "earlier") {
+                        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
+                            if (s.loadingEarlier) {
+                                CircularProgressIndicator(Modifier.size(28.dp))
+                            } else {
+                                TextButton(onClick = vm::loadEarlier) { Text(stringResource(R.string.earlier)) }
+                            }
+                        }
+                    }
+                }
                 if (s.to == null) {
                     items(s.departures) { d ->
                         DepartureRow(d, now, live, s.time != null, notice = d.line in noticeLines) { vm.showDetails(d) }
@@ -205,7 +222,6 @@ fun HomeScreen(vm: MainViewModel) {
                         HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     }
                 }
-                val empty = s.departures.isEmpty() && s.connections.isEmpty()
                 if (!s.loading && empty && s.problem == null && s.source != null) {
                     item {
                         Text(
@@ -239,12 +255,14 @@ fun HomeScreen(vm: MainViewModel) {
     if (showTime) {
         TimeSheet(
             current = s.time ?: now,
+            arriveBy = s.arriveBy,
+            canArriveBy = s.to != null,
             onNow = {
                 vm.setTime(null)
                 showTime = false
             },
-            onPick = {
-                vm.setTime(it)
+            onPick = { t, arriveBy ->
+                vm.setTime(t, arriveBy)
                 showTime = false
             },
             onDismiss = { showTime = false },
@@ -489,19 +507,35 @@ private fun EmptyState(recents: List<Station>, nearby: NearbyState, onNearest: (
 @Composable
 private fun TimeSheet(
     current: kotlinx.datetime.LocalDateTime,
+    arriveBy: Boolean,
+    /** Arrive-by needs a destination; without one the sheet only picks a departure time. */
+    canArriveBy: Boolean,
     onNow: () -> Unit,
-    onPick: (kotlinx.datetime.LocalDateTime) -> Unit,
+    onPick: (kotlinx.datetime.LocalDateTime, Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val today = nowLocal().date
+    var arrive by remember { mutableStateOf(arriveBy && canArriveBy) }
     var date by remember { mutableStateOf(current.toLocalDate()) }
     var showDate by remember { mutableStateOf(false) }
     val timeState = rememberTimePickerState(current.hour, current.minute, is24Hour = true)
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
-            Text(stringResource(R.string.departure_time), style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(if (arrive) R.string.arrival_time else R.string.departure_time), style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(12.dp))
+            if (canArriveBy) {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    listOf(false to R.string.depart_at, true to R.string.arrive_by).forEachIndexed { i, (value, label) ->
+                        SegmentedButton(
+                            selected = arrive == value,
+                            onClick = { arrive = value },
+                            shape = SegmentedButtonDefaults.itemShape(i, 2),
+                        ) { Text(stringResource(label)) }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = false, onClick = onNow, label = { Text(stringResource(R.string.now)) })
                 FilterChip(selected = date == today, onClick = { date = today }, label = { Text(stringResource(R.string.today)) })
@@ -518,7 +552,7 @@ private fun TimeSheet(
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TimeInput(timeState) }
             Spacer(Modifier.height(8.dp))
             Button(
-                onClick = { onPick(date.atTime(timeState.hour, timeState.minute)) },
+                onClick = { onPick(date.atTime(timeState.hour, timeState.minute), arrive) },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(R.string.apply)) }
         }

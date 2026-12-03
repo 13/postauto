@@ -136,15 +136,15 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
         if (a == b) return emptyList()
         val all = (directConnections(fromGid, toGid, from, limit) + planner.journeys(a, b, from, limit))
             .filter { it.departure.planned != null && it.arrival.planned != null }
-            .distinctBy { c -> c.legs.map { Triple(it.line, it.from.planned, it.to.planned) } }
-        fun dominates(x: Connection, y: Connection) =
-            x.departure.planned!! >= y.departure.planned!! && x.arrival.planned!! <= y.arrival.planned!! &&
-                x.transfers <= y.transfers &&
-                (x.departure.planned!! > y.departure.planned!! || x.arrival.planned!! < y.arrival.planned!! || x.transfers < y.transfers)
-        return all.filter { y -> all.none { x -> x !== y && dominates(x, y) } }
+            .distinctBy(::connectionIdentity)
+        return dropDominated(all)
             .sortedWith(compareBy({ it.departure.planned }, { it.arrival.planned }))
             .take(limit)
     }
+
+    /** Connections arriving at or before [by] (an "arrive by" search); see [connectionsArrivingBy]. */
+    fun connectionsArrivingBy(fromGid: String, toGid: String, by: LocalDateTime, limit: Int = 20): List<Connection> =
+        connectionsArrivingBy(by, limit, pageSize = ARRIVE_BY_PAGE) { connections(fromGid, toGid, it, ARRIVE_BY_PAGE) }
 
     /** Direct connections (same vehicle) from A to B. */
     private fun directConnections(fromGid: String, toGid: String, from: LocalDateTime, limit: Int): List<Connection> {
@@ -257,4 +257,22 @@ fun modeOfRouteType(t: Int): Mode = when (t) {
     3, 700, 701, 702, 704, 715 -> Mode.BUS
     5, 6, 7, 1400, 1300 -> Mode.CABLEWAY
     else -> Mode.OTHER
+}
+
+/** Forward search page size for arrive-by searches. */
+private const val ARRIVE_BY_PAGE = 20
+
+/**
+ * Drops connections that are worse in every respect than another one (leave earlier, arrive later, more changes).
+ * Connections without planned times are kept.
+ */
+internal fun dropDominated(all: List<Connection>): List<Connection> {
+    fun dominates(x: Connection, y: Connection): Boolean {
+        val xd = x.departure.planned ?: return false
+        val xa = x.arrival.planned ?: return false
+        val yd = y.departure.planned ?: return false
+        val ya = y.arrival.planned ?: return false
+        return xd >= yd && xa <= ya && x.transfers <= y.transfers && (xd > yd || xa < ya || x.transfers < y.transfers)
+    }
+    return all.filter { y -> all.none { x -> x !== y && dominates(x, y) } }
 }
