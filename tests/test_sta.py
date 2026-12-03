@@ -61,6 +61,29 @@ class UpdateGateTest(unittest.TestCase):
         self.assertEqual(self.count(), 600)
         self.assertEqual(sorted(set(os.listdir(self.tmp)) - {".update.lock", "g.zip"}), ["f.zip", "sta.sqlite"])
 
+    def fake_urlopen(self, zp):
+        return mock.patch("urllib.request.urlopen", lambda *a, **k: open(zp, "rb"))
+
+    def test_rejected_download_keeps_cached_zip(self):
+        zip_path = os.path.join(self.tmp, "sta-gtfs.zip")
+        with open(zip_path, "wb") as f:
+            f.write(b"good")
+        bad = self.zip_of(**{"stop_times.txt": None})
+        with mock.patch.object(sta, "ZIP_PATH", zip_path), self.fake_urlopen(bad):
+            with self.assertRaises(sta.FeedRejected):
+                sta.update()
+        with open(zip_path, "rb") as f:
+            self.assertEqual(f.read(), b"good")
+        self.assertEqual(self.count(), 600)
+        self.assertEqual(sorted(set(os.listdir(self.tmp)) - {".update.lock", "g.zip"}), ["f.zip", "sta-gtfs.zip", "sta.sqlite"])
+
+    def test_accepted_download_replaces_cached_zip(self):
+        zip_path = os.path.join(self.tmp, "sta-gtfs.zip")
+        good = self.zip_of()
+        with mock.patch.object(sta, "ZIP_PATH", zip_path), self.fake_urlopen(good):
+            sta.update()
+        self.assertTrue(zipfile.is_zipfile(zip_path))
+
     def test_update_missing_stop_times_keeps_db(self):
         self.assertRejected(self.zip_of(**{"stop_times.txt": None}))
 

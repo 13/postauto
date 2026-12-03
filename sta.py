@@ -176,23 +176,25 @@ def update(with_shapes: bool = False, url: str = GTFS_URL, zip_path: str | None 
 
 def _update(with_shapes: bool, url: str, zip_path: str | None) -> None:
     temps = []
+    part = None
     try:
         if zip_path is None:
-            zip_path = ZIP_PATH
             print(f"Downloading {url} ...", file=sys.stderr)
             fd, part = tempfile.mkstemp(dir=DATA_DIR, prefix=".gtfs-", suffix=".part")
             temps.append(part)
             req = urllib.request.Request(url, headers={"User-Agent": "sta-timetable-client/1.0"})
-            with urllib.request.urlopen(req, timeout=600) as r, os.fdopen(fd, "wb") as f:
+            with os.fdopen(fd, "wb") as f, urllib.request.urlopen(req, timeout=600) as r:
                 while chunk := r.read(1 << 20):
                     f.write(chunk)
                 f.flush()
                 os.fsync(f.fileno())
-            os.replace(part, zip_path)
+            zip_path = part
         fd, tmp_db = tempfile.mkstemp(dir=DATA_DIR, prefix=".sta-", suffix=".tmp")
         os.close(fd)
         temps.append(tmp_db)
         _import(with_shapes, url, zip_path, tmp_db)
+        if part is not None:  # keep the cached zip only for a feed that passed verification
+            os.replace(part, ZIP_PATH)
     finally:
         for t in temps:
             try:
