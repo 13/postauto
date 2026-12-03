@@ -101,12 +101,20 @@ def s_to_hm(v: int | None) -> str | None:
     return f"{v // 3600:02d}:{v % 3600 // 60:02d}"
 
 
-def parse_date(s: str | None) -> dt.date:
+MAX_DATE_SKEW = dt.timedelta(days=2 * 366)
+
+
+def parse_date(s: str | None, bounded: bool = False) -> dt.date:
+    """bounded=True (API path) rejects dates further than ~2 years from today with ValueError."""
+    today = dt.datetime.now(TZ).date()
     if not s or s == "today":
-        return dt.datetime.now(TZ).date()
+        return today
     if s == "tomorrow":
-        return dt.datetime.now(TZ).date() + dt.timedelta(days=1)
-    return dt.date.fromisoformat(s.replace("/", "-")) if "-" in s or "/" in s else dt.datetime.strptime(s, "%Y%m%d").date()
+        return today + dt.timedelta(days=1)
+    d = dt.date.fromisoformat(s.replace("/", "-")) if "-" in s or "/" in s else dt.datetime.strptime(s, "%Y%m%d").date()
+    if bounded and abs(d - today) > MAX_DATE_SKEW:
+        raise ValueError("date out of range (more than 2 years from today)")
+    return d
 
 
 def parse_time(s: str | None) -> int:
@@ -123,12 +131,24 @@ def http_json(url: str, timeout: int = 20):
         return json.load(r)
 
 
-def db() -> sqlite3.Connection:
+class NoTimetable(Exception):
+    pass
+
+
+def open_db() -> sqlite3.Connection:
+    """Open the DB read-only; raises NoTimetable (never exits) so server threads survive."""
     if not os.path.exists(DB_PATH):
-        sys.exit(f"No database at {DB_PATH} — run: sta.py update")
+        raise NoTimetable(DB_PATH)
     con = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, check_same_thread=False)
     con.row_factory = sqlite3.Row
     return con
+
+
+def db() -> sqlite3.Connection:
+    try:
+        return open_db()
+    except NoTimetable:
+        sys.exit(f"No database at {DB_PATH} — run: sta.py update")
 
 
 # ---------------------------------------------------------------- import
@@ -321,14 +341,22 @@ STATION_SELECT = ("SELECT station, (SELECT s2.name FROM stops s2 WHERE s2.statio
                   "AVG(lat) lat, AVG(lon) lon, COUNT(*) n ")
 
 
+MAX_Q_LEN = 100
+MAX_Q_WORDS = 8
+
+
 def search_stops(con, q: str, limit: int = 20, online_fallback: bool = True) -> list[dict]:
     q = q.strip()
+    if len(q) > MAX_Q_LEN:
+        raise ValueError(f"query too long (max {MAX_Q_LEN} characters)")
     if q.startswith("it:") or q.startswith("at:") or q.startswith("Parent"):
         st = station_of(q)
         res = con.execute(STATION_SELECT + "FROM stops "
                           "WHERE station=? GROUP BY station", (st,)).fetchall()
         return [dict(r) for r in res]
     words = [w for w in q.replace(",", " ").split() if w]
+    if len(words) > MAX_Q_WORDS:
+        raise ValueError(f"too many words in query (max {MAX_Q_WORDS})")
     where = " AND ".join("name LIKE ?" for _ in words) or "1"
     res = con.execute(STATION_SELECT + f"FROM stops "
                       f"WHERE {where} AND (location_type IS NULL OR location_type!='1') "
@@ -488,22 +516,8 @@ def clamp_limit(v: str | None, default: int) -> int:
     return default if n < 1 else min(n, MAX_LIMIT)
 
 
-_tl = threading.local()
-
-
 class Api(BaseHTTPRequestHandler):
     timeout = 10  # idle/slow clients are dropped
-
-    @property
-    def con(self) -> sqlite3.Connection:
-        """Per-thread connection; reopened when `update` replaced the DB file (inode/mtime changed)."""
-        st = os.stat(DB_PATH)
-        cur = getattr(_tl, "c", None)
-        if cur is None or cur[1:] != (st.st_ino, st.st_mtime_ns):
-            if cur:
-                cur[0].close()
-            cur = _tl.c = (db(), st.st_ino, st.st_mtime_ns)
-        return cur[0]
 
     def _send(self, code, obj):
         body = json.dumps(obj, ensure_ascii=False, indent=1).encode()
@@ -521,8 +535,9 @@ class Api(BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         q = {k: v[-1] for k, v in urllib.parse.parse_qs(u.query).items()}
         parts = [urllib.parse.unquote(p) for p in u.path.strip("/").split("/") if p]
-        con = self.con
+        con = None
         try:
+            con = open_db()  # fresh per request: picks up a replaced DB, nothing to leak
             if not parts:
                 return self._send(200, {"meta": meta(con), "endpoints": [
                     "/stops?q=NAME", "/departures?stop=ID|NAME[&date=YYYY-MM-DD][&time=HH:MM][&limit=N]",
@@ -532,7 +547,7 @@ class Api(BaseHTTPRequestHandler):
                 return self._send(200, search_stops(con, q.get("q", ""), clamp_limit(q.get("limit"), 20)))
             if parts == ["departures"]:
                 st = resolve_station(con, q["stop"])
-                day, t = parse_date(q.get("date")), parse_time(q.get("time"))
+                day, t = parse_date(q.get("date"), bounded=True), parse_time(q.get("time"))
                 return self._send(200, {"station": st, "date": day.isoformat(),
                                         "departures": departures(con, st["station"], day, t, clamp_limit(q.get("limit"), 20))})
             if parts == ["live", "departures"]:
@@ -542,22 +557,31 @@ class Api(BaseHTTPRequestHandler):
             if parts == ["lines"]:
                 return self._send(200, lines(con, q.get("q")))
             if len(parts) == 2 and parts[0] == "lines":
-                day = parse_date(q.get("date"))
+                day = parse_date(q.get("date"), bounded=True)
                 st = resolve_station(con, q["stop"])["station"] if q.get("stop") else None
                 return self._send(200, {"line": parts[1], "date": day.isoformat(),
                                         "trips": line_trips(con, parts[1], day, st)})
             if len(parts) == 2 and parts[0] == "trips":
                 return self._send(200, trip(con, parts[1]))
             if parts == ["services"]:
-                return self._send(200, active_services(con, parse_date(q.get("date"))))
+                return self._send(200, active_services(con, parse_date(q.get("date"), bounded=True)))
             if len(parts) == 2 and parts[0] == "realtime" and parts[1] in RT_FEEDS:
                 return self._send(200, http_json(RT_URL + parts[1]))
             self._send(404, {"error": "not found"})
-        except (LookupError, KeyError, ValueError) as e:
+        except NoTimetable:
+            self._send(503, {"error": "timetable not installed; run sta.py update"})
+        except (LookupError, KeyError, ValueError, OverflowError) as e:
             self._send(400, {"error": str(e)})
+        except sqlite3.Error:
+            # Input is bounded and parameterised, so a DB error is ours, not the client's.
+            traceback.print_exc()
+            self._send(503, {"error": "timetable unavailable"})
         except Exception:
             traceback.print_exc()
             self._send(502, {"error": "upstream unavailable"})
+        finally:
+            if con is not None:
+                con.close()
 
 
 class BoundedThreadingHTTPServer(ThreadingHTTPServer):

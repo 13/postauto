@@ -1,4 +1,4 @@
-import http.client, io, json, os, shutil, socket, sqlite3, sys, tempfile, threading, time, unittest, zipfile
+import http.client, io, json, os, shutil, socket, sqlite3, sys, tempfile, threading, time, unittest, warnings, zipfile
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -138,6 +138,34 @@ class ServeTest(unittest.TestCase):
         c.request("GET", path)
         r = c.getresponse()
         return r.status, r.read()
+
+    def test_stops_too_many_words_400(self):
+        self.assertEqual(self.get("/stops?q=" + "o+" * 50)[0], 400)
+
+    def test_stops_too_long_400(self):
+        self.assertEqual(self.get("/stops?q=" + "a" * 101)[0], 400)
+        self.assertEqual(self.get("/stops?q=" + "a" * 100)[0], 200)
+
+    def test_departures_absurd_date_400(self):
+        self.assertEqual(self.get("/departures?stop=it:22021:1&date=0001-01-01")[0], 400)
+        self.assertEqual(self.get("/departures?stop=it:22021:1&date=9999-12-31")[0], 400)
+
+    def test_missing_db_503(self):
+        os.rename(self.db, self.db + ".gone")
+        st, body = self.get("/")
+        self.assertEqual(st, 503)
+        self.assertEqual(json.loads(body), {"error": "timetable not installed; run sta.py update"})
+        os.rename(self.db + ".gone", self.db)
+        self.assertEqual(self.get("/")[0], 200)
+
+    def test_no_unclosed_connections(self):
+        import gc
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always", ResourceWarning)
+            for _ in range(5):
+                self.get("/stops?q=bress")
+            gc.collect()
+        self.assertEqual([x for x in w if "sqlite3" in str(x.message)], [])
 
     def test_realtime_rejects_unknown_feed(self):
         st, _ = self.get("/realtime/..%2F..%2Fdataset%2Fsta-time-tables%2Fraw")
