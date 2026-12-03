@@ -235,6 +235,7 @@ class ServeTest(unittest.TestCase):
         try:
             with mock.patch.object(sta, "ACQUIRE_TIMEOUT", 0.2):
                 s = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+                self.addCleanup(s.close)
                 s.sendall(b"GET / HTTP/1.0\r\n\r\n")
                 data = s.recv(1000)
                 self.assertTrue(data.startswith(b"HTTP/1.1 503"), data)
@@ -242,11 +243,12 @@ class ServeTest(unittest.TestCase):
             for _ in held:
                 srv.slots.release()
 
-    @unittest.skipUnless(os.environ.get("SLOW"), "slow")
     def test_idle_connection_closed(self):
-        s = socket.create_connection(("127.0.0.1", self.port), timeout=20)
-        time.sleep(11)
-        self.assertEqual(s.recv(10), b"")
+        with mock.patch.object(sta.Api, "timeout", 1):
+            s = socket.create_connection(("127.0.0.1", self.port), timeout=10)
+            self.addCleanup(s.close)
+            time.sleep(1.5)
+            self.assertEqual(s.recv(10), b"")
 
 
 class ServeStartTest(unittest.TestCase):
