@@ -12,6 +12,7 @@ import okio.InflaterSource
 import okio.Path
 import okio.Source
 import okio.buffer
+import okio.use
 
 /**
  * Minimal read-only ZIP reader (stored + deflate, ZIP64). Exists because Okio's `openZip` mis-reads archives whose
