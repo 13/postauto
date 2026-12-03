@@ -225,6 +225,6 @@ class PlacesViewModelTest {
         assertEquals(listOf("Meran, Rennweg 10"), found.map { it.name })
         online = false
         assertTrue(vm.searchPlaces("Meran Rennweg 10").isEmpty())
-        assertEquals(1, count("XML_STOPFINDER_REQUEST"))
+        assertEquals(2, count("XML_STOPFINDER_REQUEST"), "one request per language, none offline")
     }
 }

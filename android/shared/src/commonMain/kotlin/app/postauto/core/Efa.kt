@@ -1,5 +1,9 @@
 package app.postauto.core
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -47,17 +51,33 @@ class EfaClient(
         return EfaParser.parseConnectionResponse(body)
     }
 
-    /** Addresses and POIs matching [q] (stop finder); stops are left out, the offline index has them. */
-    suspend fun places(q: String, limit: Int = 20): List<Station> {
-        val body = get(
-            "XML_STOPFINDER_REQUEST",
-            mapOf(
-                "outputFormat" to "rapidJSON", "type_sf" to "any", "name_sf" to q, "anyObjFilter_sf" to "0",
-                "anyMaxSizeHitList" to limit.toString(), "coordOutputFormat" to "WGS84[dd.ddddd]", "language" to language,
-            ),
-        )
-        return EfaParser.places(body)
+    /**
+     * Addresses and POIs matching [q] (stop finder); stops are left out, the offline index has them.
+     * EFA matches street names only in the request language ("Rennweg" is not found in Italian, "Via delle Corse"
+     * not in German), so both languages are asked at once and merged by id, best match first. A place keeps the
+     * name in [language] when that request found it. One failing language still gives the other's results.
+     */
+    suspend fun places(q: String, limit: Int = 20): List<Station> = coroutineScope {
+        val langs = listOf(language) + listOf("de", "it").filter { it != language }
+        val results = langs.map { lang ->
+            async {
+                try {
+                    EfaParser.scoredPlaces(get("XML_STOPFINDER_REQUEST", placeParams(q, limit, lang)))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+            }
+        }.awaitAll()
+        if (results.all { it == null }) error("stop finder failed in every language")
+        mergePlaces(results.map { it.orEmpty() }).take(limit)
     }
+
+    private fun placeParams(q: String, limit: Int, lang: String) = mapOf(
+        "outputFormat" to "rapidJSON", "type_sf" to "any", "name_sf" to q, "anyObjFilter_sf" to "0",
+        "anyMaxSizeHitList" to limit.toString(), "coordOutputFormat" to "WGS84[dd.ddddd]", "language" to lang,
+    )
 
     private fun dateParams(t: LocalDateTime) = mapOf(
         "itdDate" to t.date.basicIso(),
@@ -65,6 +85,19 @@ class EfaClient(
     )
 
     companion object {
+        /**
+         * Merges stop finder results of several languages (the preferred one first): one entry per id with the
+         * best match quality, named as the first list that has it; sorted by quality.
+         */
+        fun mergePlaces(perLanguage: List<List<Pair<Station, Int>>>): List<Station> {
+            val best = LinkedHashMap<String, Pair<Station, Int>>()
+            for (list in perLanguage) for ((st, q) in list) {
+                val seen = best[st.id]
+                best[st.id] = if (seen == null) st to q else seen.first to maxOf(seen.second, q)
+            }
+            return best.values.sortedByDescending { it.second }.map { it.first }
+        }
+
         /** The origin/destination parameters of a trip request. */
         fun tripParams(fromId: String, toId: String, arriveBy: Boolean): Map<String, String> {
             val (ot, on) = point(fromId)
@@ -226,7 +259,10 @@ object EfaParser {
      * Stop finder results that are addresses or POIs, best match first. Stops are skipped (the offline index covers
      * them, with our names), as are towns and districts and results without an id or coordinates.
      */
-    fun places(body: String): List<Station> {
+    fun places(body: String): List<Station> = scoredPlaces(body).map { it.first }
+
+    /** [places] with each result's EFA match quality (higher is better). */
+    fun scoredPlaces(body: String): List<Pair<Station, Int>> {
         val root = json.parseToJsonElement(body)
         return root.arr("locations").orEmpty()
             .sortedByDescending { it.int("matchQuality") ?: 0 }
@@ -247,9 +283,9 @@ object EfaParser {
                     kind = kind,
                     lat = coord[0],
                     lon = coord[1],
-                )
+                ) to (l.int("matchQuality") ?: 0)
             }
-            .distinctBy { it.id }
+            .distinctBy { it.first.id }
     }
 
     private fun connections(root: JsonElement): List<Connection> {

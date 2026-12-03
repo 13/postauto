@@ -47,10 +47,32 @@ class EfaClientTest {
 
     @Test fun stopFinderAsksForAllKindsInWgs84() = runBlocking {
         efa.places("Meran Rennweg 10")
-        val p = asked.single()
-        assertEquals("Meran Rennweg 10", p["name_sf"])
-        assertEquals("any", p["type_sf"])
-        assertEquals("0", p["anyObjFilter_sf"])
-        assertEquals("WGS84[dd.ddddd]", p["coordOutputFormat"])
+        assertEquals(setOf("de", "it"), asked.map { it["language"] }.toSet(), "street names match only in the request language")
+        for (p in asked) {
+            assertEquals("Meran Rennweg 10", p["name_sf"])
+            assertEquals("any", p["type_sf"])
+            assertEquals("0", p["anyObjFilter_sf"])
+            assertEquals("WGS84[dd.ddddd]", p["coordOutputFormat"])
+        }
+    }
+
+    @Test fun placesMergeKeepsPreferredNameAndBestQuality() {
+        val it = Station("a", "Merano, Via delle Corse 10", kind = PlaceKind.ADDRESS) to 120
+        val itOnly = Station("b", "Merano, Piazza della Rena 10", kind = PlaceKind.ADDRESS) to 168
+        val de = Station("a", "Meran, Rennweg 10", kind = PlaceKind.ADDRESS) to 250
+        val merged = EfaClient.mergePlaces(listOf(listOf(it, itOnly), listOf(de)))
+        assertEquals(listOf("Merano, Via delle Corse 10", "Merano, Piazza della Rena 10"), merged.map { m -> m.name })
+    }
+
+    @Test fun placesSurviveOneFailingLanguage() = runBlocking {
+        val body = """{"locations":[{"type":"singlehouse","id":"x","name":"Meran, Rennweg 10","matchQuality":250,"coord":[46.67,11.16]}]}"""
+        val client = EfaClient(
+            HttpClient(MockEngine { req ->
+                if (req.url.parameters["language"] == "it") respond("", HttpStatusCode.InternalServerError)
+                else respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+            }),
+            "http://efa/", language = "it",
+        )
+        assertEquals(listOf("Meran, Rennweg 10"), client.places("rennweg 10").map { it.name })
     }
 }
