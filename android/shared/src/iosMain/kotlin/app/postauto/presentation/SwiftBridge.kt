@@ -67,7 +67,7 @@ object Bridge {
 
     fun vehicleLine(v: VehicleView): VehicleLine = app.postauto.presentation.vehicleLine(v)
 
-    fun positionIsOld(state: VehicleState, now: LocalDateTime): Boolean = app.postauto.presentation.positionIsOld(state, now)
+    fun positionIsOld(state: VehicleState): Boolean = app.postauto.presentation.positionIsOld(state)
 
     /** Row of [stops] the vehicle belongs to, or -1 when it is not in the list. */
     fun vehicleStopIndex(stops: List<StopTime>, state: VehicleState): Int = app.postauto.presentation.vehicleStopIndex(stops, state) ?: -1

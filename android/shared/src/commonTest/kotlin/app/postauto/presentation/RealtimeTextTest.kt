@@ -17,7 +17,7 @@ class RealtimeTextTest {
     private val now = LocalDateTime(2026, 12, 2, 10, 0)
 
     private fun vehicle(status: VehicleStatus, away: Int, at: LocalDateTime = now) =
-        VehicleView(VehicleState("it:22021:1", 3, "Bozen", status, at), away)
+        VehicleView(VehicleState("it:22021:1", 3, "Bozen", status, at, now), away)
 
     private fun alert(vararg periods: Pair<LocalDateTime?, LocalDateTime?>) =
         Alert("a", periods.toList(), emptySet(), emptySet(), "", emptyMap(), emptyMap())
@@ -41,8 +41,8 @@ class RealtimeTextTest {
 
     @Test
     fun positionAge() {
-        assertFalse(positionIsOld(vehicle(VehicleStatus.STOPPED_AT, 0, LocalDateTime(2026, 12, 2, 9, 58)).state, now))
-        assertTrue(positionIsOld(vehicle(VehicleStatus.STOPPED_AT, 0, LocalDateTime(2026, 12, 2, 9, 57)).state, now))
+        assertFalse(positionIsOld(vehicle(VehicleStatus.STOPPED_AT, 0, LocalDateTime(2026, 12, 2, 9, 58)).state))
+        assertTrue(positionIsOld(vehicle(VehicleStatus.STOPPED_AT, 0, LocalDateTime(2026, 12, 2, 9, 57)).state))
     }
 
     @Test
@@ -55,7 +55,7 @@ class RealtimeTextTest {
     @Test
     fun stopIndexBySequenceOnLoop() {
         // Loop trip: it:22021:1 (seq 2) → b (seq 3) → it:22021:1 (seq 4); the vehicle is at seq 4, the second visit.
-        val v = VehicleState("it:22021:1", 4, "Bozen", VehicleStatus.STOPPED_AT, now)
+        val v = VehicleState("it:22021:1", 4, "Bozen", VehicleStatus.STOPPED_AT, now, now)
         val stops = listOf(
             StopTime("it:22021:1", "x", null, null, null, null, seq = 2),
             StopTime("b", "x", null, null, null, null, seq = 3),

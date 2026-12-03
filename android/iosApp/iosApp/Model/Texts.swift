@@ -78,7 +78,7 @@ enum Texts {
         case .at: line = L("vehicle_at", name, v.state.name)
         default: line = L("vehicle_heading", name, v.state.name)
         }
-        return Bridge.shared.positionIsOld(state: v.state, now: now) ? line + " " + L("position_time", time(v.state.at)) : line
+        return Bridge.shared.positionIsOld(state: v.state) ? line + " " + L("position_time", time(v.state.at)) : line
     }
 
     /// Header of the result list: where the times come from.

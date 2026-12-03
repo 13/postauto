@@ -14,6 +14,8 @@ data class VehicleState(
     val name: String,
     val status: VehicleStatus,
     val at: LocalDateTime,
+    /** Server time of the feed this position came from; the reference for how old [at] is. */
+    val feedAt: LocalDateTime,
 )
 
 private val MAX_VEHICLE_AGE = 5.minutes
@@ -23,11 +25,11 @@ fun vehicleOn(key: TripKey, stations: List<TripStation>, feed: Feed<VehiclePosit
     val v = feed.items
         .filter { it.tripId == key.tripId && it.routeId == key.routeId && it.startDate == key.serviceDay }
         .maxByOrNull { it.at } ?: return null
-    if (between(v.at, now) > MAX_VEHICLE_AGE) return null
+    if (between(v.at, feed.at) > MAX_VEHICLE_AGE) return null
     val gid = v.stopId?.let(::stationOf) ?: return null
     val s = stations.filter { it.stationGid == gid }
         .minByOrNull { abs(between(it.planned, v.at).inWholeSeconds) } ?: return null
-    return VehicleState(gid, s.seq, s.name, v.status, v.at)
+    return VehicleState(gid, s.seq, s.name, v.status, v.at, feed.at)
 }
 
 /** Stations from the vehicle to the boarding stop; 0 or less means at or past it. */

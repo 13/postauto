@@ -199,7 +199,7 @@ private fun VehicleSummary(v: VehicleView, mode: Mode, now: LocalDateTime) {
         VehicleLine.AT -> stringResource(R.string.vehicle_at, name, v.state.name)
         VehicleLine.HEADING -> stringResource(R.string.vehicle_heading, name, v.state.name)
     }
-    val text = if (positionIsOld(v.state, now)) line + " " + stringResource(R.string.position_time, v.state.at.hm()) else line
+    val text = if (positionIsOld(v.state)) line + " " + stringResource(R.string.position_time, v.state.at.hm()) else line
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
