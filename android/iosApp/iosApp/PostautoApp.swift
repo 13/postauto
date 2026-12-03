@@ -18,6 +18,7 @@ struct PostautoApp: App {
         WindowGroup {
             ContentView()
                 .environment(model)
+                .preferredColorScheme(model.colorScheme)
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { IosApp.shared.resumed() }

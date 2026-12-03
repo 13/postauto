@@ -136,4 +136,40 @@
     <string name="offline_with_delays">Offline timetable · delays %1$s</string>
     <string name="widget_offline_delays">Timetable · delays %1$s</string>
     <string name="alert_until">until %1$s</string>
+    <!-- Settings / About -->
+    <string name="appearance">Appearance</string>
+    <string name="theme">Theme</string>
+    <string name="theme_system">System default</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="dynamic_color">Wallpaper colours</string>
+    <string name="dynamic_color_body">Use colours from your wallpaper</string>
+    <string name="language">Language</string>
+    <string name="app_language">App language</string>
+    <string name="language_system">System default</string>
+    <!-- iOS only -->
+    <string name="language_ios_body" tools:ignore="UnusedResources">Changed in the iOS Settings app</string>
+    <string name="stop_names">Stop names</string>
+    <string name="stop_names_auto">Like the app language</string>
+    <string name="stop_names_de">German (Bozen)</string>
+    <string name="stop_names_it">Italian (Bolzano)</string>
+    <string name="reminders">Reminders</string>
+    <string name="reminder_lead">Remind me</string>
+    <string name="reminder_lead_value">%1$d min before departure</string>
+    <string name="reminder_lead_body">Applies to new reminders</string>
+    <string name="clear_recents">Clear recent searches</string>
+    <string name="recents_cleared">Recent searches cleared</string>
+    <string name="about_app">About postauto</string>
+    <string name="tagline">Bus, train and cable car times for South Tyrol</string>
+    <string name="version_label">Version</string>
+    <string name="build_date_label">Build date</string>
+    <string name="commit_label">Commit</string>
+    <string name="data_sources">Data sources</string>
+    <string name="source_code">Source code</string>
+    <string name="licence_label">Licence</string>
+    <string name="open_source">Open-source libraries</string>
+    <string name="copied">Copied</string>
+    <string name="language_de" translatable="false">Deutsch</string>
+    <string name="language_it" translatable="false">Italiano</string>
+    <string name="language_en" translatable="false">English</string>
 </resources>

@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Observation
 import Shared
 
@@ -20,6 +21,9 @@ final class AppModel {
     var dataStatus: TimetableStoreStatus = TimetableStoreStatusMissing.shared
     var dataProgress: TimetableStoreProgress? = nil
     var dataError: String? = nil
+    var theme: ThemeMode = .system
+    var stopNames: StopNames = .auto
+    var reminderLead: Int = 5
 
     @ObservationIgnored private nonisolated(unsafe) var watchers: [any Shared.Cancellable] = []
 
@@ -40,6 +44,9 @@ final class AppModel {
             vm.watchDataStatus { [weak self] v in self?.onMain { $0.dataStatus = v } },
             vm.watchDataProgress { [weak self] v in self?.onMain { $0.dataProgress = v } },
             vm.watchDataError { [weak self] v in self?.onMain { $0.dataError = v } },
+            vm.watchTheme { [weak self] v in self?.onMain { $0.theme = v } },
+            vm.watchStopNames { [weak self] v in self?.onMain { $0.stopNames = v } },
+            vm.watchReminderLead { [weak self] v in self?.onMain { $0.reminderLead = v.intValue } },
         ]
     }
 
@@ -50,6 +57,15 @@ final class AppModel {
     /// Kotlin delivers on the main thread (Dispatchers.Main); this tells Swift so.
     private nonisolated func onMain(_ update: @MainActor (AppModel) -> Void) {
         MainActor.assumeIsolated { update(self) }
+    }
+
+    /// nil follows the system.
+    var colorScheme: ColorScheme? {
+        switch theme {
+        case .light: .light
+        case .dark: .dark
+        default: nil
+        }
     }
 
     var live: Bool { state.source == Source.live }

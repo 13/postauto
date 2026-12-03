@@ -54,4 +54,62 @@ class PrefsTest {
         p.addRecent(b)
         assertTrue(s.getString("recents", "").contains("\"a\""))
     }
+
+    @Test fun settingsSurviveRestartWithDefaults() {
+        val s = MapSettings()
+        Prefs(s).apply {
+            assertEquals(ThemeMode.SYSTEM, theme.value)
+            assertTrue(dynamicColor.value)
+            assertEquals(StopNames.AUTO, stopNames.value)
+            assertEquals(5, reminderLead.value)
+            setTheme(ThemeMode.DARK)
+            setDynamicColor(false)
+            setStopNames(StopNames.ITALIAN)
+            setReminderLead(10)
+        }
+        val p = Prefs(s)
+        assertEquals(ThemeMode.DARK, p.theme.value)
+        assertFalse(p.dynamicColor.value)
+        assertEquals(StopNames.ITALIAN, p.stopNames.value)
+        assertEquals(10, p.reminderLead.value)
+    }
+
+    @Test fun unknownStoredValuesFallBackToDefaults() {
+        val p = Prefs(MapSettings("theme" to "PURPLE", "stop_names" to "", "reminder_lead" to 7))
+        assertEquals(ThemeMode.SYSTEM, p.theme.value)
+        assertEquals(StopNames.AUTO, p.stopNames.value)
+        assertEquals(5, p.reminderLead.value)
+    }
+
+    @Test fun stopNameLanguage() {
+        val p = Prefs(MapSettings())
+        assertEquals("de", p.stopNameLanguage("de"))
+        assertEquals("de", p.stopNameLanguage("en"))
+        assertEquals("it", p.stopNameLanguage("it"))
+        p.setStopNames(StopNames.GERMAN)
+        assertEquals("de", p.stopNameLanguage("it"))
+        p.setStopNames(StopNames.ITALIAN)
+        assertEquals("it", p.stopNameLanguage("en"))
+    }
+
+    @Test fun renameStationsUpdatesSavedNames() {
+        val s = MapSettings()
+        val p = Prefs(s).apply {
+            toggleFavorite(a, b)
+            addRecent(b)
+            lastSearch = Favorite(a, b)
+        }
+        val italian = mapOf(a.id to Station(a.id, "Tirolo, Autostazione", "Dorf Tirol, Busbahnhof"), b.id to Station(b.id, "Merano, Stazione"))
+        p.renameStations { italian[it] }
+        assertEquals("Tirolo, Autostazione", p.favorites.value.single().from.name)
+        assertEquals("Merano, Stazione", p.favorites.value.single().to?.name)
+        assertEquals("Merano, Stazione", Prefs(s).recents.value.single().name)
+        assertEquals("Merano, Stazione", Prefs(s).lastSearch?.to?.name)
+    }
+
+    @Test fun clearRecents() {
+        val s = MapSettings()
+        Prefs(s).apply { addRecent(a); clearRecents() }
+        assertTrue(Prefs(s).recents.value.isEmpty())
+    }
 }

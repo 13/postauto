@@ -1,6 +1,9 @@
 package app.postauto.ui
 
 import android.Manifest
+import android.app.LocaleManager
+import android.content.Context
+import android.os.LocaleList
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -46,4 +49,26 @@ fun platformColorScheme(dark: Boolean): ColorScheme? {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
     val context = LocalContext.current
     return if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+}
+
+/**
+ * The app's own language (Android 13+, via the system's per-app language; the same setting as
+ * Settings › Apps › postauto › Language). Older Android: not offered, the app follows the phone.
+ */
+object AppLanguage {
+    val supported get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+    /** "" = system default, else a language tag from res/xml/locales_config.xml. */
+    fun get(context: Context): String {
+        if (!supported) return ""
+        val locales = context.getSystemService(LocaleManager::class.java).applicationLocales
+        return if (locales.isEmpty) "" else locales[0].language
+    }
+
+    /** Recreates the activity in the new language. */
+    fun set(context: Context, tag: String) {
+        if (!supported) return
+        context.getSystemService(LocaleManager::class.java).applicationLocales =
+            if (tag.isEmpty()) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(tag)
+    }
 }

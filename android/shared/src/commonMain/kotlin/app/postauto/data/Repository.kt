@@ -62,11 +62,13 @@ class Repository(
     private val http: HttpClient = sharedHttpClient,
     private val realtime: RealtimeClient = RealtimeClient(http),
     val alertStore: AlertStore = AlertStore(platform.dataDir, FileSystem.SYSTEM, realtime),
+    /** "de" or "it": language of stop names (a user setting); by default follows the UI language. */
+    private val nameLanguage: () -> String = { if (platform.language() == "it") "it" else "de" },
 ) {
 
     private val efa get() = EfaClient(http, language = if (italian()) "it" else "de")
 
-    private fun italian() = platform.language() == "it"
+    private fun italian() = nameLanguage() == "it"
 
     /** Language the current index was built for; the bundled names are read Italian-first for an Italian UI. */
     @kotlin.concurrent.Volatile
@@ -110,12 +112,15 @@ class Repository(
         tt?.displayName = { idx[it]?.name }
     }
 
-    /** The phone language changed while the app was running: rebuild names in the new language. */
+    /** The phone language or the stop-name setting changed while the app was running: rebuild names in the new language. */
     private fun ensureLanguage() {
         if (indexItalian != italian()) {
             if (store.read { rebuildIndex(it) } == null) rebuildIndex(null)
         }
     }
+
+    /** Rebuilds the station names now if their language changed (after the stop-name setting changed). */
+    suspend fun refreshNames() = withContext(IO) { ensureLanguage() }
 
     /** Reads only the current index: callable from the main thread, never takes the store lock. */
     fun station(id: String): Station? = _index.value?.get(id)

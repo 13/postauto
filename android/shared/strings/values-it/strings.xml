@@ -138,4 +138,36 @@
     <string name="offline_with_delays">Orario offline · ritardi %1$s</string>
     <string name="widget_offline_delays">Orario · ritardi %1$s</string>
     <string name="alert_until">fino al %1$s</string>
+    <!-- Settings / About -->
+    <string name="appearance">Aspetto</string>
+    <string name="theme">Tema</string>
+    <string name="theme_system">Predefinito di sistema</string>
+    <string name="theme_light">Chiaro</string>
+    <string name="theme_dark">Scuro</string>
+    <string name="dynamic_color">Colori dello sfondo</string>
+    <string name="dynamic_color_body">Usa i colori del tuo sfondo</string>
+    <string name="language">Lingua</string>
+    <string name="app_language">Lingua dell’app</string>
+    <string name="language_system">Predefinita di sistema</string>
+    <string name="language_ios_body">Si cambia nell’app Impostazioni di iOS</string>
+    <string name="stop_names">Nomi delle fermate</string>
+    <string name="stop_names_auto">Come la lingua dell’app</string>
+    <string name="stop_names_de">Tedesco (Bozen)</string>
+    <string name="stop_names_it">Italiano (Bolzano)</string>
+    <string name="reminders">Promemoria</string>
+    <string name="reminder_lead">Avvisami</string>
+    <string name="reminder_lead_value">%1$d min prima della partenza</string>
+    <string name="reminder_lead_body">Vale per i nuovi promemoria</string>
+    <string name="clear_recents">Cancella ricerche recenti</string>
+    <string name="recents_cleared">Ricerche recenti cancellate</string>
+    <string name="about_app">Informazioni su postauto</string>
+    <string name="tagline">Bus, treni e funivie in Alto Adige</string>
+    <string name="version_label">Versione</string>
+    <string name="build_date_label">Data build</string>
+    <string name="commit_label">Commit</string>
+    <string name="data_sources">Fonti dei dati</string>
+    <string name="source_code">Codice sorgente</string>
+    <string name="licence_label">Licenza</string>
+    <string name="open_source">Librerie open source</string>
+    <string name="copied">Copiato</string>
 </resources>

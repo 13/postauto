@@ -7,6 +7,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import app.postauto.data.ThemeMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -41,23 +44,32 @@ private val Dark = darkColorScheme(
     surface = Color(0xFF14161C),
 )
 
+/** Whether the app is dark: the Theme setting, or the system when it is "System default". */
+val LocalDarkTheme = staticCompositionLocalOf { false }
+
 /** Status colours used for live/delay indicators (readable in light and dark). */
 object StatusColors {
-    @Composable fun onTime() = if (isSystemInDarkTheme()) Color(0xFF7EDC93) else Color(0xFF1B7F3B)
-    @Composable fun late() = if (isSystemInDarkTheme()) Color(0xFFFF9C8A) else Color(0xFFC62828)
+    @Composable fun onTime() = if (LocalDarkTheme.current) Color(0xFF7EDC93) else Color(0xFF1B7F3B)
+    @Composable fun late() = if (LocalDarkTheme.current) Color(0xFFFF9C8A) else Color(0xFFC62828)
 }
 
 /** Times line up in columns. */
 val Tabular = TextStyle(fontFeatureSettings = "tnum")
 
 @Composable
-fun PostautoTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val scheme = platformColorScheme(dark) ?: if (dark) Dark else Light
+fun PostautoTheme(theme: ThemeMode = ThemeMode.SYSTEM, dynamicColor: Boolean = true, content: @Composable () -> Unit) {
+    val dark = when (theme) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+    val scheme = (if (dynamicColor) platformColorScheme(dark) else null) ?: if (dark) Dark else Light
     val base = MaterialTheme.typography
     val typography = base.copy(
         headlineSmall = base.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
         titleLarge = base.titleLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = 22.sp),
     )
-    MaterialTheme(colorScheme = scheme, typography = typography, content = content)
+    CompositionLocalProvider(LocalDarkTheme provides dark) {
+        MaterialTheme(colorScheme = scheme, typography = typography, content = content)
+    }
 }

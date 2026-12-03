@@ -31,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -80,7 +81,10 @@ class WidgetConfigActivity : ComponentActivity() {
 
         enableEdgeToEdge()
         setContent {
-            PostautoTheme {
+            val prefs = (application as app.postauto.PostautoApp).prefs
+            val theme by prefs.theme.collectAsStateWithLifecycle()
+            val dynamicColor by prefs.dynamicColor.collectAsStateWithLifecycle()
+            PostautoTheme(theme, dynamicColor) {
                 var q by rememberSaveable { mutableStateOf("") }
                 var results by remember { mutableStateOf(emptyList<Station>()) }
                 // Reconfiguring: mark what the widget shows now ("" = automatic).
