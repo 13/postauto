@@ -26,6 +26,7 @@ import argparse
 import csv
 import datetime as dt
 import fcntl
+import fnmatch
 import io
 import json
 import os
@@ -194,7 +195,19 @@ def update(with_shapes: bool = False, url: str = GTFS_URL, zip_path: str | None 
         lock.close()
 
 
+def _remove_stale_temps() -> None:
+    """Leftovers of an update that was killed (SIGKILL, OOM, power loss) or of older versions. Needs the lock."""
+    for n in os.listdir(DATA_DIR):
+        if fnmatch.fnmatchcase(n, ".gtfs-*.part") or fnmatch.fnmatchcase(n, ".sta-*.tmp") \
+                or n in ("sta.sqlite.tmp", "sta-gtfs.zip.part"):
+            try:
+                os.remove(os.path.join(DATA_DIR, n))
+            except OSError:
+                pass
+
+
 def _update(with_shapes: bool, url: str, zip_path: str | None) -> None:
+    _remove_stale_temps()
     temps = []
     part = None
     try:

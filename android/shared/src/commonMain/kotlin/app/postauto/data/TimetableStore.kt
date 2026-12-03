@@ -182,7 +182,8 @@ class TimetableStore(
 
     /**
      * The server sends neither ETag nor Last-Modified, but it does send the size. A feed of exactly the same size
-     * as the last one is (practically) the same feed, so the scheduled update can skip the 70 MB download.
+     * as the last one is (practically) the same feed, so the scheduled update can skip the 155 MB download.
+     * (Resuming an interrupted download only activates if the server ever sends a validator; today it does not.)
      */
     private suspend fun unchangedOnServer(url: String): Boolean {
         val current = timetable ?: return false
@@ -316,7 +317,7 @@ class TimetableStore(
     /**
      * Downloads [url] to [target] via `<target>.part` and returns the file's size. A download that stops before the end
      * (cancelled by the system, stalled, connection lost) keeps its partial file and resumes from it next time with
-     * `Range` + `If-Range`, so a slow connection still finishes the 70 MB feed across several attempts.
+     * `Range` + `If-Range` (only if the server sent a validator), so a slow connection still finishes the 155 MB feed across several attempts.
      */
     private suspend fun download(url: String, target: Path, onProgress: (Float?) -> Unit): Long {
         val part = target.parent!! / "${target.name}.part"

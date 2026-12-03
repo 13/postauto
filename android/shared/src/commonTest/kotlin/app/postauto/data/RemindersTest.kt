@@ -190,6 +190,15 @@ class RemindersTest {
         assertEquals(setOf(b.key), alarms.scheduled.keys)
     }
 
+    @Test fun restoreMissingKeepsReminderWhoseLateCheckAlarmIsRunning() {
+        val late = r.copy(planned = nowLocal().truncatedToMinutes().plusMinutes(-30))
+        val rem = reminders()
+        rem.add(late)
+        rem.restoreMissing()
+        assertTrue(rem.find(late.key) != null)
+        assertEquals(setOf(late.key), rem.active.value)
+    }
+
     @Test fun encodingRoundTrips() {
         val x = r.copy(estimate = dep.plusMinutes(7), destination = "Meran\tBahnhof")
         assertEquals(x.copy(destination = "Meran Bahnhof"), Reminder.decode(x.encode()))

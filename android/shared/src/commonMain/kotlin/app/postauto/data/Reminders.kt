@@ -108,6 +108,7 @@ class Reminders(private val sp: Settings, private val repo: Repository, val alar
 
     /** After a reboot alarms are gone: plan them again (past ones are checked immediately). */
     fun rescheduleAll() {
+        prunePast()
         dueAlarms().forEach { (r, at) -> alarms.schedule(r.key, at) }
     }
 
@@ -116,13 +117,13 @@ class Reminders(private val sp: Settings, private val repo: Repository, val alar
      * platform no longer holds (the others may be later check alarms that must not be pulled forward).
      */
     fun restoreMissing() {
+        // No pruning: init already pruned with the long grace, and a late check alarm may be running check() right now.
         dueAlarms().forEach { (r, at) -> if (!alarms.isScheduled(r.key)) alarms.schedule(r.key, at) }
     }
 
-    /** Prunes finished reminders; the rest with when their next check is due (past ones: now). */
+    /** Every stored reminder with when its next check is due (past ones: now). Does not prune. */
     private fun dueAlarms(): List<Pair<Reminder, LocalDateTime>> {
         val now = nowLocal()
-        prunePast(now)
         return load().map { r -> r to maxOf(now, r.planned.minusMinutes(r.leadMinutes + 10L)) }
     }
 

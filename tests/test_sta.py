@@ -102,6 +102,16 @@ class UpdateGateTest(unittest.TestCase):
                 sta.update(zip_path=self.zip_of())
         self.assertEqual(self.count(), 600)
 
+    def test_update_removes_stale_temps(self):
+        stale = [".gtfs-abc123.part", ".sta-xyz789.tmp", "sta.sqlite.tmp", "sta-gtfs.zip.part"]
+        for n in stale:
+            with open(os.path.join(self.tmp, n), "wb") as f:
+                f.write(b"junk")
+        sta.update(zip_path=self.zip_of())
+        left = set(os.listdir(self.tmp))
+        self.assertFalse(left & set(stale), left)
+        self.assertEqual(self.count(), 600)
+
     def test_first_install_skips_shrink_check(self):
         os.remove(self.db)
         sta.update(zip_path=self.zip_of())
