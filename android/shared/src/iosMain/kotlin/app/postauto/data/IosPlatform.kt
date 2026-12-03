@@ -2,6 +2,7 @@ package app.postauto.data
 
 import com.russhwolf.settings.NSUserDefaultsSettings
 import com.russhwolf.settings.Settings
+import app.postauto.core.log
 import okio.BufferedSource
 import okio.FileSystem
 import okio.Path
@@ -61,7 +62,8 @@ class IosPlatform : Platform {
     /** The timetable is re-downloadable: keep it out of iCloud / device backups. */
     @OptIn(ExperimentalForeignApi::class)
     private fun excludeFromBackup(dir: Path) {
-        NSURL.fileURLWithPath(dir.toString()).setResourceValue(true, NSURLIsExcludedFromBackupKey, null)
+        val ok = NSURL.fileURLWithPath(dir.toString()).setResourceValue(true, NSURLIsExcludedFromBackupKey, null)
+        if (!ok) log("could not exclude $dir from backup")
     }
 
     private fun appDir(kind: NSSearchPathDirectory): Path {
