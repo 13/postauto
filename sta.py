@@ -341,22 +341,27 @@ STATION_SELECT = ("SELECT station, (SELECT s2.name FROM stops s2 WHERE s2.statio
                   "AVG(lat) lat, AVG(lon) lon, COUNT(*) n ")
 
 
-MAX_Q_LEN = 100
-MAX_Q_WORDS = 8
+MAX_Q_LEN = 200   # API only; the longest real stop name is ~107 chars / 21 words
+MAX_Q_WORDS = 32
+
+
+def check_query(q: str) -> str:
+    """API-layer bound on user-supplied stop queries (the CLI stays unbounded)."""
+    if len(q) > MAX_Q_LEN:
+        raise ValueError(f"query too long (max {MAX_Q_LEN} characters)")
+    if len(q.replace(",", " ").split()) > MAX_Q_WORDS:
+        raise ValueError(f"too many words in query (max {MAX_Q_WORDS})")
+    return q
 
 
 def search_stops(con, q: str, limit: int = 20, online_fallback: bool = True) -> list[dict]:
     q = q.strip()
-    if len(q) > MAX_Q_LEN:
-        raise ValueError(f"query too long (max {MAX_Q_LEN} characters)")
     if q.startswith("it:") or q.startswith("at:") or q.startswith("Parent"):
         st = station_of(q)
         res = con.execute(STATION_SELECT + "FROM stops "
                           "WHERE station=? GROUP BY station", (st,)).fetchall()
         return [dict(r) for r in res]
     words = [w for w in q.replace(",", " ").split() if w]
-    if len(words) > MAX_Q_WORDS:
-        raise ValueError(f"too many words in query (max {MAX_Q_WORDS})")
     where = " AND ".join("name LIKE ?" for _ in words) or "1"
     res = con.execute(STATION_SELECT + f"FROM stops "
                       f"WHERE {where} AND (location_type IS NULL OR location_type!='1') "
@@ -537,6 +542,8 @@ class Api(BaseHTTPRequestHandler):
         parts = [urllib.parse.unquote(p) for p in u.path.strip("/").split("/") if p]
         con = None
         try:
+            for k in ("q", "stop"):
+                check_query(q.get(k, ""))
             con = open_db()  # fresh per request: picks up a replaced DB, nothing to leak
             if not parts:
                 return self._send(200, {"meta": meta(con), "endpoints": [

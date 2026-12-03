@@ -140,11 +140,23 @@ class ServeTest(unittest.TestCase):
         return r.status, r.read()
 
     def test_stops_too_many_words_400(self):
-        self.assertEqual(self.get("/stops?q=" + "o+" * 50)[0], 400)
+        self.assertEqual(self.get("/stops?q=" + "o+" * 33)[0], 400)
 
     def test_stops_too_long_400(self):
-        self.assertEqual(self.get("/stops?q=" + "a" * 101)[0], 400)
-        self.assertEqual(self.get("/stops?q=" + "a" * 100)[0], 200)
+        self.assertEqual(self.get("/stops?q=" + "a" * 201)[0], 400)
+        self.assertEqual(self.get("/stops?q=" + "a" * 200)[0], 200)
+        self.assertEqual(self.get("/departures?stop=" + "a" * 201)[0], 400)
+
+    def test_long_real_name_resolves(self):
+        name = "Bassano del Grappa, Stazione di Bassano del Grappa Bassano Del Grappa"
+        con = sqlite3.connect(self.db)
+        con.execute("INSERT INTO stops(stop_id,name,lat,lon,location_type,station) "
+                    "VALUES('it:99999:1:0:1',?,45.7,11.7,NULL,'it:99999')", (name,))
+        con.commit(); con.close()
+        import urllib.parse
+        st, body = self.get("/departures?stop=" + urllib.parse.quote(name) + "&date=2026-12-24")
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(body)["station"]["name"], name)
 
     def test_departures_absurd_date_400(self):
         self.assertEqual(self.get("/departures?stop=it:22021:1&date=0001-01-01")[0], 400)
