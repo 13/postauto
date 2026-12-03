@@ -34,6 +34,7 @@ class PostautoApp : Application() {
         graph = AppGraph(AndroidPlatform(this), AndroidReminderAlarms(this))
         appScope.launch {
             repository.init()
+            reminders.restoreMissing()
             UpdateWorker.schedulePeriodic(this@PostautoApp, prefs.wifiOnly.value)
             // First launch: fetch the timetable as soon as Wi-Fi is available (user can force it on mobile data).
             if (!repository.store.hasTimetable || repository.store.needsRealtimeIds) UpdateWorker.runNow(this@PostautoApp, anyNetwork = false, force = false)

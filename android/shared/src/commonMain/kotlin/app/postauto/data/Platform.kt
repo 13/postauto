@@ -33,6 +33,9 @@ interface ReminderAlarms {
 
     fun schedule(key: String, at: LocalDateTime)
 
+    /** Whether the platform still holds an alarm for [key] (a force-stop silently drops Android's). */
+    fun isScheduled(key: String): Boolean
+
     fun cancel(key: String)
 
     /** Show the reminder; [cancelled] = the trip was cancelled. */
@@ -46,6 +49,7 @@ interface ReminderAlarms {
     object None : ReminderAlarms {
         override val available = false
         override fun schedule(key: String, at: LocalDateTime) = Unit
+        override fun isScheduled(key: String) = true
         override fun cancel(key: String) = Unit
         override suspend fun notify(r: Reminder, departure: LocalDateTime, cancelled: Boolean) = Unit
         override fun withdraw(key: String) = Unit

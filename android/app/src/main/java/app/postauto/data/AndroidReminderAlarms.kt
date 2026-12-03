@@ -45,6 +45,13 @@ class AndroidReminderAlarms(private val context: Context) : ReminderAlarms {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
+    override fun isScheduled(key: String): Boolean = PendingIntent.getBroadcast(
+        context,
+        key.hashCode(),
+        Intent(context, ReminderReceiver::class.java).setAction(ACTION_CHECK).putExtra(EXTRA_KEY, key),
+        PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+    ) != null
+
     override fun schedule(key: String, at: LocalDateTime) {
         ensureChannel(context)
         val am = alarms()

@@ -44,6 +44,9 @@ class IosReminderAlarms(private val scope: CoroutineScope) : ReminderAlarms {
         post(r, r.planned.minusMinutes(r.leadMinutes.toLong()), r.planned, cancelled = false)
     }
 
+    /** Pending local notifications survive the app being killed. */
+    override fun isScheduled(key: String) = true
+
     override fun cancel(key: String) = center.removePendingNotificationRequestsWithIdentifiers(listOf(key))
 
     override suspend fun notify(r: Reminder, departure: LocalDateTime, cancelled: Boolean) = post(r, null, departure, cancelled)
