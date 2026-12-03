@@ -46,6 +46,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
@@ -520,8 +524,11 @@ private fun TimeSheet(
     var showDate by remember { mutableStateOf(false) }
     val timeState = rememberTimePickerState(current.hour, current.minute, is24Hour = true)
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
+    // Typing a time opens the keyboard: the sheet must be fully open and move its content above the keyboard,
+    // or the time fields and "Apply" end up hidden behind it.
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
             Text(stringResource(if (arrive) R.string.arrival_time else R.string.departure_time), style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(12.dp))
             if (canArriveBy) {
