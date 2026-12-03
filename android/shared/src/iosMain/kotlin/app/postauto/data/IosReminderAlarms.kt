@@ -3,7 +3,6 @@ package app.postauto.data
 import app.postauto.core.hm
 import app.postauto.core.secondsUntil
 import app.postauto.core.minusMinutes
-import kotlinx.coroutines.CoroutineScope
 import kotlin.time.Clock
 import kotlinx.datetime.LocalDateTime
 import app.postauto.presentation.reminderBody
@@ -21,7 +20,7 @@ import kotlin.concurrent.Volatile
  * iOS cannot wake the app at a chosen time to check live data, so each reminder becomes one local notification at
  * the planned departure minus the lead time. Delays are therefore not followed (Android does follow them).
  */
-class IosReminderAlarms(private val scope: CoroutineScope) : ReminderAlarms {
+class IosReminderAlarms : ReminderAlarms {
     /** Set once the reminder list exists (it is created after the alarms). */
     var lookup: (String) -> Reminder? = { null }
 

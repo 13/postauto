@@ -18,7 +18,7 @@ import platform.UIKit.UIBackgroundTaskInvalid
 @Suppress("unused")
 object IosApp {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val alarms = IosReminderAlarms(scope)
+    private val alarms = IosReminderAlarms()
 
     private val graph: AppGraph by lazy {
         AppGraph(IosPlatform(), alarms).also { alarms.lookup = it.reminders::find }
