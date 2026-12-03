@@ -403,6 +403,35 @@ class Repository(
         }
     }
 
+    /**
+     * Live arrival for a get-off alarm ([ReminderKind.ARRIVAL]): GTFS-RT's delay at the stop where the rider gets
+     * off (exact trip match), else the delay EFA reports at the boarding stop, carried to the arrival (only
+     * while EFA still lists the departure). Null when neither knows; throws on EFA failures.
+     */
+    suspend fun liveArrival(r: Reminder): LiveTime? {
+        val boardId = r.boardId ?: return null
+        val boardPlanned = r.boardPlanned ?: return null
+        val trip = withContext(IO) {
+            store.read { tt ->
+                tt.resolve(null, boardId, r.line, r.mode, boardPlanned)?.let { res ->
+                    tt.tripStations(res.ref).firstOrNull { it.seq > res.ref.fromSeq && it.stationGid == r.stationId }?.let { res.key to it.seq }
+                }
+            }
+        }
+        if (trip != null) {
+            val feed = tripUpdates()
+            val delay = feed?.let { delayAt(trip.first, trip.second, it, arrival = true) }
+            if (delay != null) {
+                val at = r.planned.plus(delay)
+                if (at != null || delay.cancelled) return LiveTime(at ?: r.estimate ?: r.planned, delay.cancelled)
+            }
+        }
+        val dep = liveDepartures(boardId, boardPlanned.minusMinutes(1), limit = 30).items
+            .firstOrNull { it.line == r.line && it.planned == boardPlanned } ?: return null
+        val shift = dep.estimated?.let { between(dep.planned, it) } ?: return LiveTime(r.planned, dep.cancelled)
+        return LiveTime(r.planned.plusSeconds(shift.inWholeSeconds), dep.cancelled)
+    }
+
     private val tripUpdatesMutex = Mutex()
     /** Last download attempt; a null feed is a failure, also kept for [TRIP_UPDATES_CACHE] (no retry per refresh). */
     private var tripUpdatesCache: Pair<TimeSource.Monotonic.ValueTimeMark, Feed<TripUpdate>?>? = null

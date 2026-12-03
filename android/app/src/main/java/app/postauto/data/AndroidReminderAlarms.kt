@@ -64,10 +64,10 @@ class AndroidReminderAlarms(private val context: Context) : ReminderAlarms {
         ensureChannel(context)
         val delay = between(r.planned, departure).inWholeMinutes
         val time = departure.hm() + if (delay > 0) " (+$delay)" else ""
-        val text = if (cancelled) {
-            context.getString(R.string.reminder_cancelled, r.planned.hm(), r.stationName)
-        } else {
-            context.getString(R.string.reminder_text, time, r.stationName)
+        val text = when {
+            cancelled -> context.getString(R.string.reminder_cancelled, r.planned.hm(), r.stationName)
+            r.kind == ReminderKind.ARRIVAL -> context.getString(R.string.reminder_arrival_text, time, r.stationName)
+            else -> context.getString(R.string.reminder_text, time, r.stationName)
         }
         val open = PendingIntent.getActivity(
             context,

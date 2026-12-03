@@ -16,6 +16,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
+import android.widget.Toast
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -61,13 +69,91 @@ fun DetailsSheet(
     live: Boolean,
     onDismiss: () -> Unit,
     reminder: Reminder? = null,
-    reminderActive: Boolean = false,
+    activeReminders: Set<String> = emptySet(),
     onToggleReminder: (Reminder) -> Unit = {},
+    /** The get-off alarm for where a connection ends, offered as a button. */
+    destinationReminder: Reminder? = null,
+    /** The get-off alarm for a stop (ride leg index, stop), offered when the stop is tapped; null: none. */
+    arrivalReminderFor: ((Int, StopTime) -> Reminder?)? = null,
 ) {
+    val context = LocalContext.current
+    val words = rideWords()
+    val shareTitle = stringResource(R.string.share)
+    val noCalendar = stringResource(R.string.no_calendar_app)
+    var denied by remember { mutableStateOf(false) }
+    var asking by remember { mutableStateOf<Reminder?>(null) }
+    val ask = rememberNotificationPermission { granted ->
+        denied = !granted
+        if (granted) asking?.let(onToggleReminder)
+        asking = null
+    }
+    // Setting a reminder asks for notifications first (Android 13+); removing one never does.
+    val toggle = { r: Reminder ->
+        if (r.key !in activeReminders && ask != null) {
+            asking = r
+            ask()
+        } else {
+            onToggleReminder(r)
+        }
+    }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
+            item(key = "actions") {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { shareText(context, shareText(d, words), shareTitle) }, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.Share, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(shareTitle, maxLines = 1)
+                    }
+                    val event = calendarEvent(d, words)
+                    OutlinedButton(
+                        onClick = { if (event != null && !addToCalendar(context, event)) Toast.makeText(context, noCalendar, Toast.LENGTH_SHORT).show() },
+                        enabled = event != null,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Default.DateRange, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.add_to_calendar), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
             if (reminder != null) {
-                item(key = "reminder") { ReminderButton(reminder, reminderActive, onToggleReminder) }
+                val active = reminder.key in activeReminders
+                item(key = "reminder") {
+                    ReminderButton(
+                        if (active) stringResource(R.string.reminder_set) else stringResource(R.string.remind_me, reminder.leadMinutes),
+                        active,
+                    ) { toggle(reminder) }
+                }
+            }
+            if (destinationReminder != null) {
+                val active = destinationReminder.key in activeReminders
+                item(key = "getoff") {
+                    ReminderButton(
+                        stringResource(if (active) R.string.get_off_alarm_set else R.string.get_off_alarm, destinationReminder.stationName),
+                        active,
+                    ) { toggle(destinationReminder) }
+                }
+            }
+            if (denied) {
+                item(key = "denied") {
+                    Text(
+                        stringResource(R.string.reminder_no_permission),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            if (arrivalReminderFor != null && d.departure != null && !d.loading) {
+                item(key = "getoff-hint") {
+                    Text(
+                        stringResource(R.string.get_off_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                    )
+                }
             }
             val legs = if (d.legs.isEmpty()) listOfNotNull(d.title?.let { it to emptyList<StopTime>() }) else d.legs
             legs.forEachIndexed { li, (leg, stops) ->
@@ -98,12 +184,30 @@ fun DetailsSheet(
                 // Estimates also from backup delays (GTFS-RT) on a timetable board, as the row showed them.
                 val legLive = live || d.departure?.tracked == true || leg.tracked
                 itemsIndexed(shown, key = { i, _ -> "s$li-$i" }) { i, st ->
-                    Column {
+                    val alarm = if (i > 0) arrivalReminderFor?.invoke(li, st) else null
+                    var menu by remember { mutableStateOf(false) }
+                    Column(if (alarm != null) Modifier.clickable { menu = true } else Modifier) {
                         if (!stopped && i == vehicleAt) VehicleBetween(leg.mode, color, first = i == 0)
-                        StopRow(
-                            st, leg.mode, first = i == 0, last = i == shown.lastIndex, color = color, live = legLive,
-                            vehicleMode = leg.mode.takeIf { stopped && i == vehicleAt },
-                        )
+                        Box {
+                            StopRow(
+                                st, leg.mode, first = i == 0, last = i == shown.lastIndex, color = color, live = legLive,
+                                vehicleMode = leg.mode.takeIf { stopped && i == vehicleAt },
+                                alarm = alarm != null && alarm.key in activeReminders,
+                            )
+                            if (alarm != null) {
+                                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                    val active = alarm.key in activeReminders
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(if (active) R.string.get_off_remove else R.string.get_off_alarm, alarm.stationName)) },
+                                        leadingIcon = { Icon(Icons.Default.Notifications, null) },
+                                        onClick = {
+                                            menu = false
+                                            toggle(alarm)
+                                        },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 if (stops.isEmpty() && !d.loading && leg.stops.isEmpty() && shown.size < 2) {
@@ -127,36 +231,20 @@ fun DetailsSheet(
 }
 
 @Composable
-private fun ReminderButton(r: Reminder, active: Boolean, onToggle: (Reminder) -> Unit) {
-    var denied by remember { mutableStateOf(false) }
-    val ask = rememberNotificationPermission { granted ->
-        denied = !granted
-        if (granted) onToggle(r)
-    }
+private fun ReminderButton(label: String, active: Boolean, onClick: () -> Unit) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-        val click = {
-            if (!active && ask != null) ask() else onToggle(r)
-        }
         if (active) {
-            FilledTonalButton(onClick = click, modifier = Modifier.fillMaxWidth()) {
+            FilledTonalButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.Notifications, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.reminder_set))
+                Text(label)
             }
         } else {
-            OutlinedButton(onClick = click, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
                 Icon(Icons.Default.Notifications, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.remind_me, r.leadMinutes))
+                Text(label)
             }
-        }
-        if (denied) {
-            Text(
-                stringResource(R.string.reminder_no_permission),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(top = 4.dp),
-            )
         }
     }
 }
@@ -231,7 +319,9 @@ private fun VehicleMark(mode: Mode, color: Color) {
 }
 
 @Composable
-private fun StopRow(st: StopTime, mode: Mode, first: Boolean, last: Boolean, color: Color, live: Boolean, vehicleMode: Mode? = null) {
+private fun StopRow(
+    st: StopTime, mode: Mode, first: Boolean, last: Boolean, color: Color, live: Boolean, vehicleMode: Mode? = null, alarm: Boolean = false,
+) {
     val planned = (if (last) st.arrPlanned ?: st.depPlanned else st.depPlanned ?: st.arrPlanned)
     val est = if (last) st.arrEstimated ?: st.depEstimated else st.depEstimated ?: st.arrEstimated
     val endpoint = first || last
@@ -269,5 +359,7 @@ private fun StopRow(st: StopTime, mode: Mode, first: Boolean, last: Boolean, col
                 )
             }
         }
+        // A get-off alarm is set for this stop.
+        if (alarm) Icon(Icons.Default.Notifications, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
     }
 }

@@ -18,7 +18,8 @@ import kotlin.concurrent.Volatile
 
 /**
  * iOS cannot wake the app at a chosen time to check live data, so each reminder becomes one local notification at
- * the planned departure minus the lead time. Delays are therefore not followed (Android does follow them).
+ * the departure (or arrival, for a get-off alarm) minus the lead time, from the live time known when it was set. Later
+ * delays are therefore not followed (Android does follow them).
  */
 class IosReminderAlarms : ReminderAlarms {
     /** Set once the reminder list exists (it is created after the alarms). */
@@ -39,7 +40,9 @@ class IosReminderAlarms : ReminderAlarms {
 
     override fun schedule(key: String, at: LocalDateTime) {
         val r = lookup(key) ?: return
-        post(r, r.planned.minusMinutes(r.leadMinutes.toLong()), r.planned, cancelled = false)
+        // The last live time known when it was set (get-off alarms carry the live arrival), else the timetable.
+        val time = r.estimate ?: r.planned
+        post(r, time.minusMinutes(r.leadMinutes.toLong()), time, cancelled = false)
     }
 
     /** Pending local notifications survive the app being killed. */
@@ -59,7 +62,11 @@ class IosReminderAlarms : ReminderAlarms {
     /** Synchronous, so a post followed by a cancel/withdraw for the same key is applied in that order. */
     private fun post(r: Reminder, at: LocalDateTime?, departure: LocalDateTime, cancelled: Boolean) {
         // Texts come from the app's String Catalog (generated from shared/strings).
-        val key = if (cancelled) "reminder_cancelled" else "reminder_text"
+        val key = when {
+            cancelled -> "reminder_cancelled"
+            r.kind == ReminderKind.ARRIVAL -> "reminder_arrival_text"
+            else -> "reminder_text"
+        }
         val text = reminderBody(NSBundle.mainBundle.localizedStringForKey(key, null, null), departure, r.stationName)
         val content = UNMutableNotificationContent().apply {
             setTitle("${r.line} → ${r.destination}")

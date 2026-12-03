@@ -17,6 +17,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import kotlinx.datetime.toInstant
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.provider.CalendarContract
+import androidx.compose.ui.res.stringResource
+import app.postauto.R
+import app.postauto.core.ZONE
+import app.postauto.presentation.CalendarEvent
+import app.postauto.presentation.RideWords
+import kotlinx.datetime.LocalDateTime
 
 @Composable
 fun rememberLocator(): Locator? {
@@ -70,5 +80,42 @@ object AppLanguage {
         if (!supported) return
         context.getSystemService(LocaleManager::class.java).applicationLocales =
             if (tag.isEmpty()) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(tag)
+    }
+}
+
+/** The words of a shared ride text, in the app language. */
+@Composable
+fun rideWords(): RideWords = RideWords(
+    platform = stringResource(R.string.platform),
+    track = stringResource(R.string.track),
+    transfer = stringResource(R.string.transfer),
+    walk = stringResource(R.string.walk),
+    cancelled = stringResource(R.string.cancelled),
+)
+
+/** The system share sheet with [text]. */
+fun shareText(context: Context, text: String, title: String) {
+    val send = Intent(Intent.ACTION_SEND)
+        .setType("text/plain")
+        .putExtra(Intent.EXTRA_TEXT, text)
+    context.startActivity(Intent.createChooser(send, title))
+}
+
+/** Opens the calendar app's "new event" screen filled with [e] (no permission needed); false without a calendar app. */
+fun addToCalendar(context: Context, e: CalendarEvent): Boolean {
+    fun ms(t: LocalDateTime) = t.toInstant(ZONE).toEpochMilliseconds()
+    val insert = Intent(Intent.ACTION_INSERT)
+        .setData(CalendarContract.Events.CONTENT_URI)
+        .putExtra(CalendarContract.Events.TITLE, e.title)
+        .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, ms(e.start))
+        .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, ms(e.end))
+        .putExtra(CalendarContract.Events.EVENT_LOCATION, e.location)
+        .putExtra(CalendarContract.Events.DESCRIPTION, e.notes)
+        .putExtra(CalendarContract.Events.EVENT_TIMEZONE, ZONE.id)
+    return try {
+        context.startActivity(insert)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
     }
 }

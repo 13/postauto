@@ -179,4 +179,13 @@
     <string name="source_code">Quellcode</string>
     <string name="licence_label">Lizenz</string>
     <string name="copied">Kopiert</string>
+    <string name="get_off_alarm">Vor %1$s erinnern</string>
+    <string name="get_off_alarm_set">Erinnerung vor %1$s gesetzt – tippen zum Entfernen</string>
+    <string name="get_off_remove">Erinnerung vor %1$s entfernen</string>
+    <string name="get_off_hint">Tippe auf eine Haltestelle, um vor dem Aussteigen erinnert zu werden.</string>
+    <string name="reminder_arrival_text">Ankunft in %2$s um %1$s – bereit machen zum Aussteigen</string>
+    <string name="share">Teilen</string>
+    <string name="add_to_calendar">Zum Kalender hinzufügen</string>
+    <string name="no_calendar_app">Keine Kalender-App gefunden.</string>
+    <string name="calendar_reason">Trägt deine Fahrten in deinen Kalender ein.</string>
 </resources>

@@ -25,6 +25,7 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSLocationWhenInUseUsageDescription: Shows the stops near you. # de/it: InfoPlist.xcstrings (generated)
+        NSCalendarsWriteOnlyAccessUsageDescription: Adds your rides to your calendar. # de/it: InfoPlist.xcstrings (generated)
         CADisableMinimumFrameDurationOnPhone: true
     settings:
       base:

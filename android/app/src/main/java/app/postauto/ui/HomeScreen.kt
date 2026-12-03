@@ -302,11 +302,14 @@ fun HomeScreen(vm: MainViewModel) {
     val reminders by vm.reminders.collectAsStateWithLifecycle()
     details?.let { d ->
         val reminder = remember(d) { if (vm.remindersAvailable) vm.reminderFor(d) else null }
+        val destination = remember(d) { if (vm.remindersAvailable) vm.destinationReminderFor(d) else null }
         DetailsSheet(
             d, now, live, vm::hideDetails,
             reminder = reminder,
-            reminderActive = reminder != null && reminder.key in reminders,
+            activeReminders = reminders,
             onToggleReminder = vm::toggleReminder,
+            destinationReminder = destination,
+            arrivalReminderFor = if (vm.remindersAvailable) { leg, stop -> vm.arrivalReminderFor(d, leg, stop) } else null,
         )
     }
 }

@@ -19,6 +19,7 @@ import okio.Path
 import okio.Path.Companion.toPath
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.test.Test
 
@@ -202,5 +203,47 @@ class RemindersTest {
     @Test fun encodingRoundTrips() {
         val x = r.copy(estimate = dep.plusMinutes(7), destination = "Meran\tBahnhof")
         assertEquals(x.copy(destination = "Meran Bahnhof"), Reminder.decode(x.encode()))
+    }
+
+    /** A line stored before get-off alarms existed (8 fields, no kind) decodes as a departure reminder. */
+    @Test fun oldFormatDecodesAsDeparture() {
+        val old = "it:1:10\tDorf Tirol, Busbahnhof\t221\tBUS\tMeran\t2026-12-01T16:17\t5\t2026-12-01T16:21"
+        val x = assertNotNull(Reminder.decode(old))
+        assertEquals(ReminderKind.DEPARTURE, x.kind)
+        assertEquals("it:1:10|221|2026-12-01T16:17", x.key)
+        assertEquals(LocalDateTime(2026, 12, 1, 16, 21), x.estimate)
+        assertEquals(null, x.boardId)
+        // Even older lines without the estimate column.
+        assertEquals(ReminderKind.DEPARTURE, Reminder.decode("it:1:10\tDorf Tirol\t221\tBUS\tMeran\t2026-12-01T16:17\t5")?.kind)
+    }
+
+    private val arrival = Reminder(
+        "it:1:12", "Meran, Bahnhof", "221", Mode.BUS, "Meran", dep.plusMinutes(20), Reminder.ARRIVAL_LEAD_MINUTES,
+        kind = ReminderKind.ARRIVAL, boardId = "it:1:10", boardPlanned = dep,
+    )
+
+    @Test fun arrivalRoundTripsAndHasItsOwnKey() {
+        assertEquals(arrival, Reminder.decode(arrival.encode()))
+        val sameStopDeparture = arrival.copy(kind = ReminderKind.DEPARTURE, boardId = null, boardPlanned = null)
+        assertTrue(arrival.key != sameStopDeparture.key)
+        // The first 8 fields are what an older app reads: still a valid (departure) line.
+        assertEquals(8, arrival.encode().split('\t').take(8).size)
+        assertEquals(sameStopDeparture.copy(), Reminder.decode(arrival.encode().split('\t').take(8).joinToString("\t")))
+    }
+
+    @Test fun arrivalSchedulesItsCheckFromTheLiveEstimate() {
+        val late = arrival.copy(estimate = arrival.planned.plusMinutes(7))
+        reminders().add(late)
+        // remind at estimate − 2, checked 10 minutes before that
+        assertEquals(late.planned.plusMinutes(7 - 2 - 10), alarms.scheduled[late.key])
+    }
+
+    /** Offline (no live arrival): a due get-off alarm fires from the timetable and is done. */
+    @Test fun checkOfDueArrivalNotifies() = kotlinx.coroutines.test.runTest {
+        val soon = arrival.copy(planned = nowLocal().truncatedToMinutes().plusMinutes(2), boardPlanned = nowLocal().truncatedToMinutes().plusMinutes(-20))
+        reminders().add(soon)
+        reminders().check(soon.key)
+        assertEquals(listOf(soon.key to false), alarms.notified)
+        assertEquals(null, reminders().find(soon.key))
     }
 }

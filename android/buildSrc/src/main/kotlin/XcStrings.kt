@@ -31,7 +31,10 @@ object XcStrings {
     }
 
     /** Info.plist keys (system prompts) → the string in shared/strings that holds their text. */
-    val INFO_PLIST_KEYS = mapOf("NSLocationWhenInUseUsageDescription" to "location_reason")
+    val INFO_PLIST_KEYS = mapOf(
+        "NSLocationWhenInUseUsageDescription" to "location_reason",
+        "NSCalendarsWriteOnlyAccessUsageDescription" to "calendar_reason",
+    )
 
     /** InfoPlist.xcstrings: each Info.plist key with the translations of its named string. */
     fun infoPlist(sources: Map<String, String>, keys: Map<String, String>, sourceLanguage: String = "en"): String {

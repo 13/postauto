@@ -14,7 +14,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalDateTime
 
-/** "Remind me before this departure." */
+/** What a reminder is about: leaving from a stop, or getting off at one ("get-off alarm"). */
+enum class ReminderKind { DEPARTURE, ARRIVAL }
+
+/**
+ * "Remind me before this departure", or for [ReminderKind.ARRIVAL] "alert me before I get off": [stationId],
+ * [planned] and [estimate] are then the stop where the rider gets off and the arrival there, and [boardId] /
+ * [boardPlanned] (where and when the ride started) identify the trip for live data.
+ */
 data class Reminder(
     val stationId: String,
     val stationName: String,
@@ -23,26 +30,43 @@ data class Reminder(
     val destination: String,
     val planned: LocalDateTime,
     val leadMinutes: Int = LEAD_MINUTES,
-    /** Last live departure time seen; used when a later check cannot reach live data. */
+    /** Last live time seen (departure, or arrival); used when a later check cannot reach live data. */
     val estimate: LocalDateTime? = null,
+    val kind: ReminderKind = ReminderKind.DEPARTURE,
+    val boardId: String? = null,
+    val boardPlanned: LocalDateTime? = null,
 ) {
-    val key: String get() = "$stationId|$line|$planned"
+    /** Departures keep their 0.x key; a get-off alarm for the same stop and time is a different reminder. */
+    val key: String get() = (if (kind == ReminderKind.ARRIVAL) "arr|" else "") + "$stationId|$line|$planned"
 
-    fun encode() = listOf(stationId, stationName, line, mode.name, destination, planned.toString(), leadMinutes.toString(), estimate?.toString().orEmpty())
-        .joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') }
+    /** One tab-separated line; fields after the 8th are new, so old lines (and old apps reading new ones) still decode. */
+    fun encode() = listOf(
+        stationId, stationName, line, mode.name, destination, planned.toString(), leadMinutes.toString(), estimate?.toString().orEmpty(),
+        kind.name, boardId.orEmpty(), boardPlanned?.toString().orEmpty(),
+    ).joinToString("\t") { it.replace('\t', ' ').replace('\n', ' ') }
 
     companion object {
         const val LEAD_MINUTES = 5
+        /** A get-off alarm comes this long before the (live) arrival. */
+        const val ARRIVAL_LEAD_MINUTES = 2
 
         fun decode(s: String): Reminder? = runCatching {
             val p = s.split('\t')
+            fun opt(i: Int) = p.getOrNull(i)?.takeIf { it.isNotBlank() }
             Reminder(
                 p[0], p[1], p[2], Mode.valueOf(p[3]), p[4], LocalDateTime.parse(p[5]), p[6].toInt(),
-                p.getOrNull(7)?.takeIf { it.isNotBlank() }?.let(LocalDateTime::parse),
+                opt(7)?.let(LocalDateTime::parse),
+                // Missing (stored before get-off alarms): a departure reminder.
+                opt(8)?.let(ReminderKind::valueOf) ?: ReminderKind.DEPARTURE,
+                opt(9),
+                opt(10)?.let(LocalDateTime::parse),
             )
         }.getOrNull()
     }
 }
+
+/** A live time for a reminder: when the bus actually leaves or arrives, and whether the trip is cancelled. */
+data class LiveTime(val at: LocalDateTime, val cancelled: Boolean)
 
 /**
  * Stores reminders and decides what happens at each alarm: a check some minutes before (live delay), then the
@@ -75,8 +99,8 @@ class Reminders(private val sp: Settings, private val repo: Repository, val alar
 
     fun add(r: Reminder) {
         save(load().filter { it.key != r.key } + r)
-        // Decide right away (uses the planned time; the first check fetches live data).
-        when (val step = ReminderPlan.next(nowLocal(), r.planned, null, false, r.leadMinutes)) {
+        // Decide right away (planned or last known live time; the first check fetches live data).
+        when (val step = ReminderPlan.next(nowLocal(), r.planned, r.estimate, false, r.leadMinutes)) {
             is ReminderPlan.Step.CheckAt -> alarms.schedule(r.key, step.at)
             else -> alarms.schedule(r.key, nowLocal())
         }
@@ -132,8 +156,12 @@ class Reminders(private val sp: Settings, private val repo: Repository, val alar
         val asked = find(key) ?: return
         val live = withTimeoutOrNull(9_000) {
             try {
-                repo.liveDepartures(asked.stationId, asked.planned.minusMinutes(1), limit = 30).items
-                    .firstOrNull { it.line == asked.line && it.planned == asked.planned }
+                when (asked.kind) {
+                    ReminderKind.DEPARTURE -> repo.liveDepartures(asked.stationId, asked.planned.minusMinutes(1), limit = 30).items
+                        .firstOrNull { it.line == asked.line && it.planned == asked.planned }
+                        ?.let { LiveTime(it.estimated ?: it.planned, it.cancelled) }
+                    ReminderKind.ARRIVAL -> repo.liveArrival(asked)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -145,9 +173,11 @@ class Reminders(private val sp: Settings, private val repo: Repository, val alar
         val r = find(key) ?: return
         // No live answer this time: trust the last one rather than the timetable (a 20-minute delay must not
         // turn into "already departed").
-        val estimate = live?.estimated ?: live?.planned ?: r.estimate
-        val step = ReminderPlan.next(nowLocal(), r.planned, estimate, live?.cancelled == true, r.leadMinutes)
-        log("reminder ${r.line} ${r.planned.toLocalTime()}: live=${live != null} estimate=$estimate → $step")
+        val estimate = live?.at ?: r.estimate
+        // A get-off alarm still matters on a cancelled trip's remaining part (the rider is on board): no "cancelled".
+        val cancelled = live?.cancelled == true && r.kind == ReminderKind.DEPARTURE
+        val step = ReminderPlan.next(nowLocal(), r.planned, estimate, cancelled, r.leadMinutes)
+        log("reminder ${r.kind} ${r.line} ${r.planned.toLocalTime()}: live=${live != null} estimate=$estimate → $step")
         when (step) {
             is ReminderPlan.Step.Notify -> {
                 alarms.notify(r, step.departure, cancelled = false)

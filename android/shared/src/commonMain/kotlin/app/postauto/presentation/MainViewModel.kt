@@ -719,6 +719,19 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         return r
     }
 
+    /**
+     * The get-off alarm for stop [stop] of ride leg [leg] of the opened details, or null when there is none to
+     * offer (the boarding stop, a walk, no stop id, or the arrival less than the lead time away and not already set).
+     */
+    fun arrivalReminderFor(d: Details, leg: Int, stop: StopTime): Reminder? = arrivalReminder(d, leg, stop, nowLocal(), reminders.value)
+
+    /** The get-off alarm for where a connection ends (its last ride), shown as a button; null for a departure. */
+    fun destinationReminderFor(d: Details): Reminder? {
+        if (d.departure != null) return null
+        val i = d.legs.indexOfLast { it.first.mode != Mode.WALK }.takeIf { it >= 0 } ?: return null
+        return arrivalReminderFor(d, i, d.legs[i].first.to)
+    }
+
     fun toggleReminder(r: Reminder) {
         if (r.key in reminders.value) reminderStore.remove(r.key) else reminderStore.add(r)
     }

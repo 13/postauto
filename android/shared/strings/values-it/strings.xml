@@ -182,4 +182,13 @@
     <string name="source_code">Codice sorgente</string>
     <string name="licence_label">Licenza</string>
     <string name="copied">Copiato</string>
+    <string name="get_off_alarm">Avvisami prima di %1$s</string>
+    <string name="get_off_alarm_set">Avviso prima di %1$s attivo – tocca per rimuovere</string>
+    <string name="get_off_remove">Rimuovi avviso prima di %1$s</string>
+    <string name="get_off_hint">Tocca una fermata per essere avvisato prima di scendere.</string>
+    <string name="reminder_arrival_text">Arrivo a %2$s alle %1$s – preparati a scendere</string>
+    <string name="share">Condividi</string>
+    <string name="add_to_calendar">Aggiungi al calendario</string>
+    <string name="no_calendar_app">Nessuna app calendario trovata.</string>
+    <string name="calendar_reason">Aggiunge i tuoi viaggi al calendario.</string>
 </resources>

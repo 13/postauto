@@ -77,6 +77,12 @@ object Bridge {
     fun alertUntil(a: Alert, now: LocalDateTime): LocalDate? = app.postauto.presentation.alertUntil(a, now)
 
     fun isReady(s: TimetableStore.Status): Boolean = s is TimetableStore.Status.Ready
+
+    /** The open ride as plain text for the share sheet. */
+    fun shareText(d: Details, words: RideWords): String = app.postauto.presentation.shareText(d, words)
+
+    /** A calendar entry for the open ride, or nil while it has no times. */
+    fun calendarEvent(d: Details, words: RideWords): CalendarEvent? = app.postauto.presentation.calendarEvent(d, words)
 }
 
 // Typed watchers: Swift gets each flow's real type instead of `Any?` from the generic watch().
