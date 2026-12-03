@@ -100,4 +100,48 @@ class EfaParserTest {
         val body = javaClass.getResource("/efa/dm_dorf_tirol.json")!!.readText()
         assertTrue(EfaParser.notices(body).isEmpty())
     }
+
+    /** Live stop finder answer (2026-12-03) for "Meran Rennweg 10": a stop and the address. */
+    @Test fun placesFromStopFinderSkipStops() {
+        val p = EfaParser.places(res("sf_meran_rennweg.json"))
+        assertEquals(1, p.size)
+        val a = p.single()
+        assertEquals(PlaceKind.ADDRESS, a.kind)
+        assertEquals("Meran, Rennweg 10", a.name)
+        assertEquals("Meran", a.locality)
+        assertTrue(a.id.startsWith("streetID:7:10:22021051:"))
+        assertEquals(46.671246, a.lat)
+        assertEquals(11.159587, a.lon)
+        assertTrue(a.isPlace)
+    }
+
+    @Test fun placeKindsOrderAndBrokenEntries() {
+        val body = """{"locations":[
+            {"id":"streetID:1","name":"Bozen, Museumstraße","type":"street","coord":[46.5,11.34],"matchQuality":200},
+            {"id":"poiID:9","name":"Bozen, Museion","type":"poi","coord":[46.49,11.35],"matchQuality":300},
+            {"id":"suburbID:1","name":"Oetz","type":"suburb","coord":[47.2,10.9],"matchQuality":400},
+            {"id":"poiID:10","name":"No coordinates","type":"poi","matchQuality":500},
+            {"name":"No id","type":"singlehouse","coord":[46.0,11.0]},
+            {"id":"poiID:9","name":"Bozen, Museion","type":"poi","coord":[46.49,11.35],"matchQuality":100}
+        ]}"""
+        val p = EfaParser.places(body)
+        assertEquals(listOf("poiID:9", "streetID:1"), p.map { it.id }) // best match first, no duplicates
+        assertEquals(listOf(PlaceKind.POI, PlaceKind.ADDRESS), p.map { it.kind })
+        assertTrue(EfaParser.places("""{"version":"x","locations":[]}""").isEmpty())
+    }
+
+    /** Live trip (2026-12-03) from an address: a footpath to the first stop, then two buses. */
+    @Test fun connectionFromAddressStartsWithWalk() {
+        val c = EfaParser.connections(res("trip_address_bozen.json")).single()
+        val walk = c.legs.first()
+        assertEquals(Mode.WALK, walk.mode)
+        assertNull(walk.line)
+        assertEquals("Meran, Rennweg 10", walk.from.name)
+        assertNull(walk.from.stationId, "an address is not a station")
+        assertEquals(LocalDateTime(2026, 12, 3, 6, 51), walk.from.depPlanned)
+        assertEquals("it:22021:2014", c.legs[1].from.stationId)
+        assertEquals("201", c.legs[1].line)
+        assertEquals(1, c.transfers)
+        assertEquals(LocalDateTime(2026, 12, 3, 6, 51), c.departure.planned)
+    }
 }

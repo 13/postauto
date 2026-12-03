@@ -96,6 +96,11 @@
     <string name="location_reason" tools:ignore="UnusedResources">Shows the stops near you.</string>
     <string name="nearby_denied">Location access not allowed. Tap to allow it.</string>
     <string name="nearest_stop">Nearest stop</string>
+    <string name="current_location">Current location</string>
+    <string name="places_section">Addresses and places</string>
+    <string name="choose_destination_hint">Choose a destination to see connections.</string>
+    <string name="problem_internet_title">Needs an internet connection</string>
+    <string name="problem_internet_body">Connections from or to an address or your location come from live data only. Please try again online.</string>
     <string name="notice">service notice</string>
     <string name="expand">Show more</string>
     <string name="collapse">Show less</string>

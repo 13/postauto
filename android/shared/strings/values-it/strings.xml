@@ -96,6 +96,11 @@
     <string name="location_reason">Mostra le fermate vicino a te.</string>
     <string name="nearby_denied">Accesso alla posizione non consentito. Tocca per consentirlo.</string>
     <string name="nearest_stop">Fermata più vicina</string>
+    <string name="current_location">Posizione attuale</string>
+    <string name="places_section">Indirizzi e luoghi</string>
+    <string name="choose_destination_hint">Scegli una destinazione per vedere i collegamenti.</string>
+    <string name="problem_internet_title">Serve una connessione internet</string>
+    <string name="problem_internet_body">I collegamenti da o verso un indirizzo o la tua posizione sono disponibili solo con i dati in tempo reale. Riprova online.</string>
     <string name="notice">avviso</string>
     <string name="expand">Mostra di più</string>
     <string name="collapse">Mostra di meno</string>

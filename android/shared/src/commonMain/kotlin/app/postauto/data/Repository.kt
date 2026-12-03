@@ -49,6 +49,8 @@ data class VehicleView(val state: VehicleState, val stopsAway: Int)
 sealed class NoDataException(msg: String) : Exception(msg) {
     class Offline : NoDataException("offline without timetable")
     class OutOfRange : NoDataException("date outside offline timetable")
+    /** An address, POI or the current location is From or To: only live data (EFA) can route those. */
+    class NeedsInternet : NoDataException("places need live data")
 }
 
 /**
@@ -132,6 +134,25 @@ class Repository(
     }
 
     fun isOnline(): Boolean = platform.isOnline()
+
+    /**
+     * Addresses and POIs from EFA for the picker, below the instant stop results. Empty when offline, on any failure
+     * or after [PLACES_DEADLINE_MS]: they are an extra and must never hold up or break the stop search.
+     */
+    suspend fun searchPlaces(q: String): List<Station> {
+        if (q.isBlank() || !isOnline()) return emptyList()
+        val call = liveScope.async { efa.places(q.trim()) }
+        return try {
+            withTimeoutOrNull(PLACES_DEADLINE_MS) { call.await() }.orEmpty()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("places: search failed (${e.message})")
+            emptyList()
+        } finally {
+            call.cancel()
+        }
+    }
 
     private fun rename(st: StopTime): StopTime = st.stationId?.let { station(it) }?.let { st.copy(name = it.name) } ?: st
 
@@ -247,6 +268,7 @@ class Repository(
 
     private companion object {
         const val LIVE_DEADLINE_MS = 10_000L
+        const val PLACES_DEADLINE_MS = 4_000L
         const val TRIP_UPDATES_DEADLINE_MS = 5_000L
         val VEHICLE_CACHE = 20.seconds
         /** A failed vehicle download is retried sooner: the legs of one poll share it, a poll after reconnecting recovers. */
@@ -273,8 +295,10 @@ class Repository(
     suspend fun departures(stationId: String, at: LocalDateTime?, limit: Int = 40): Board<Departure> =
         liveElseOffline({ liveDepartures(stationId, at, limit) }, { backupDepartures(stationId, at, limit) })
 
-    suspend fun connections(fromId: String, toId: String, at: LocalDateTime?, arriveBy: Boolean = false): Board<Connection> =
-        liveElseOffline({ liveConnections(fromId, toId, at, arriveBy) }, { backupConnections(fromId, toId, at, arriveBy) })
+    /** [liveOnly]: an end is a place (address, POI, location), which the offline timetable cannot route; then live or throw. */
+    suspend fun connections(fromId: String, toId: String, at: LocalDateTime?, arriveBy: Boolean = false, liveOnly: Boolean = false): Board<Connection> =
+        if (liveOnly) liveConnections(fromId, toId, at, arriveBy)
+        else liveElseOffline({ liveConnections(fromId, toId, at, arriveBy) }, { backupConnections(fromId, toId, at, arriveBy) })
 
     /** Stops near a position with their distance in metres; null without an offline timetable (no coordinates). */
     suspend fun nearby(lat: Double, lon: Double): List<Pair<Station, Int>>? = withContext(IO) {

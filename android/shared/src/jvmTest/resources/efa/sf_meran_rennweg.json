@@ -1,0 +1,60 @@
+{
+ "version": "11.0.6.72",
+ "systemMessages": [
+  {
+   "type": "error",
+   "module": "BROKER",
+   "code": -8011,
+   "text": ""
+  }
+ ],
+ "locations": [
+  {
+   "id": "it:22021:209",
+   "isGlobalId": true,
+   "name": "Meran, Rennweg",
+   "disassembledName": "Rennweg",
+   "coord": [
+    46.67168,
+    11.159461
+   ],
+   "type": "stop",
+   "matchQuality": 242,
+   "isBest": false,
+   "productClasses": [
+    5,
+    6,
+    7
+   ],
+   "parent": {
+    "id": "placeID:22021051:1",
+    "name": "Meran",
+    "type": "locality"
+   },
+   "properties": {
+    "stopId": "66000209",
+    "mainLocality": "Meran"
+   }
+  },
+  {
+   "id": "streetID:7:10:22021051:-1:Rennweg:Meran:Rennweg::Rennweg:39012:ANY:DIVA_SINGLEHOUSE:665186:329103:APBV:APB:0",
+   "name": "Meran, Rennweg 10",
+   "disassembledName": "Rennweg 10",
+   "coord": [
+    46.671246,
+    11.159587
+   ],
+   "streetName": "Rennweg",
+   "buildingNumber": "10",
+   "postCode": "39012",
+   "type": "singlehouse",
+   "matchQuality": 250,
+   "isBest": true,
+   "parent": {
+    "id": "placeID:22021051:-1",
+    "name": "Meran",
+    "type": "locality"
+   }
+  }
+ ]
+}

@@ -1,5 +1,6 @@
 package app.postauto.data
 
+import app.postauto.core.PlaceKind
 import app.postauto.core.Station
 import com.russhwolf.settings.MapSettings
 import kotlin.test.assertEquals
@@ -148,5 +149,64 @@ class PrefsTest {
         val s = MapSettings()
         Prefs(s).apply { addRecent(a); clearRecents() }
         assertTrue(Prefs(s).recents.value.isEmpty())
+    }
+
+    private val address = Station("streetID:7:10:22021051", "Meran, Rennweg 10", locality = "Meran", kind = PlaceKind.ADDRESS, lat = 46.671246, lon = 11.159587)
+    private val here = Station.here(46.67, 11.16, "Current location")
+
+    @Test fun placesSurviveRestartWithKindAndCoordinates() {
+        val s = MapSettings()
+        Prefs(s).apply {
+            toggleFavorite(address, b)
+            toggleFavorite(a, address)
+            addRecent(address)
+            lastSearch = Favorite(address, b)
+        }
+        val p = Prefs(s)
+        assertEquals(listOf(Favorite(address, b), Favorite(a, address)), p.favorites.value)
+        assertEquals(PlaceKind.ADDRESS, p.favorites.value.first().from.kind)
+        assertEquals(11.159587, p.favorites.value.first().from.lon)
+        assertEquals(listOf(address), p.recents.value)
+        assertEquals(Favorite(address, b), p.lastSearch)
+        // A stop is still stored exactly as before places existed.
+        val stops = MapSettings().also { Prefs(it).toggleFavorite(a, b) }
+        assertEquals(
+            """[{"from":{"id":"it:1:10","name":"Dorf Tirol, Busbahnhof","alt":"Tirolo, Autostazione","loc":"Dorf Tirol"},"to":{"id":"it:1:20","name":"Meran, Bahnhof","alt":"","loc":""}}]""",
+            stops.getString("favorites", ""),
+        )
+    }
+
+    @Test fun currentLocationIsNeverStored() {
+        val s = MapSettings()
+        val p = Prefs(s)
+        p.toggleFavorite(here, null)
+        p.toggleFavorite(a, here)
+        assertTrue(p.favorites.value.isEmpty())
+        assertFalse(p.canFavorite(a, here))
+        assertTrue(p.canFavorite(address, a))
+        p.addRecent(here)
+        assertTrue(p.recents.value.isEmpty())
+        p.lastSearch = Favorite(a, here, setOf("1|X"))
+        assertEquals(Favorite(a, null), Prefs(s).lastSearch, "a location destination is dropped")
+        p.lastSearch = Favorite(here, b)
+        assertEquals(null, Prefs(s).lastSearch, "a location start drops the search")
+    }
+
+    @Test fun unknownPlaceKindIsStillAPlace() {
+        val p = Prefs(MapSettings("favorites" to """[{"from":{"id":"x:1","name":"X","kind":"MOUNTAIN"},"to":null},{"from":{"id":"coord:1","name":"Here","kind":"LOCATION"},"to":null}]"""))
+        assertEquals(listOf(PlaceKind.ADDRESS), p.favorites.value.map { it.from.kind })
+    }
+
+    @Test fun renameLeavesPlacesAlone() {
+        val p = Prefs(MapSettings()).apply { toggleFavorite(address, a) }
+        p.renameStations { Station(it, "Neu") }
+        assertEquals("Meran, Rennweg 10", p.favorites.value.single().from.name)
+        assertEquals("Neu", p.favorites.value.single().to?.name)
+    }
+
+    @Test fun widgetOnlyForStops() {
+        assertTrue(Favorite(a, b).fitsWidget)
+        assertFalse(Favorite(address, b).fitsWidget)
+        assertFalse(Favorite(a, address).fitsWidget)
     }
 }

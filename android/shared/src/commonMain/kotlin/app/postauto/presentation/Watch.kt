@@ -30,3 +30,10 @@ fun MainViewModel.searchAsync(q: String, onResult: (List<Station>) -> Unit): Can
     scope.launch { onResult(search(q)) }
     return Cancellable { scope.cancel() }
 }
+
+/** Address and POI search (EFA) with the result on the main thread; cancel to drop a superseded query. */
+fun MainViewModel.searchPlacesAsync(q: String, onResult: (List<Station>) -> Unit): Cancellable {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    scope.launch { onResult(searchPlaces(q)) }
+    return Cancellable { scope.cancel() }
+}

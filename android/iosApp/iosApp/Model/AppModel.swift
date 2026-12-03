@@ -17,6 +17,7 @@ final class AppModel {
     var favorites: [Favorite] = []
     var recents: [Station] = []
     var nearby: NearbyState = NearbyStateIdle.shared
+    var here: HereState = .idle
     var reminders: Set<String> = []
     var dataStatus: TimetableStoreStatus = TimetableStoreStatusMissing.shared
     var dataProgress: TimetableStoreProgress? = nil
@@ -40,6 +41,7 @@ final class AppModel {
             vm.watchFavorites { [weak self] v in self?.onMain { $0.favorites = v } },
             vm.watchRecents { [weak self] v in self?.onMain { $0.recents = v } },
             vm.watchNearby { [weak self] v in self?.onMain { $0.nearby = v } },
+            vm.watchHere { [weak self] v in self?.onMain { $0.here = v } },
             vm.watchReminders { [weak self] v in self?.onMain { $0.reminders = v } },
             vm.watchDataStatus { [weak self] v in self?.onMain { $0.dataStatus = v } },
             vm.watchDataProgress { [weak self] v in self?.onMain { $0.dataProgress = v } },

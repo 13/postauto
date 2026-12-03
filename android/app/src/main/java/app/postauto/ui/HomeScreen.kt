@@ -158,6 +158,7 @@ fun HomeScreen(vm: MainViewModel) {
                             ?.let { if (s.arriveBy) stringResource(R.string.arrive_by_time, it) else it }
                             ?: stringResource(R.string.now),
                         isFavorite = s.from != null && favorites.any { it.from.id == s.from?.id && it.to?.id == s.to?.id },
+                        canFavorite = s.canFavorite,
                         onFrom = { vm.open(Screen.Picker(PickTarget.FROM)) },
                         onTo = { vm.open(Screen.Picker(PickTarget.TO)) },
                         onSwap = vm::swap,
@@ -177,6 +178,13 @@ fun HomeScreen(vm: MainViewModel) {
                         val nearby by vm.nearby.collectAsStateWithLifecycle()
                         val locate = rememberLocationAction(vm, PickTarget.FROM)
                         EmptyState(recents, nearby, locate) { vm.pick(PickTarget.FROM, it) }
+                    }
+                    return@LazyColumn
+                }
+                if (s.needsDestination) {
+                    // A place has no departure board: say what is missing instead of an empty list.
+                    item {
+                        InfoCard(Icons.Default.LocationOn, stringResource(R.string.choose_destination_hint), null, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                     }
                     return@LazyColumn
                 }
@@ -309,6 +317,7 @@ private fun SearchCard(
     to: Station?,
     timeLabel: String,
     isFavorite: Boolean,
+    canFavorite: Boolean,
     onFrom: () -> Unit,
     onTo: () -> Unit,
     onSwap: () -> Unit,
@@ -356,7 +365,7 @@ private fun SearchCard(
                 leadingIcon = { Icon(AppIcons.Schedule, null, Modifier.size(AssistChipDefaults.IconSize)) },
             )
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = onFavorite, enabled = from != null) {
+            IconButton(onClick = onFavorite, enabled = canFavorite) {
                 Icon(
                     if (isFavorite) Icons.Default.Star else AppIcons.StarBorder,
                     stringResource(if (isFavorite) R.string.unsave else R.string.save),
@@ -490,6 +499,9 @@ private fun ProblemCard(p: Problem, onRetry: () -> Unit) {
         Problem.NO_DATA_OFFLINE -> InfoCard(AppIcons.CloudOff, stringResource(R.string.problem_offline_title), stringResource(R.string.problem_offline_body), m) {
             TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
         }
+        Problem.NEEDS_INTERNET -> InfoCard(AppIcons.CloudOff, stringResource(R.string.problem_internet_title), stringResource(R.string.problem_internet_body), m) {
+            TextButton(onClick = onRetry) { Text(stringResource(R.string.retry)) }
+        }
         Problem.OUT_OF_RANGE -> InfoCard(Icons.Default.Warning, stringResource(R.string.problem_range_title), stringResource(R.string.problem_range_body), m)
         Problem.FAILED -> InfoCard(Icons.Default.Warning, stringResource(R.string.problem_failed_title), null, m) {
             TextButton(onClick = onRetry) {
@@ -547,7 +559,7 @@ private fun EmptyState(recents: List<Station>, nearby: NearbyState, onNearest: (
             style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         )
-        recents.forEach { st -> StationRow(st, AppIcons.History) { onPick(st) } }
+        recents.forEach { st -> StationRow(st, if (st.isPlace) placeIcon(st) else AppIcons.History) { onPick(st) } }
     }
 }
 

@@ -95,6 +95,11 @@
     <string name="location_reason">Zeigt die Haltestellen in deiner Nähe.</string>
     <string name="nearby_denied">Standortzugriff nicht erlaubt. Tippen, um ihn zu erlauben.</string>
     <string name="nearest_stop">Nächste Haltestelle</string>
+    <string name="current_location">Aktueller Standort</string>
+    <string name="places_section">Adressen und Orte</string>
+    <string name="choose_destination_hint">Wähle ein Ziel, um Verbindungen zu sehen.</string>
+    <string name="problem_internet_title">Internetverbindung nötig</string>
+    <string name="problem_internet_body">Verbindungen von oder zu einer Adresse oder deinem Standort gibt es nur mit Live-Daten. Bitte online erneut versuchen.</string>
     <string name="notice">Hinweis</string>
     <string name="expand">Mehr anzeigen</string>
     <string name="collapse">Weniger anzeigen</string>

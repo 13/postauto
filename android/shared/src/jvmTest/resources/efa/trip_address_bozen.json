@@ -1,0 +1,781 @@
+{
+ "version": "11.0.6.72",
+ "journeys": [
+  {
+   "legs": [
+    {
+     "duration": 120,
+     "origin": {
+      "id": "streetID:7:10:22021051:-1:Rennweg:Meran:Rennweg::Rennweg:39012:ANY:DIVA_SINGLEHOUSE:665186:329103:APBV:APB:0",
+      "name": "Meran, Rennweg 10",
+      "disassembledName": "Rennweg 10",
+      "type": "street",
+      "parent": {
+       "id": "placeID:22021051:-1",
+       "name": "Meran",
+       "type": "locality"
+      },
+      "departureTimePlanned": "2026-12-03T05:51:00Z",
+      "departureTimeEstimated": "2026-12-03T05:51:00Z",
+      "properties": {}
+     },
+     "destination": {
+      "id": "it:22021:2014:0:535",
+      "name": "Meran, Theaterplatz",
+      "disassembledName": "Theaterplatz",
+      "type": "platform",
+      "parent": {
+       "id": "it:22021:2014",
+       "name": "Meran, Theaterplatz",
+       "type": "stop"
+      },
+      "arrivalTimePlanned": "2026-12-03T05:53:00Z",
+      "arrivalTimeEstimated": "2026-12-03T05:53:00Z",
+      "properties": {}
+     },
+     "transportation": {
+      "product": {
+       "class": 100,
+       "name": "footpath",
+       "iconId": 100
+      }
+     },
+     "stopSequence": [
+      {
+       "id": "it:22021:2014:0:535",
+       "name": "Meran, Theaterplatz",
+       "disassembledName": "Theaterplatz",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:2014",
+        "name": "Meran, Theaterplatz",
+        "type": "stop"
+       },
+       "properties": {}
+      }
+     ]
+    },
+    {
+     "duration": 2700,
+     "isRealtimeControlled": true,
+     "realtimeStatus": [
+      "MONITORED"
+     ],
+     "origin": {
+      "id": "it:22021:2014:0:535",
+      "name": "Meran, Theaterplatz",
+      "disassembledName": "Theaterplatz",
+      "type": "platform",
+      "parent": {
+       "id": "it:22021:2014",
+       "name": "Meran, Theaterplatz",
+       "type": "stop"
+      },
+      "departureTimePlanned": "2026-12-03T05:53:00Z",
+      "departureTimeEstimated": "2026-12-03T05:53:00Z",
+      "properties": {}
+     },
+     "destination": {
+      "id": "it:22021:471:0:5148",
+      "name": "Bozen, Sorrentstraße",
+      "disassembledName": "Sorrentstraße",
+      "type": "platform",
+      "parent": {
+       "id": "it:22021:471",
+       "name": "Bozen, Sorrentstraße",
+       "type": "stop"
+      },
+      "arrivalTimePlanned": "2026-12-03T06:38:00Z",
+      "arrivalTimeEstimated": "2026-12-03T06:38:00Z",
+      "properties": {}
+     },
+     "transportation": {
+      "id": "apb:01201: :H:26a",
+      "name": "Bus 201",
+      "disassembledName": "201",
+      "number": "201",
+      "product": {
+       "id": 22,
+       "class": 5,
+       "name": "Bus",
+       "iconId": 3
+      },
+      "destination": {
+       "id": "66002083",
+       "name": "Bozen über Drususallee",
+       "type": "stop"
+      }
+     },
+     "stopSequence": [
+      {
+       "id": "it:22021:2014:0:535",
+       "name": "Meran, Theaterplatz",
+       "disassembledName": "Theaterplatz",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:2014",
+        "name": "Meran, Theaterplatz",
+        "type": "stop"
+       },
+       "properties": {},
+       "departureTimePlanned": "2026-12-03T05:53:00Z",
+       "departureTimeEstimated": "2026-12-03T05:53:00Z"
+      },
+      {
+       "id": "it:22021:221:0:306",
+       "name": "Meran, Therme",
+       "disassembledName": "A",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:221",
+        "name": "Meran, Therme",
+        "type": "stop"
+       },
+       "properties": {
+        "platformName": "A",
+        "plannedPlatformName": "A"
+       },
+       "arrivalTimePlanned": "2026-12-03T05:54:00Z",
+       "departureTimePlanned": "2026-12-03T05:54:00Z",
+       "arrivalTimeEstimated": "2026-12-03T05:53:54Z",
+       "departureTimeEstimated": "2026-12-03T05:54:12Z"
+      },
+      {
+       "id": "it:22021:493:0:713",
+       "name": "Meran, Alois-Negrelli-Schule",
+       "disassembledName": "Alois-Negrelli-Schule",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:493",
+        "name": "Meran, Alois-Negrelli-Schule",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T05:56:00Z",
+       "departureTimePlanned": "2026-12-03T05:56:00Z",
+       "arrivalTimeEstimated": "2026-12-03T05:56:12Z",
+       "departureTimeEstimated": "2026-12-03T05:56:30Z"
+      },
+      {
+       "id": "it:22021:2282:0:708",
+       "name": "Meran, Bäckergasse",
+       "disassembledName": "Bäckergasse",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:2282",
+        "name": "Meran, Bäckergasse",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T05:58:00Z",
+       "departureTimePlanned": "2026-12-03T05:58:00Z",
+       "arrivalTimeEstimated": "2026-12-03T05:58:30Z",
+       "departureTimeEstimated": "2026-12-03T05:58:30Z"
+      },
+      {
+       "id": "it:22021:491:0:840",
+       "name": "Sinich, Reichstraße",
+       "disassembledName": "Reichstraße",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:491",
+        "name": "Sinich, Reichstraße",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:01:00Z",
+       "departureTimePlanned": "2026-12-03T06:01:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:01:30Z",
+       "departureTimeEstimated": "2026-12-03T06:01:30Z"
+      },
+      {
+       "id": "it:22021:2287:0:696",
+       "name": "Sinich, Enrico-Fermi-Straße",
+       "disassembledName": "Enrico-Fermi-Straße",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:2287",
+        "name": "Sinich, Enrico-Fermi-Straße",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:03:00Z",
+       "departureTimePlanned": "2026-12-03T06:03:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:03:30Z",
+       "departureTimeEstimated": "2026-12-03T06:03:30Z"
+      },
+      {
+       "id": "it:22021:489:0:694",
+       "name": "HWZ Sinich Nord",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:489",
+        "name": "HWZ Sinich Nord",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:03:00Z",
+       "departureTimePlanned": "2026-12-03T06:03:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:03:30Z",
+       "departureTimeEstimated": "2026-12-03T06:03:30Z"
+      },
+      {
+       "id": "it:22021:2292:0:776",
+       "name": "Raut",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:2292",
+        "name": "Raut",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:05:00Z",
+       "departureTimePlanned": "2026-12-03T06:05:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:05:30Z",
+       "departureTimeEstimated": "2026-12-03T06:05:30Z"
+      },
+      {
+       "id": "it:22021:487:0:777",
+       "name": "Burgstall, Pfefferleweg",
+       "disassembledName": "Pfefferleweg",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:487",
+        "name": "Burgstall, Pfefferleweg",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:06:00Z",
+       "departureTimePlanned": "2026-12-03T06:06:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:06:30Z",
+       "departureTimeEstimated": "2026-12-03T06:06:30Z"
+      },
+      {
+       "id": "it:22021:486:0:476",
+       "name": "Burgstall, Tourismusbüro",
+       "disassembledName": "Tourismusbüro",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:486",
+        "name": "Burgstall, Tourismusbüro",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:07:00Z",
+       "departureTimePlanned": "2026-12-03T06:07:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:07:30Z",
+       "departureTimeEstimated": "2026-12-03T06:07:30Z"
+      },
+      {
+       "id": "it:22021:485:0:907",
+       "name": "Burgstall, Prantlweg",
+       "disassembledName": "Prantlweg",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:485",
+        "name": "Burgstall, Prantlweg",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:08:00Z",
+       "departureTimePlanned": "2026-12-03T06:08:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:08:30Z",
+       "departureTimeEstimated": "2026-12-03T06:08:30Z"
+      },
+      {
+       "id": "it:22021:484:0:477",
+       "name": "Burgstall, Seilbahn Vöran",
+       "disassembledName": "Seilbahn Vöran",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:484",
+        "name": "Burgstall, Seilbahn Vöran",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:09:00Z",
+       "departureTimePlanned": "2026-12-03T06:09:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:09:30Z",
+       "departureTimeEstimated": "2026-12-03T06:09:30Z"
+      },
+      {
+       "id": "it:22021:483:0:9731",
+       "name": "Gewerbezone Winkelau",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:483",
+        "name": "Gewerbezone Winkelau",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:10:00Z",
+       "departureTimePlanned": "2026-12-03T06:10:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:10:30Z",
+       "departureTimeEstimated": "2026-12-03T06:10:30Z"
+      },
+      {
+       "id": "it:22021:482:0:478",
+       "name": "Gargazon, Dorf",
+       "disassembledName": "Dorf",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:482",
+        "name": "Gargazon, Dorf",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:12:00Z",
+       "departureTimePlanned": "2026-12-03T06:12:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:12:30Z",
+       "departureTimeEstimated": "2026-12-03T06:12:30Z"
+      },
+      {
+       "id": "it:22021:481:0:479",
+       "name": "Waldweg",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:481",
+        "name": "Waldweg",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:13:00Z",
+       "departureTimePlanned": "2026-12-03T06:13:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:13:30Z",
+       "departureTimeEstimated": "2026-12-03T06:13:30Z"
+      },
+      {
+       "id": "it:22021:480:0:9729",
+       "name": "Berghütten",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:480",
+        "name": "Berghütten",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:14:00Z",
+       "departureTimePlanned": "2026-12-03T06:14:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:14:30Z",
+       "departureTimeEstimated": "2026-12-03T06:14:30Z"
+      },
+      {
+       "id": "it:22021:479:0:1349",
+       "name": "Vilpian, Camping",
+       "disassembledName": "Camping",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:479",
+        "name": "Vilpian, Camping",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:15:00Z",
+       "departureTimePlanned": "2026-12-03T06:15:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:15:30Z",
+       "departureTimeEstimated": "2026-12-03T06:15:30Z"
+      },
+      {
+       "id": "it:22021:477:0:9726",
+       "name": "Vilpian, Dorf-Seilbahn Mölten",
+       "disassembledName": "Dorf-Seilbahn Mölten",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:3056",
+        "name": "Vilpian, Dorf-Seilbahn Mölten",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:16:00Z",
+       "departureTimePlanned": "2026-12-03T06:18:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:16:30Z",
+       "departureTimeEstimated": "2026-12-03T06:18:00Z"
+      },
+      {
+       "id": "it:22021:476:0:9723",
+       "name": "Vilpian, Bachau",
+       "disassembledName": "Bachau",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:476",
+        "name": "Vilpian, Bachau",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:20:00Z",
+       "departureTimePlanned": "2026-12-03T06:20:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:20:00Z",
+       "departureTimeEstimated": "2026-12-03T06:20:00Z"
+      },
+      {
+       "id": "it:22021:475:0:9721",
+       "name": "Schlemmer",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:475",
+        "name": "Schlemmer",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:21:00Z",
+       "departureTimePlanned": "2026-12-03T06:21:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:21:00Z",
+       "departureTimeEstimated": "2026-12-03T06:21:00Z"
+      },
+      {
+       "id": "it:22021:474:0:9719",
+       "name": "Rauhenbühel",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:474",
+        "name": "Rauhenbühel",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:22:00Z",
+       "departureTimePlanned": "2026-12-03T06:22:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:22:00Z",
+       "departureTimeEstimated": "2026-12-03T06:22:00Z"
+      },
+      {
+       "id": "it:22021:473:0:9717",
+       "name": "Terlan, Unterkreuth",
+       "disassembledName": "Unterkreuth",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:473",
+        "name": "Terlan, Unterkreuth",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:23:00Z",
+       "departureTimePlanned": "2026-12-03T06:23:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:23:00Z",
+       "departureTimeEstimated": "2026-12-03T06:23:00Z"
+      },
+      {
+       "id": "it:22021:2503:0:9715",
+       "name": "Terlan, Schulen",
+       "disassembledName": "Schulen",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:2503",
+        "name": "Terlan, Schulen",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:25:00Z",
+       "departureTimePlanned": "2026-12-03T06:25:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:25:00Z",
+       "departureTimeEstimated": "2026-12-03T06:25:00Z"
+      },
+      {
+       "id": "it:22021:455:0:9713",
+       "name": "Klaus",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:455",
+        "name": "Klaus",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:27:00Z",
+       "departureTimePlanned": "2026-12-03T06:27:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:27:00Z",
+       "departureTimeEstimated": "2026-12-03T06:27:00Z"
+      },
+      {
+       "id": "it:22021:456:0:9733",
+       "name": "Gewerbezone Enzenberg",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:456",
+        "name": "Gewerbezone Enzenberg",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:28:00Z",
+       "departureTimePlanned": "2026-12-03T06:28:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:28:00Z",
+       "departureTimeEstimated": "2026-12-03T06:28:00Z"
+      },
+      {
+       "id": "it:22021:457:0:9709",
+       "name": "Siebeneich, Schule",
+       "disassembledName": "Schule",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:457",
+        "name": "Siebeneich, Schule",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:29:00Z",
+       "departureTimePlanned": "2026-12-03T06:29:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:29:00Z",
+       "departureTimeEstimated": "2026-12-03T06:29:00Z"
+      },
+      {
+       "id": "it:22021:1714:0:2007",
+       "name": "Siebeneich, Steurerweg",
+       "disassembledName": "Steurerweg",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:1714",
+        "name": "Siebeneich, Steurerweg",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:30:00Z",
+       "departureTimePlanned": "2026-12-03T06:30:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:30:00Z",
+       "departureTimeEstimated": "2026-12-03T06:30:00Z"
+      },
+      {
+       "id": "it:22021:459:0:9707",
+       "name": "Kaktussiedlung",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:459",
+        "name": "Kaktussiedlung",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:31:00Z",
+       "departureTimePlanned": "2026-12-03T06:31:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:31:00Z",
+       "departureTimeEstimated": "2026-12-03T06:31:00Z"
+      },
+      {
+       "id": "it:22021:460:0:9705",
+       "name": "Schwefelbad",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:460",
+        "name": "Schwefelbad",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:32:00Z",
+       "departureTimePlanned": "2026-12-03T06:32:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:32:00Z",
+       "departureTimeEstimated": "2026-12-03T06:32:00Z"
+      },
+      {
+       "id": "it:22021:461:0:9703",
+       "name": "Meraner Straße Camping",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:461",
+        "name": "Meraner Straße Camping",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:32:00Z",
+       "departureTimePlanned": "2026-12-03T06:32:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:32:00Z",
+       "departureTimeEstimated": "2026-12-03T06:32:00Z"
+      },
+      {
+       "id": "it:22021:462:0:9701",
+       "name": "Meraner Straße Pircher",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:462",
+        "name": "Meraner Straße Pircher",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:33:00Z",
+       "departureTimePlanned": "2026-12-03T06:33:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:33:00Z",
+       "departureTimeEstimated": "2026-12-03T06:33:00Z"
+      },
+      {
+       "id": "it:22021:472:0:855",
+       "name": "Bozen, Meraner Kreuzung",
+       "disassembledName": "Meraner Kreuzung",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:472",
+        "name": "Bozen, Meraner Kreuzung",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:35:00Z",
+       "departureTimePlanned": "2026-12-03T06:35:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:35:00Z",
+       "departureTimeEstimated": "2026-12-03T06:35:00Z"
+      },
+      {
+       "id": "it:22021:2202:0:5324",
+       "name": "Bozen, Feuerwehr",
+       "disassembledName": "Feuerwehr",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:2202",
+        "name": "Bozen, Feuerwehr",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:37:00Z",
+       "departureTimePlanned": "2026-12-03T06:37:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:37:00Z",
+       "departureTimeEstimated": "2026-12-03T06:37:00Z"
+      },
+      {
+       "id": "it:22021:471:0:5148",
+       "name": "Bozen, Sorrentstraße",
+       "disassembledName": "Sorrentstraße",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:471",
+        "name": "Bozen, Sorrentstraße",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:38:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:38:00Z"
+      }
+     ]
+    },
+    {
+     "duration": 480,
+     "isRealtimeControlled": true,
+     "realtimeStatus": [
+      "MONITORED"
+     ],
+     "origin": {
+      "id": "it:22021:471:0:5148",
+      "name": "Bozen, Sorrentstraße",
+      "disassembledName": "Sorrentstraße",
+      "type": "platform",
+      "parent": {
+       "id": "it:22021:471",
+       "name": "Bozen, Sorrentstraße",
+       "type": "stop"
+      },
+      "departureTimePlanned": "2026-12-03T06:40:00Z",
+      "departureTimeEstimated": "2026-12-03T06:40:00Z",
+      "properties": {}
+     },
+     "destination": {
+      "id": "it:22021:468:1:5352",
+      "name": "Bozen, Bahnhof Bozen",
+      "disassembledName": "B",
+      "type": "platform",
+      "parent": {
+       "id": "it:22021:468",
+       "name": "Bozen, Bahnhof Bozen",
+       "type": "stop"
+      },
+      "arrivalTimePlanned": "2026-12-03T06:48:00Z",
+      "arrivalTimeEstimated": "2026-12-03T06:48:00Z",
+      "properties": {
+       "platformName": "B",
+       "plannedPlatformName": "B"
+      }
+     },
+     "transportation": {
+      "id": "apb:80131: :H:26a",
+      "name": "Bus 131",
+      "disassembledName": "131",
+      "number": "131",
+      "product": {
+       "id": 20,
+       "class": 6,
+       "name": "Bus",
+       "iconId": 3
+      },
+      "destination": {
+       "id": "66002083",
+       "name": "Bozen Rittner Seilbahn",
+       "type": "stop"
+      }
+     },
+     "stopSequence": [
+      {
+       "id": "it:22021:471:0:5148",
+       "name": "Bozen, Sorrentstraße",
+       "disassembledName": "Sorrentstraße",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:471",
+        "name": "Bozen, Sorrentstraße",
+        "type": "stop"
+       },
+       "properties": {},
+       "departureTimePlanned": "2026-12-03T06:40:00Z",
+       "departureTimeEstimated": "2026-12-03T06:40:00Z"
+      },
+      {
+       "id": "it:22021:470:0:5144",
+       "name": "Bozen, Hadrianplatz",
+       "disassembledName": "Hadrianplatz",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:470",
+        "name": "Bozen, Hadrianplatz",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:42:00Z",
+       "departureTimePlanned": "2026-12-03T06:42:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:42:00Z",
+       "departureTimeEstimated": "2026-12-03T06:42:00Z"
+      },
+      {
+       "id": "it:22021:2164:0:2760",
+       "name": "Bozen, Eurac",
+       "disassembledName": "Eurac",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:2164",
+        "name": "Bozen, Eurac",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:45:00Z",
+       "departureTimePlanned": "2026-12-03T06:45:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:45:00Z",
+       "departureTimeEstimated": "2026-12-03T06:45:00Z"
+      },
+      {
+       "id": "it:22021:2163:0:5309",
+       "name": "Bozen, Verdiplatz",
+       "disassembledName": "Verdiplatz",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:2163",
+        "name": "Bozen, Verdiplatz",
+        "type": "stop"
+       },
+       "properties": {},
+       "arrivalTimePlanned": "2026-12-03T06:47:00Z",
+       "departureTimePlanned": "2026-12-03T06:47:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:47:00Z",
+       "departureTimeEstimated": "2026-12-03T06:47:00Z"
+      },
+      {
+       "id": "it:22021:468:1:5352",
+       "name": "Bozen, Bahnhof Bozen",
+       "disassembledName": "B",
+       "type": "platform",
+       "parent": {
+        "id": "it:22021:468",
+        "name": "Bozen, Bahnhof Bozen",
+        "type": "stop"
+       },
+       "properties": {
+        "platformName": "B",
+        "plannedPlatformName": "B"
+       },
+       "arrivalTimePlanned": "2026-12-03T06:48:00Z",
+       "arrivalTimeEstimated": "2026-12-03T06:48:00Z"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

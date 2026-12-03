@@ -14,6 +14,11 @@ struct HomeView: View {
             if model.dataStatus is TimetableStoreStatusMissing { offlineSection }
             if s.from == nil {
                 emptyState
+            } else if s.needsDestination {
+                // A place has no departure board: say what is missing instead of an empty list.
+                Section {
+                    Label(L("choose_destination_hint"), systemImage: "mappin.and.ellipse").foregroundStyle(.secondary)
+                }
             } else {
                 resultsSection(s)
             }
@@ -22,7 +27,7 @@ struct HomeView: View {
         .navigationTitle(L("app_name"))
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if s.from != nil {
+                if s.from != nil && s.canFavorite { // the current location cannot be saved
                     Button { model.vm.toggleFavorite() } label: {
                         Image(systemName: model.isFavorite ? "star.fill" : "star")
                     }
@@ -144,7 +149,7 @@ struct HomeView: View {
             Section(L("recent")) {
                 ForEach(model.recents, id: \.id) { st in
                     Button { model.vm.pick(target: PickTarget.from, station: st) } label: {
-                        StationRow(station: st, symbol: "clock.arrow.circlepath")
+                        StationRow(station: st, symbol: st.isPlace ? Texts.placeSymbol(st) : "clock.arrow.circlepath")
                     }
                     .foregroundStyle(.primary)
                 }
@@ -257,6 +262,7 @@ struct HomeView: View {
         let (title, body): (String, String?) = switch p {
         case .noDataOffline: (L("problem_offline_title"), L("problem_offline_body"))
         case .outOfRange: (L("problem_range_title"), L("problem_range_body"))
+        case .needsInternet: (L("problem_internet_title"), L("problem_internet_body"))
         default: (L("problem_failed_title"), nil)
         }
         return ContentUnavailableView {

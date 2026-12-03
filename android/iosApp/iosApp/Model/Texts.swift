@@ -51,6 +51,15 @@ enum Texts {
         }
     }
 
+    /// Symbol of an address or POI row; stops use their section's symbol.
+    static func placeSymbol(_ station: Station) -> String {
+        switch station.kind {
+        case .poi: return "flag"
+        case .location: return "location.circle"
+        default: return "house"
+        }
+    }
+
     /// "Platform 5" / "Track 5", or "Platform 5 (instead of 3)" when the platform changed.
     static func platform(_ mode: Mode, _ platform: String, planned: String?) -> String {
         if Bridge.shared.platformChanged(platform: platform, plannedPlatform: planned), let planned {

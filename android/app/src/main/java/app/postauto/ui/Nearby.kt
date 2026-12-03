@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.app.ActivityCompat
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.postauto.core.Station
@@ -40,19 +41,36 @@ import app.postauto.core.Station
  * cannot locate (the UI then hides the feature).
  */
 @Composable
-fun rememberLocationAction(vm: MainViewModel, pickFor: PickTarget?): (() -> Unit)? {
+fun rememberLocationAction(vm: MainViewModel, pickFor: PickTarget?): (() -> Unit)? = rememberLocationAction(
+    locate = { vm.locateWith(it, pickFor) },
+    denied = vm::locationDenied,
+    refusedBefore = { vm.nearby.value == NearbyState.Failed(NearbyState.Reason.DENIED) },
+)
+
+/** "Current location" in the picker for [target]: the same permission steps, then the position itself is picked. */
+@Composable
+fun rememberHereAction(vm: MainViewModel, target: PickTarget): (() -> Unit)? {
+    val name = stringResource(R.string.current_location)
+    return rememberLocationAction(
+        locate = { locator -> vm.pickHereWith(target, name) { locator.current()?.let { it.lat to it.lon } } },
+        denied = vm::hereDenied,
+        refusedBefore = { vm.here.value == HereState.DENIED },
+    )
+}
+
+@Composable
+private fun rememberLocationAction(locate: (Locator) -> Unit, denied: () -> Unit, refusedBefore: () -> Boolean): (() -> Unit)? {
     val locator = rememberLocator() ?: return null
     val context = LocalContext.current
     val ask = rememberLocationPermission { granted ->
-        if (granted) vm.locateWith(locator, pickFor) else vm.locationDenied()
+        if (granted) locate(locator) else denied()
     }
     return {
-        val refusedBefore = vm.nearby.value == NearbyState.Failed(NearbyState.Reason.DENIED)
         val rationale = context.findActivity()?.let { a ->
             AndroidLocator.PERMISSIONS.any { ActivityCompat.shouldShowRequestPermissionRationale(a, it) }
         } ?: false
-        when (locationStep(locator.hasPermission(), canAsk = !refusedBefore || rationale)) {
-            LocationStep.LOCATE -> vm.locateWith(locator, pickFor)
+        when (locationStep(locator.hasPermission(), canAsk = !refusedBefore() || rationale)) {
+            LocationStep.LOCATE -> locate(locator)
             LocationStep.ASK -> ask()
             LocationStep.OPEN_SETTINGS -> context.startActivity(
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
@@ -107,8 +125,21 @@ fun LazyListScope.nearbyItems(
     }
 }
 
+/** "Current location" at the top of the stop picker; its state shows locating or why it failed. */
+fun LazyListScope.hereItem(state: HereState, onClick: (() -> Unit)?) {
+    if (onClick == null) return
+    item(key = "here") {
+        when (state) {
+            HereState.LOCATING -> ActionRow(stringResource(R.string.nearby_locating), busy = true, icon = AppIcons.MyLocation)
+            HereState.NO_LOCATION -> ActionRow(nearbyProblemText(NearbyState.Reason.NO_LOCATION), onClick = onClick, icon = AppIcons.MyLocation)
+            HereState.DENIED -> ActionRow(nearbyProblemText(NearbyState.Reason.DENIED), onClick = onClick, icon = AppIcons.MyLocation)
+            HereState.IDLE -> ActionRow(stringResource(R.string.current_location), onClick = onClick, icon = AppIcons.MyLocation)
+        }
+    }
+}
+
 @Composable
-private fun ActionRow(text: String, busy: Boolean = false, onClick: (() -> Unit)? = null) {
+private fun ActionRow(text: String, busy: Boolean = false, onClick: (() -> Unit)? = null, icon: ImageVector = Icons.Default.Place) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -120,7 +151,7 @@ private fun ActionRow(text: String, busy: Boolean = false, onClick: (() -> Unit)
             if (busy) {
                 CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             } else {
-                Icon(Icons.Default.Place, null, tint = MaterialTheme.colorScheme.primary)
+                Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
             }
         }
         Spacer(Modifier.width(16.dp))

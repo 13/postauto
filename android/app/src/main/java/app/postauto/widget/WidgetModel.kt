@@ -50,6 +50,10 @@ data class WidgetTarget(
     }
 }
 
+/** The automatic choice: the first favourite the widget can show, or else the last search if it can. */
+internal fun automaticTarget(favorites: List<Favorite>, lastSearch: Favorite?): WidgetTarget? =
+    (favorites.firstOrNull { it.fitsWidget } ?: lastSearch?.takeIf { it.fitsWidget })?.let(WidgetTarget::of)
+
 /** The widget rows of a departure board for [t]: filtered like the app's board (shared filter), at most [WidgetTarget.ROWS]. */
 internal fun departureRows(t: WidgetTarget, departures: List<Departure>): List<WidgetRow> =
     filterDepartures(departures, t.lines).take(WidgetTarget.ROWS).map {

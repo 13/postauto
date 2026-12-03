@@ -8,13 +8,39 @@ enum class Mode { BUS, TRAIN, CABLEWAY, WALK, OTHER }
 
 enum class Source { LIVE, OFFLINE }
 
-/** A station = all stop points sharing the id prefix `it:22021:<n>` (same id in GTFS and EFA). */
+/** What a [Station] stands for: a stop, or a place that only the live planner (EFA) can route from or to. */
+enum class PlaceKind { STOP, ADDRESS, POI, LOCATION }
+
+/**
+ * A station = all stop points sharing the id prefix `it:22021:<n>` (same id in GTFS and EFA). Also an address or POI
+ * ([kind], id = EFA's id) or the current location (id = [hereId], built from [lat]/[lon]).
+ */
 data class Station(
     val id: String,
     val name: String,
     val altName: String = "",
     val locality: String = "",
-)
+    val kind: PlaceKind = PlaceKind.STOP,
+    val lat: Double? = null,
+    val lon: Double? = null,
+) {
+    /** Not a stop: no departure board, no offline timetable, connections from EFA only. */
+    val isPlace: Boolean get() = kind != PlaceKind.STOP
+
+    companion object {
+        /** The current location as a place named [name] (the UI's "Current location"); never saved. */
+        fun here(lat: Double, lon: Double, name: String) =
+            Station(hereId(lat, lon), name, kind = PlaceKind.LOCATION, lat = lat, lon = lon)
+
+        /**
+         * EFA's coordinate input (`type=coord`), longitude first; 5 decimals ≈ 1 m. Used as the id so the request
+         * needs nothing but the id, like every other end of a trip request.
+         */
+        fun hereId(lat: Double, lon: Double) = "coord:${round5(lon)}:${round5(lat)}:WGS84[dd.ddddd]"
+
+        private fun round5(v: Double) = (kotlin.math.round(v * 100_000) / 100_000).toString()
+    }
+}
 
 data class StopTime(
     val stationId: String?,

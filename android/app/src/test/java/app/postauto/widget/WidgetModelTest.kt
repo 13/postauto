@@ -2,6 +2,7 @@ package app.postauto.widget
 
 import app.postauto.core.Departure
 import app.postauto.core.Mode
+import app.postauto.core.PlaceKind
 import app.postauto.core.Station
 import app.postauto.core.plusMinutes
 import app.postauto.data.Favorite
@@ -163,5 +164,16 @@ class WidgetModelTest {
         assertEquals(16, departureRows(unfiltered, deps).size)
         // Connections are not filtered.
         assertTrue(WidgetTarget.of(Favorite(a, Station("b", "B"), setOf("x|y"))).lines.isEmpty())
+    }
+
+    @Test
+    fun automaticChoiceSkipsPlaces() {
+        val a = Station("a", "A")
+        val b = Station("b", "B")
+        val address = Station("streetID:1", "Meran, Rennweg 10", kind = PlaceKind.ADDRESS, lat = 46.67, lon = 11.16)
+        assertEquals("b|", automaticTarget(listOf(Favorite(address, a), Favorite(a, address), Favorite(b, null)), null)?.key)
+        assertEquals("a|b", automaticTarget(listOf(Favorite(address, b)), Favorite(a, b))?.key)
+        assertNull(automaticTarget(listOf(Favorite(address, b)), Favorite(address, a)))
+        assertNull(automaticTarget(emptyList(), null))
     }
 }

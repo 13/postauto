@@ -35,7 +35,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalDateTime
 
-enum class Problem { NO_DATA_OFFLINE, OUT_OF_RANGE, FAILED }
+/** NEEDS_INTERNET: an address, POI or the current location is From or To, and live data could not be had. */
+enum class Problem { NO_DATA_OFFLINE, OUT_OF_RANGE, FAILED, NEEDS_INTERNET }
+
+/** "Current location" in the stop picker: locating, or why it could not. */
+enum class HereState { IDLE, LOCATING, NO_LOCATION, DENIED }
 
 enum class PickTarget { FROM, TO }
 
@@ -81,6 +85,15 @@ data class UiState(
 
     /** The filter chips of a departure board; none for connections. */
     val lineChips: List<LineChip> get() = if (to == null) app.postauto.presentation.lineChips(departures, lines) else emptyList()
+
+    /** From is a place, which has no departure board: nothing loads until a destination is chosen (the UI says so). */
+    val needsDestination: Boolean get() = from?.isPlace == true && to == null
+
+    /** Connections with a place at either end come from EFA only. */
+    val hasPlace: Boolean get() = from?.isPlace == true || to?.isPlace == true
+
+    /** The current location cannot be a favourite (the UI hides the star). */
+    val canFavorite: Boolean get() = from != null && from.kind != PlaceKind.LOCATION && to?.kind != PlaceKind.LOCATION
 }
 
 /** What the details sheet shows. [vehicles]: where the vehicle of a ride leg is now, by index into [legs]. */
@@ -161,6 +174,8 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
 
     // ---------------------------------------------------------------- navigation
     fun open(screen: Screen) {
+        // A failed "Current location" from an earlier visit is not shown again; tapping retries anyway.
+        if (screen is Screen.Picker && _here.value != HereState.LOCATING) _here.value = HereState.IDLE
         _screen.value = screen
     }
 
@@ -236,6 +251,48 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         _nearby.value = NearbyState.Failed(NearbyState.Reason.DENIED)
     }
 
+    private val _here = MutableStateFlow(HereState.IDLE)
+    val here: StateFlow<HereState> = _here.asStateFlow()
+
+    /** "Current location" tapped and permission granted: false while a lookup is already running (like [locationRequested]). */
+    fun hereRequested(): Boolean {
+        if (_here.value == HereState.LOCATING) return false
+        _here.value = HereState.LOCATING
+        return true
+    }
+
+    /**
+     * The position for "Current location", picked as [target] under [name] (the UI's localized label). Only while that
+     * picker is still open: a late fix must not change the search after the user went elsewhere.
+     */
+    fun hereFound(target: PickTarget, lat: Double, lon: Double, name: String) {
+        _here.value = HereState.IDLE
+        if (_screen.value == Screen.Picker(target)) pick(target, Station.here(lat, lon, name))
+    }
+
+    fun hereUnavailable() {
+        _here.value = HereState.NO_LOCATION
+    }
+
+    fun hereDenied() {
+        _here.value = HereState.DENIED
+    }
+
+    /** For Kotlin UIs: [fix] in the view model's scope, then [hereFound] or [hereUnavailable]. Ignored while one runs. */
+    fun pickHereWith(target: PickTarget, name: String, fix: suspend () -> Pair<Double, Double>?) {
+        if (!hereRequested()) return
+        viewModelScope.launch {
+            val p = try {
+                fix()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (p == null) hereUnavailable() else hereFound(target, p.first, p.second, name)
+        }
+    }
+
     fun pick(target: PickTarget, station: Station) {
         prefs.addRecent(station)
         _state.update {
@@ -283,6 +340,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     /** A new favourite keeps the board's line filter (connections are not filtered). */
     fun toggleFavorite() {
         val s = _state.value
+        if (!s.canFavorite) return
         s.from?.let { prefs.toggleFavorite(it, s.to, if (s.to == null) s.lines else emptySet()) }
         refreshWidgets()
     }
@@ -301,7 +359,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         if (prefs.isFavorite(from, s.to)) {
             prefs.setFavoriteLines(from, s.to, lines)
             refreshWidgets()
-        } else if (prefs.favorites.value.isEmpty()) {
+        } else if (prefs.favorites.value.none { it.fitsWidget }) {
             refreshWidgets() // the widget shows the last search
         }
     }
@@ -317,7 +375,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     private fun searchChanged() {
         val s = _state.value
         prefs.lastSearch = s.from?.let { Favorite(it, s.to, s.lines) }
-        if (prefs.favorites.value.isEmpty()) refreshWidgets()
+        if (prefs.favorites.value.none { it.fitsWidget }) refreshWidgets() // the widget shows the last search
         _state.update {
             it.copy(
                 arriveBy = it.arriveBy && it.time != null && it.to != null, // e.g. the destination was cleared
@@ -329,6 +387,9 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
 
     suspend fun search(q: String): List<Station> = repo.search(q)
 
+    /** Addresses and POIs (EFA, online only) for the picker's second section; empty on any problem. */
+    suspend fun searchPlaces(q: String): List<Station> = repo.searchPlaces(q)
+
     /** A stop-level service alert active now for this station (stop picker rows). */
     fun stationAlert(id: String): Alert? = repo.stationAlert(id)
 
@@ -338,7 +399,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     /** Background refresh while the screen is visible and showing "now". */
     fun autoRefresh() {
         val s = _state.value
-        if (s.time == null && s.from != null && !s.loading && !s.loadingMore && !s.loadingEarlier) load(silent = true)
+        if (s.time == null && s.from != null && !s.needsDestination && !s.loading && !s.loadingMore && !s.loadingEarlier) load(silent = true)
     }
 
     private fun departureKey(d: Departure): Any = d.planned to d.line + d.destination
@@ -406,6 +467,10 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         if (!silent) earlierLoaded = false
         _state.update { it.copy(loadingMore = false, loadingEarlier = false) }
         val generation = ++loadGeneration
+        if (s.needsDestination) {
+            _state.update { it.copy(loading = false, liveLoading = false) }
+            return
+        }
         loadJob = viewModelScope.launch {
             if (!silent) _state.update { it.copy(loading = true) }
             try {
@@ -423,7 +488,17 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
                 // The last board published by this load, i.e. the one on screen when it ends.
                 var shownDepartures: List<Departure>? = null
                 var shownConnections: List<Connection>? = null
-                val outcome = if (to == null) {
+                val outcome = if (to != null && s.hasPlace) {
+                    // EFA only: the "timetable phase" fails at once, so offline or a failed request ends in NEEDS_INTERNET.
+                    loadTwoPhase(
+                        liveOnScreen, repo.isOnline(),
+                        offline = { throw NoDataException.NeedsInternet() },
+                        live = { repo.liveConnections(from.id, to.id, s.time, s.arriveBy) },
+                        publish = { shownConnections = publishConnections(it, silent) },
+                        liveStarted = { _state.update { it.copy(liveLoading = true) } },
+                        isEmpty = { it.items.isEmpty() },
+                    )
+                } else if (to == null) {
                     loadTwoPhase(
                         liveOnScreen, repo.isOnline(),
                         // "Now": delays downloaded by a recent refresh are applied at once (no download), so they don't flicker away.
@@ -462,6 +537,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
                             problem = when (outcome.offlineError) {
                                 is NoDataException.Offline -> Problem.NO_DATA_OFFLINE
                                 is NoDataException.OutOfRange -> Problem.OUT_OF_RANGE
+                                is NoDataException.NeedsInternet -> Problem.NEEDS_INTERNET
                                 else -> Problem.FAILED
                             },
                         )
@@ -506,7 +582,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
                         val more = (if (s.source == Source.OFFLINE) repo.offlineDepartures(from.id, after) else repo.departures(from.id, after)).items
                         _state.update { st -> if (!current(st)) st else st.copy(departures = merge(st.departures, more, ::departureKey)) }
                     } else {
-                        val more = (if (s.source == Source.OFFLINE) repo.offlineConnections(from.id, s.to.id, after) else repo.connections(from.id, s.to.id, after)).items
+                        val more = (if (s.source == Source.OFFLINE) repo.offlineConnections(from.id, s.to.id, after) else repo.connections(from.id, s.to.id, after, liveOnly = s.hasPlace)).items
                         _state.update { st -> if (!current(st)) st else st.copy(connections = merge(st.connections, more, ::connectionKey)) }
                     }
                 }
@@ -544,7 +620,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
                         _state.update { st -> if (!current(st)) st else st.copy(departures = prepend(more, st.departures, ::departureKey)) }
                     } else {
                         val by = firstArrival!!
-                        val board = if (offline) repo.offlineConnections(from.id, s.to.id, by, arriveBy = true) else repo.connections(from.id, s.to.id, by, arriveBy = true)
+                        val board = if (offline) repo.offlineConnections(from.id, s.to.id, by, arriveBy = true) else repo.connections(from.id, s.to.id, by, arriveBy = true, liveOnly = s.hasPlace)
                         val more = board.items.filter { c -> c.departure.planned.let { it != null && it < firstConnection!! } }
                         _state.update { st -> if (!current(st)) st else st.copy(connections = prepend(more, st.connections, ::connectionKey)) }
                     }

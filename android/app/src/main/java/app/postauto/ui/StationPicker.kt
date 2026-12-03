@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.HorizontalDivider
@@ -58,6 +59,9 @@ import kotlinx.coroutines.delay
 fun StationPickerScreen(vm: MainViewModel, target: PickTarget) {
     var q by rememberSaveable { mutableStateOf("") }
     var results by remember { mutableStateOf(emptyList<Station>()) }
+    var places by remember { mutableStateOf(emptyList<Station>()) }
+    val here by vm.here.collectAsStateWithLifecycle()
+    val hereAction = rememberHereAction(vm, target)
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val recents by vm.recents.collectAsStateWithLifecycle()
     val nearby by vm.nearby.collectAsStateWithLifecycle()
@@ -78,6 +82,15 @@ fun StationPickerScreen(vm: MainViewModel, target: PickTarget) {
             results = vm.search(q)
         }
     }
+    // Addresses and places (EFA, online): their own, slower request. A new query cancels the old one with this effect.
+    LaunchedEffect(q) {
+        if (q.isBlank()) {
+            places = emptyList()
+        } else {
+            delay(350)
+            places = vm.searchPlaces(q)
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -92,7 +105,7 @@ fun StationPickerScreen(vm: MainViewModel, target: PickTarget) {
                         },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { results.firstOrNull()?.let { vm.pick(target, it) } }),
+                        keyboardActions = KeyboardActions(onSearch = { (results.firstOrNull() ?: places.firstOrNull())?.let { vm.pick(target, it) } }),
                         trailingIcon = {
                             if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Default.Clear, stringResource(R.string.clear)) }
                         },
@@ -110,6 +123,7 @@ fun StationPickerScreen(vm: MainViewModel, target: PickTarget) {
     ) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize().imePadding()) {
             if (q.isBlank()) {
+                hereItem(here, hereAction)
                 nearbyItems(nearby, locate, alertOf = { pickerAlert(vm, it) }) { vm.pick(target, it) }
                 val favStations = favorites.flatMap { listOfNotNull(it.from, it.to) }.distinctBy { it.id }
                 if (favStations.isNotEmpty()) {
@@ -118,7 +132,7 @@ fun StationPickerScreen(vm: MainViewModel, target: PickTarget) {
                 }
                 if (recents.isNotEmpty()) {
                     item { SectionTitle(stringResource(R.string.recent)) }
-                    items(recents, key = { "r" + it.id }) { StationRow(it, AppIcons.History, alert = pickerAlert(vm, it)) { vm.pick(target, it) } }
+                    items(recents, key = { "r" + it.id }) { StationRow(it, if (it.isPlace) placeIcon(it) else AppIcons.History, alert = pickerAlert(vm, it)) { vm.pick(target, it) } }
                 }
                 if (favStations.isEmpty() && recents.isEmpty()) {
                     item {
@@ -131,7 +145,11 @@ fun StationPickerScreen(vm: MainViewModel, target: PickTarget) {
                 }
             } else {
                 items(results, key = { it.id }) { StationRow(it, Icons.Default.Place, alert = pickerAlert(vm, it)) { vm.pick(target, it) } }
-                if (results.isEmpty()) {
+                if (places.isNotEmpty()) {
+                    item { SectionTitle(stringResource(R.string.places_section)) }
+                    items(places, key = { "p" + it.id }) { StationRow(it, placeIcon(it)) { vm.pick(target, it) } }
+                }
+                if (results.isEmpty() && places.isEmpty()) {
                     item {
                         Text(stringResource(R.string.no_stop_found), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
                     }
@@ -141,9 +159,17 @@ fun StationPickerScreen(vm: MainViewModel, target: PickTarget) {
     }
 }
 
+/** Icon of an address or POI row (stops use their section's icon). */
+fun placeIcon(station: Station): ImageVector = when (station.kind) {
+    PlaceKind.POI -> AppIcons.Flag
+    PlaceKind.LOCATION -> AppIcons.MyLocation
+    else -> Icons.Default.Home
+}
+
 /** "⚠ <title>" (+ " · until <date>") for a stop-level service alert, in the app's language. */
 @Composable
 private fun pickerAlert(vm: MainViewModel, station: Station): String? {
+    if (station.isPlace) return null
     val now by vm.now.collectAsStateWithLifecycle()
     val language = LocalLocale.current.platformLocale.language
     val alert = vm.stationAlert(station.id) ?: return null

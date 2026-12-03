@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import io.ktor.client.HttpClient
 import io.ktor.client.request.prepareGet
@@ -34,22 +35,52 @@ class EfaClient(
         return EfaParser.parseDepartureResponse(body, stationId)
     }
 
-    /** With [arriveBy], [at] is the latest arrival instead of the earliest departure. */
+    /**
+     * With [arriveBy], [at] is the latest arrival instead of the earliest departure. An end is a stop or EFA place id
+     * (`type=any`) or a [Station.hereId] coordinate (`type=coord`).
+     */
     suspend fun connections(fromId: String, toId: String, at: LocalDateTime?, count: Int = 6, arriveBy: Boolean = false): Live<Connection> {
-        val p = mutableMapOf(
-            "outputFormat" to "rapidJSON", "type_origin" to "any", "name_origin" to fromId,
-            "type_destination" to "any", "name_destination" to toId, "itdTripDateTimeDepArr" to if (arriveBy) "arr" else "dep",
-            "useRealtime" to "1", "calcNumberOfTrips" to count.toString(), "language" to language,
-        )
+        val p = tripParams(fromId, toId, arriveBy).toMutableMap()
+        p += mapOf("useRealtime" to "1", "calcNumberOfTrips" to count.toString(), "language" to language)
         at?.let { p += dateParams(it) }
         val body = get("XML_TRIP_REQUEST2", p)
         return EfaParser.parseConnectionResponse(body)
+    }
+
+    /** Addresses and POIs matching [q] (stop finder); stops are left out, the offline index has them. */
+    suspend fun places(q: String, limit: Int = 20): List<Station> {
+        val body = get(
+            "XML_STOPFINDER_REQUEST",
+            mapOf(
+                "outputFormat" to "rapidJSON", "type_sf" to "any", "name_sf" to q, "anyObjFilter_sf" to "0",
+                "anyMaxSizeHitList" to limit.toString(), "coordOutputFormat" to "WGS84[dd.ddddd]", "language" to language,
+            ),
+        )
+        return EfaParser.places(body)
     }
 
     private fun dateParams(t: LocalDateTime) = mapOf(
         "itdDate" to t.date.basicIso(),
         "itdTime" to t.hm().replace(":", ""),
     )
+
+    companion object {
+        /** The origin/destination parameters of a trip request. */
+        fun tripParams(fromId: String, toId: String, arriveBy: Boolean): Map<String, String> {
+            val (ot, on) = point(fromId)
+            val (dt, dn) = point(toId)
+            return mapOf(
+                "outputFormat" to "rapidJSON", "type_origin" to ot, "name_origin" to on,
+                "type_destination" to dt, "name_destination" to dn, "itdTripDateTimeDepArr" to if (arriveBy) "arr" else "dep",
+            )
+        }
+
+        /** EFA type and name of one end: "lon:lat:WGS84[dd.ddddd]" for a coordinate, else the id as is. */
+        private fun point(id: String): Pair<String, String> =
+            if (id.startsWith(COORD)) "coord" to id.removePrefix(COORD) else "any" to id
+
+        private const val COORD = "coord:"
+    }
 
     private suspend fun get(endpoint: String, params: Map<String, String>): String {
         // prepareGet + execute streams the body; a plain get() would first save all of it in memory.
@@ -167,13 +198,19 @@ object EfaParser {
         return merged.map { (k, lines) -> Notice(k.first.ifEmpty { k.second.lineSequence().first() }, k.second, lines.toList()) }
     }
 
+    /** Location types that are not stops: a journey from an address starts and ends with a walk to/from one. */
+    private val placeTypes = setOf("address", "singlehouse", "street", "poi", "crossing", "locality", "suburb", "coord")
+
     private fun stopTime(o: JsonElement?): StopTime {
         val id = o.str("id")
         val parentId = o.obj("parent").str("id")
         val platform = platform(o)
+        val place = o.str("type") in placeTypes
         return StopTime(
-            stationId = (parentId?.takeIf { it.startsWith("it:") || it.startsWith("at:") } ?: id)?.let(::stationOf),
-            name = o.obj("parent").str("name") ?: o.str("name").orEmpty(),
+            // An address id ("streetID:…", "coord:…") cut like a stop id would look like a (nonexistent) station.
+            stationId = if (place) null else (parentId?.takeIf { it.startsWith("it:") || it.startsWith("at:") } ?: id)?.let(::stationOf),
+            // A stop point's own name is its platform; an address's parent is only the town.
+            name = (if (place) null else o.obj("parent").str("name")) ?: o.str("name").orEmpty(),
             arrPlanned = time(o.str("arrivalTimePlanned")),
             arrEstimated = time(o.str("arrivalTimeEstimated")),
             depPlanned = time(o.str("departureTimePlanned")),
@@ -184,6 +221,36 @@ object EfaParser {
     }
 
     fun connections(body: String): List<Connection> = connections(json.parseToJsonElement(body))
+
+    /**
+     * Stop finder results that are addresses or POIs, best match first. Stops are skipped (the offline index covers
+     * them, with our names), as are towns and districts and results without an id or coordinates.
+     */
+    fun places(body: String): List<Station> {
+        val root = json.parseToJsonElement(body)
+        return root.arr("locations").orEmpty()
+            .sortedByDescending { it.int("matchQuality") ?: 0 }
+            .mapNotNull { l ->
+                val kind = when (l.str("type")) {
+                    "singlehouse", "street", "address", "crossing" -> PlaceKind.ADDRESS
+                    "poi" -> PlaceKind.POI
+                    else -> return@mapNotNull null
+                }
+                val id = l.str("id")?.ifBlank { null } ?: return@mapNotNull null
+                // coordOutputFormat=WGS84[dd.ddddd]: [lat, lon].
+                val coord = l.arr("coord")?.mapNotNull { (it as? JsonPrimitive)?.doubleOrNull }
+                if (coord?.size != 2) return@mapNotNull null
+                Station(
+                    id = id,
+                    name = l.str("name") ?: return@mapNotNull null,
+                    locality = l.obj("parent").str("name").orEmpty(),
+                    kind = kind,
+                    lat = coord[0],
+                    lon = coord[1],
+                )
+            }
+            .distinctBy { it.id }
+    }
 
     private fun connections(root: JsonElement): List<Connection> {
         return root.arr("journeys").orEmpty().mapNotNull { j ->

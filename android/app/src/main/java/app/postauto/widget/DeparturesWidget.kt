@@ -98,10 +98,10 @@ internal object WidgetState {
         WidgetTarget(it, p[WidgetKeys.FROM_NAME].orEmpty(), p[WidgetKeys.TO_ID], p[WidgetKeys.TO_NAME])
     }
 
-    /** Automatic: the first favourite, or else the last search. */
+    /** Automatic: the first favourite, or else the last search; skipping addresses and places (see [Favorite.fitsWidget]). */
     fun automatic(context: Context): WidgetTarget? {
         val prefs = (context.applicationContext as PostautoApp).prefs
-        return (prefs.favorites.value.firstOrNull() ?: prefs.lastSearch)?.let(WidgetTarget::of)
+        return automaticTarget(prefs.favorites.value, prefs.lastSearch)
     }
 
     /** A chosen stop that is a favourite uses the favourite's current line filter. */

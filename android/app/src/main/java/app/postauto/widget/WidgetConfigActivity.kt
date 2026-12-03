@@ -61,8 +61,10 @@ class WidgetConfigActivity : ComponentActivity() {
         }
         val app = application as PostautoApp
         val prefs = app.prefs
-        val saved: List<WidgetTarget> = prefs.favorites.value.map(WidgetTarget::of).distinctBy { it.key }
-        val recents = (listOfNotNull(prefs.lastSearch?.let(WidgetTarget::of)) + prefs.recents.value.map { WidgetTarget(it.id, it.name, null, null) })
+        // Addresses and places have no departure board and no timetable fallback: not offered.
+        val saved: List<WidgetTarget> = prefs.favorites.value.filter { it.fitsWidget }.map(WidgetTarget::of).distinctBy { it.key }
+        val recents = (listOfNotNull(prefs.lastSearch?.takeIf { it.fitsWidget }?.let(WidgetTarget::of)) +
+            prefs.recents.value.filterNot { it.isPlace }.map { WidgetTarget(it.id, it.name, null, null) })
             .distinctBy { it.key }
             .filter { r -> saved.none { it.key == r.key } }
         // An id that is not one of our widgets (foreign or removed) has no GlanceId.

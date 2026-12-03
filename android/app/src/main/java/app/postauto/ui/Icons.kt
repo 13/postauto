@@ -15,6 +15,13 @@ object AppIcons {
             paths.forEach { addPath(pathData = addPathNodes(it), fill = SolidColor(Color.Black)) }
         }.build()
 
+    val MyLocation by lazy {
+        icon(
+            "my_location",
+            "M12 8c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm8.94 3c-.46-4.17-3.77-7.48-7.94-7.94V1h-2v2.06C6.83 3.52 3.52 6.83 3.06 11H1v2h2.06c.46 4.17 3.77 7.48 7.94 7.94V23h2v-2.06c4.17-.46 7.48-3.77 7.94-7.94H23v-2h-2.06zM12 19c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7z",
+        )
+    }
+    val Flag by lazy { icon("flag", "M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6z") }
     val SwapVert by lazy { icon("swap", "M16 17.01V10h-2v7.01h-3L15 21l4-3.99h-3zM9 3L5 6.99h3V14h2V6.99h3L9 3z") }
     val Bus by lazy {
         icon(

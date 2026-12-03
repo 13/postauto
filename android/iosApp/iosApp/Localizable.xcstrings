@@ -358,6 +358,29 @@
         }
       }
     },
+    "choose_destination_hint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle ein Ziel, um Verbindungen zu sehen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a destination to see connections."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scegli una destinazione per vedere i collegamenti."
+          }
+        }
+      }
+    },
     "clear" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -515,6 +538,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Copiato"
+          }
+        }
+      }
+    },
+    "current_location" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktueller Standort"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Current location"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posizione attuale"
           }
         }
       }
@@ -1908,6 +1954,29 @@
         }
       }
     },
+    "places_section" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adressen und Orte"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Addresses and places"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Indirizzi e luoghi"
+          }
+        }
+      }
+    },
     "platform" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1996,6 +2065,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Qualcosa è andato storto"
+          }
+        }
+      }
+    },
+    "problem_internet_body" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbindungen von oder zu einer Adresse oder deinem Standort gibt es nur mit Live-Daten. Bitte online erneut versuchen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connections from or to an address or your location come from live data only. Please try again online."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I collegamenti da o verso un indirizzo o la tua posizione sono disponibili solo con i dati in tempo reale. Riprova online."
+          }
+        }
+      }
+    },
+    "problem_internet_title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Internetverbindung nötig"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Needs an internet connection"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serve una connessione internet"
           }
         }
       }
