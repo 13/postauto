@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.postauto.core.Station
@@ -18,22 +19,17 @@ import app.postauto.widget.DeparturesWidget
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
-    private var pending: Favorite? = null
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) pending = searchFrom(intent)
         val vm = viewModel()
-        pending?.let { pending = null; vm.openFavorite(it) }
+        if (savedInstanceState == null) openSearchFrom(intent, vm)
         setContent { PostautoApp(vm) }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        searchFrom(intent)?.let { f ->
-            viewModel().openFavorite(f)
-        }
+        openSearchFrom(intent, viewModel())
     }
 
     private fun viewModel(): MainViewModel {
@@ -42,14 +38,19 @@ class MainActivity : ComponentActivity() {
         return ViewModelProvider(this, factory)[MainViewModel::class.java]
     }
 
-    /** A search handed over by the widget. */
-    private fun searchFrom(i: Intent?): Favorite? {
-        val fromId = i?.getStringExtra(EXTRA_FROM_ID) ?: return null
+    /**
+     * A search handed over by the widget or a notification. The intent is untrusted (the activity is
+     * exported), so stations are resolved against the index once it is ready and extra names are ignored.
+     */
+    private fun openSearchFrom(i: Intent?, vm: MainViewModel) {
+        val fromId = i?.getStringExtra(EXTRA_FROM_ID) ?: return
         val toId = i.getStringExtra(EXTRA_TO_ID)
-        return Favorite(
-            Station(fromId, i.getStringExtra(EXTRA_FROM_NAME).orEmpty()),
-            toId?.let { Station(it, i.getStringExtra(EXTRA_TO_NAME).orEmpty()) },
-        )
+        val repo = (application as PostautoApp).repository
+        lifecycleScope.launch {
+            repo.awaitReady()
+            val from = stationFromExtras(fromId, repo::station) ?: return@launch
+            vm.openFavorite(Favorite(from, stationFromExtras(toId, repo::station)))
+        }
     }
 
     companion object {
@@ -72,3 +73,6 @@ private class AndroidActions(private val app: PostautoApp) : AppActions {
         app.appScope.launch { DeparturesWidget.refreshAutomatic(app) }
     }
 }
+
+/** The station for a launch extra: only one the index knows, under the index's name, never the extra's. */
+internal fun stationFromExtras(id: String?, lookup: (String) -> Station?): Station? = id?.let(lookup)
