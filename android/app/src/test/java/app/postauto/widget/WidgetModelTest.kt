@@ -51,6 +51,32 @@ class WidgetModelTest {
     }
 
     @Test
+    fun emptyBoardIsNotRunningLow() {
+        assertFalse(WidgetData("a|", emptyList(), Source.LIVE, t(9, 29)).runningLow(t(10, 0)))
+    }
+
+    @Test
+    fun departedRowsMakeItRunLow() {
+        val d = WidgetData("a|", listOf(row(10, 0), row(10, 2), row(11, 0)), Source.LIVE, t(9, 59))
+        assertTrue(d.runningLow(t(10, 5)))
+    }
+
+    @Test
+    fun redrawSkipsLiveFetchWhenScreenOff() {
+        val target = WidgetTarget("a", "A", null, null)
+        val now = t(10, 20) // data fetched 30 min ago, running low
+        assertTrue(data.runningLow(now))
+        assertFalse(needsLoad(data, target, loading = false, interactive = false, now = now))
+        assertTrue(needsLoad(data, target, loading = false, interactive = true, now = now))
+        // An hour-old fetch is refreshed even with the screen off, like the periodic worker.
+        assertTrue(needsLoad(data, target, loading = false, interactive = false, now = t(10, 50)))
+        // Nothing shown yet: always load.
+        assertTrue(needsLoad(null, target, loading = false, interactive = false, now = now))
+        assertFalse(needsLoad(null, target, loading = true, interactive = true, now = now))
+        assertFalse(needsLoad(data, null, loading = false, interactive = true, now = now))
+    }
+
+    @Test
     fun runningLowOnlyOnceFewRowsAreLeftAndDataIsNotBrandNew() {
         assertFalse(data.runningLow(t(10, 5)))
         assertTrue(data.runningLow(t(10, 20)))

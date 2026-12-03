@@ -2,6 +2,7 @@ package app.postauto.widget
 
 import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
@@ -273,11 +274,12 @@ class DeparturesWidget : GlanceAppWidget() {
         suspend fun redrawAll(context: Context) {
             val now = nowLocal()
             val low = mutableListOf<GlanceId>()
+            val interactive = (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
             ids(context).forEach { id ->
                 val p = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
                 val target = WidgetState.resolve(context, p)
                 val data = WidgetState.data(p, target)
-                val needsLoad = target != null && !WidgetState.loading(p) && (data == null || data.runningLow(now))
+                val needsLoad = needsLoad(data, target, WidgetState.loading(p), interactive, now)
                 if (needsLoad) low += id
                 // Loading is set before update() so provideGlance does not start a second refresh.
                 edit(context, id) { if (needsLoad) WidgetState.setLoading(it) }
