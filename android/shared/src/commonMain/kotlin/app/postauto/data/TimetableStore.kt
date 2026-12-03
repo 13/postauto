@@ -16,8 +16,10 @@ import io.ktor.client.HttpClient
 import io.ktor.client.plugins.timeout
 import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.request.head
+import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentLength
 import io.ktor.utils.io.readAvailable
@@ -217,6 +219,8 @@ class TimetableStore(
             if (!force && !isStale()) return@withLock
             if (!force && !needsRealtimeIds && unchangedOnServer(url)) {
                 sp.putString(KEY_CHECKED_AT, nowSeconds().toString())
+                // Nothing new to fetch, so a partial left by a stopped download is of a feed we have or rejected.
+                discardPart(cacheDir / "gtfs.zip.part")
                 return@withLock
             }
             val zip = cacheDir / "gtfs.zip"
@@ -309,8 +313,43 @@ class TimetableStore(
 
     private fun nowSeconds() = nowLocal().let { LocalDateTime(it.date, LocalTime(it.hour, it.minute, it.second)) }
 
-    /** Returns the number of bytes downloaded. */
-    private suspend fun download(url: String, target: Path, onProgress: (Float?) -> Unit): Long =
+    /**
+     * Downloads [url] to [target] via `<target>.part` and returns the file's size. A download that stops before the end
+     * (cancelled by the system, stalled, connection lost) keeps its partial file and resumes from it next time with
+     * `Range` + `If-Range`, so a slow connection still finishes the 70 MB feed across several attempts.
+     */
+    private suspend fun download(url: String, target: Path, onProgress: (Float?) -> Unit): Long {
+        val part = target.parent!! / "${target.name}.part"
+        val validator = sp.getStringOrNull(KEY_PART_VALIDATOR)
+        val offset = if (validator != null) fs.metadataOrNull(part)?.size ?: 0L else 0L
+        if (offset == 0L) discardPart(part)
+        var complete = false
+        try {
+            // A range the server did not honour as asked: restart from 0, once (a fresh request cannot mismatch).
+            val size = fetch(url, part, offset, validator, onProgress)
+                ?: run { discardPart(part); fetch(url, part, 0L, null, onProgress) }
+                ?: error("unreachable: a request from 0 never mismatches")
+            fs.atomicMove(part, target)
+            sp.remove(KEY_PART_VALIDATOR)
+            complete = true
+            return size
+        } finally {
+            // Whatever stopped the transfer, its bytes are kept for If-Range to vouch for; without a validator they
+            // could never be resumed safely, so they go.
+            if (!complete && sp.getStringOrNull(KEY_PART_VALIDATOR) == null) fs.delete(part)
+        }
+    }
+
+    private fun discardPart(part: Path) {
+        sp.remove(KEY_PART_VALIDATOR)
+        fs.delete(part)
+    }
+
+    /**
+     * One GET into [part], resuming at [offset] when it is > 0. Returns the complete file's size, or null if the server
+     * answered the range with something other than the bytes from [offset] of the same file.
+     */
+    private suspend fun fetch(url: String, part: Path, offset: Long, validator: String?, onProgress: (Float?) -> Unit): Long? =
         http.prepareGet(url) {
             timeout {
                 // The 70 MB feed outlasts the shared client's 20 s deadline; the stall guard below bounds a hung one.
@@ -318,14 +357,38 @@ class TimetableStore(
                 connectTimeoutMillis = 15_000
                 socketTimeoutMillis = 60_000
             }
+            if (offset > 0 && validator != null) {
+                header(HttpHeaders.Range, "bytes=$offset-")
+                // The server sends the range only if the file is unchanged, the whole new file otherwise.
+                header(HttpHeaders.IfRange, validator)
+            }
         }.execute { res ->
-            if (res.status != HttpStatusCode.OK) throw IOException("HTTP ${res.status.value}")
-            val total = res.contentLength() ?: -1L
+            val served = res.headers[HttpHeaders.ETag] ?: res.headers[HttpHeaders.LastModified]
+            val resumed = offset > 0 && res.status == HttpStatusCode.PartialContent
+            if (offset > 0 && res.status == HttpStatusCode.RequestedRangeNotSatisfiable) return@execute null
+            if (resumed) {
+                val (start, _) = res.headers[HttpHeaders.ContentRange]?.let(::contentRange) ?: return@execute null
+                // A server that ignores If-Range would splice two different feeds together.
+                if (start != offset || (served != null && served != validator)) return@execute null
+            } else if (res.status != HttpStatusCode.OK) {
+                discardPart(part)
+                throw IOException("HTTP ${res.status.value}")
+            }
+            val total = if (resumed) {
+                res.headers[HttpHeaders.ContentRange]?.let(::contentRange)?.second ?: res.contentLength()?.let { offset + it }
+            } else {
+                res.contentLength()
+            }
             val channel = res.bodyAsChannel()
-            fs.sink(target).buffer().use { out ->
+            // A fresh body overwrites the partial: the validator goes first and is stored only once the file is
+            // truncated, so a crash in between can never pair old bytes with the new file's validator.
+            if (!resumed) sp.remove(KEY_PART_VALIDATOR)
+            val done = (if (resumed) fs.appendingSink(part) else fs.sink(part)).buffer().use { out ->
+                if (!resumed && served != null) sp.putString(KEY_PART_VALIDATOR, served)
                 val buf = ByteArray(1 shl 16)
-                var done = 0L
-                var lastReport = 0L
+                var done = if (resumed) offset else 0L
+                var lastReport = done
+                if (total != null && total > 0) onProgress(done.toFloat() / total)
                 while (true) {
                     // An IOException, not a cancellation: it must reach lastError like any other failure.
                     val n = withTimeoutOrNull(stallTimeout) { channel.readAvailable(buf, 0, buf.size) }
@@ -336,12 +399,23 @@ class TimetableStore(
                     done += n
                     if (done - lastReport > 512 * 1024) {
                         lastReport = done
-                        onProgress(if (total > 0) done.toFloat() / total else null)
+                        onProgress(if (total != null && total > 0) done.toFloat() / total else null)
                     }
                 }
                 done
             }
+            if (total != null && done != total) {
+                discardPart(part)
+                throw IOException("Download incomplete: $done of $total bytes")
+            }
+            done
         }
+
+    /** `bytes <first>-<last>/<total or *>` → first byte and total size (null if unknown). */
+    private fun contentRange(value: String): Pair<Long, Long?>? {
+        val m = Regex("""bytes\s+(\d+)-\d+/(\d+|\*)""").matchEntire(value.trim()) ?: return null
+        return m.groupValues[1].toLong() to m.groupValues[2].toLongOrNull()
+    }
 
     companion object {
         const val DB_NAME = "timetable.db"
@@ -351,6 +425,9 @@ class TimetableStore(
         private const val KEY_REJECTED_SIZE = "rejected_size"
         private const val KEY_SHRINK_SIZE = "shrink_size"
         private const val KEY_SHRINK_REJECTS = "shrink_rejects"
+
+        /** ETag (or Last-Modified) of the file `gtfs.zip.part` is a prefix of; absent means it cannot be resumed. */
+        private const val KEY_PART_VALIDATOR = "part_validator"
         const val GTFS_URL = "https://gtfs.api.opendatahub.com/v1/dataset/sta-time-tables/raw"
     }
 }

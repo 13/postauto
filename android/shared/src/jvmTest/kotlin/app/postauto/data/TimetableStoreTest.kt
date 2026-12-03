@@ -9,6 +9,8 @@ import com.russhwolf.settings.MapSettings
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.MockRequestHandleScope
+import io.ktor.client.request.HttpResponseData
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
@@ -16,6 +18,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.writeFully
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -447,5 +450,183 @@ class TimetableStoreTest {
         store().open()
         assertFalse(tmp.exists())
         assertFalse(jr.exists())
+    }
+    // --- Resuming a stopped download (Range / If-Range) ---
+
+    private class Get(val range: String?, val ifRange: String?)
+
+    private val gets = mutableListOf<Get>()
+    private val halfServed = kotlinx.coroutines.CompletableDeferred<Unit>()
+
+    /** A server whose GETs are answered by [serve] (given the 0-based GET index); HEADs get an empty 200. */
+    private fun server(serve: suspend MockRequestHandleScope.(Int) -> HttpResponseData) = HttpClient(MockEngine { req ->
+        if (req.method == HttpMethod.Head) return@MockEngine respond(ByteArray(0), HttpStatusCode.OK)
+        gets += Get(req.headers[HttpHeaders.Range], req.headers[HttpHeaders.IfRange])
+        serve(gets.size - 1)
+    })
+
+    /** 200 with the full length announced, but only the first [n] bytes sent; the body never ends. */
+    private fun MockRequestHandleScope.firstBytesThenStall(body: ByteArray, n: Int, vararg validator: Pair<String, String>): HttpResponseData {
+        val channel = ByteChannel()
+        kotlinx.coroutines.GlobalScope.launch {
+            channel.writeFully(body.copyOf(n)); channel.flush()
+            halfServed.complete(Unit)
+        }
+        return respond(channel, HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength to listOf(body.size.toString()), *validator.map { it.first to listOf(it.second) }.toTypedArray()))
+    }
+
+    private fun MockRequestHandleScope.full(body: ByteArray, vararg validator: Pair<String, String>) =
+        respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength to listOf(body.size.toString()), *validator.map { it.first to listOf(it.second) }.toTypedArray()))
+
+    private fun MockRequestHandleScope.rest(body: ByteArray, from: Int, etag: String? = "\"v1\"") = respond(
+        body.copyOfRange(from, body.size), HttpStatusCode.PartialContent,
+        headersOf(
+            *listOfNotNull(
+                HttpHeaders.ContentLength to listOf((body.size - from).toString()),
+                HttpHeaders.ContentRange to listOf("bytes $from-${body.size - 1}/${body.size}"),
+                etag?.let { HttpHeaders.ETag to listOf(it) },
+            ).toTypedArray(),
+        ),
+    )
+
+    private fun storeOn(client: HttpClient, stall: kotlin.time.Duration = 300.milliseconds) =
+        TimetableStore(dir.path.toPath() / "data", dir.path.toPath() / "cache", settings, http = client, stallTimeout = stall)
+
+    private val part get() = File(dir, "cache/gtfs.zip.part")
+
+    private fun assertImportedWhole(s: TimetableStore, body: ByteArray) {
+        assertTrue(s.status.value is TimetableStore.Status.Ready)
+        assertEquals(body.size.toLong(), settings.getLongOrNull("feed_size"), "the zip on disk is exactly the feed: nothing appended")
+        assertFalse(part.exists(), "partial download removed once complete")
+        assertEquals(null, settings.getStringOrNull("part_validator"))
+    }
+
+    @Test fun cancelledDownloadResumesWithRange() = runBlocking {
+        val body = feed
+        val half = body.size / 2
+        val s = storeOn(server { i -> if (i == 0) firstBytesThenStall(body, half, HttpHeaders.ETag to "\"v1\"") else rest(body, half) }, stall = 30.seconds)
+        val job = launch { s.update(force = true) }
+        withTimeout(5.seconds) { halfServed.await() }
+        delay(300) // let the client write what it was sent
+        job.cancelAndJoin()
+        assertEquals(half.toLong(), part.length(), "the stopped download's bytes are kept")
+
+        withTimeout(10.seconds) { s.update(force = true) }
+        assertEquals("bytes=$half-", gets[1].range)
+        assertEquals("\"v1\"", gets[1].ifRange)
+        assertImportedWhole(s, body)
+    }
+
+    @Test fun rangeIgnoredRestartsCleanly() = runBlocking {
+        val body = feed
+        val half = body.size / 2
+        val s = storeOn(server { i -> if (i == 0) firstBytesThenStall(body, half, HttpHeaders.ETag to "\"v1\"") else full(body, HttpHeaders.ETag to "\"v1\"") }, stall = 30.seconds)
+        val job = launch { s.update(force = true) }
+        withTimeout(5.seconds) { halfServed.await() }
+        delay(300)
+        job.cancelAndJoin()
+
+        withTimeout(10.seconds) { s.update(force = true) }
+        assertEquals("bytes=$half-", gets[1].range)
+        assertImportedWhole(s, body)
+    }
+
+    @Test fun stalledDownloadResumes() = runBlocking {
+        val body = feed
+        val half = body.size / 2
+        val s = storeOn(server { i -> if (i == 0) firstBytesThenStall(body, half, HttpHeaders.ETag to "\"v1\"") else rest(body, half) })
+        withTimeout(10.seconds) { assertThrows<IOException> { s.update(force = true) } }
+        assertEquals(half.toLong(), part.length())
+
+        withTimeout(10.seconds) { s.update(force = true) }
+        assertEquals("bytes=$half-", gets[1].range)
+        assertImportedWhole(s, body)
+    }
+
+    @Test fun lastModifiedIsTheValidatorWithoutAnEtag() = runBlocking {
+        val body = feed
+        val half = body.size / 2
+        val date = "Wed, 02 Dec 2026 10:00:00 GMT"
+        val s = storeOn(server { i -> if (i == 0) firstBytesThenStall(body, half, HttpHeaders.LastModified to date) else rest(body, half, etag = null) })
+        withTimeout(10.seconds) { assertThrows<IOException> { s.update(force = true) } }
+        withTimeout(10.seconds) { s.update(force = true) }
+        assertEquals("bytes=$half-", gets[1].range)
+        assertEquals(date, gets[1].ifRange)
+        assertImportedWhole(s, body)
+    }
+
+    @Test fun noValidatorMeansNoResume() = runBlocking {
+        val body = feed
+        val s = storeOn(server { i -> if (i == 0) firstBytesThenStall(body, body.size / 2) else full(body) })
+        withTimeout(10.seconds) { assertThrows<IOException> { s.update(force = true) } }
+        assertFalse(part.exists(), "nothing to check a resume against: the partial is useless")
+        withTimeout(10.seconds) { s.update(force = true) }
+        assertEquals(null, gets[1].range)
+        assertImportedWhole(s, body)
+    }
+
+    @Test fun changedValidatorRestartsFromZero() = runBlocking {
+        val old = feed
+        val new = feed(baseFiles() + ("agency.txt" to "agency_id,agency_name\na,SASA"))
+        val s = storeOn(server { i ->
+            if (i == 0) firstBytesThenStall(old, old.size / 2, HttpHeaders.ETag to "\"v1\"")
+            // If-Range no longer matches: a conforming server sends the whole new feed.
+            else full(new, HttpHeaders.ETag to "\"v2\"")
+        })
+        withTimeout(10.seconds) { assertThrows<IOException> { s.update(force = true) } }
+        withTimeout(10.seconds) { s.update(force = true) }
+        assertEquals("\"v1\"", gets[1].ifRange)
+        assertImportedWhole(s, new)
+    }
+
+    @Test fun wrongContentRangeRestarts() = runBlocking {
+        val body = feed
+        val half = body.size / 2
+        val s = storeOn(server { i ->
+            when (i) {
+                0 -> firstBytesThenStall(body, half, HttpHeaders.ETag to "\"v1\"")
+                1 -> rest(body, half - 10) // not where we asked to start
+                else -> full(body, HttpHeaders.ETag to "\"v1\"")
+            }
+        })
+        withTimeout(10.seconds) { assertThrows<IOException> { s.update(force = true) } }
+        withTimeout(10.seconds) { s.update(force = true) }
+        assertEquals("bytes=$half-", gets[1].range)
+        assertEquals(null, gets[2].range, "restarted from 0")
+        assertEquals(3, gets.size)
+        assertImportedWhole(s, body)
+    }
+
+    @Test fun truncatedDownloadFailsAndIsDiscarded() = runBlocking {
+        val body = feed
+        val s = storeOn(server {
+            val channel = ByteChannel().apply { writeFully(body.copyOf(body.size / 2)); flush(); close() }
+            respond(channel, HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength to listOf(body.size.toString()), HttpHeaders.ETag to listOf("\"v1\"")))
+        })
+        withTimeout(10.seconds) { assertThrows<IOException> { s.update(force = true) } }
+        assertFalse(part.exists())
+        assertEquals(null, settings.getStringOrNull("part_validator"))
+    }
+
+    @Test fun httpErrorDiscardsThePartial() = runBlocking {
+        val body = feed
+        val s = storeOn(server { i -> if (i == 0) firstBytesThenStall(body, body.size / 2, HttpHeaders.ETag to "\"v1\"") else respond(ByteArray(0), HttpStatusCode.InternalServerError) })
+        withTimeout(10.seconds) { assertThrows<IOException> { s.update(force = true) } }
+        assertTrue(part.exists())
+        withTimeout(10.seconds) { assertThrows<IOException> { s.update(force = true) } }
+        assertFalse(part.exists())
+        assertEquals(null, settings.getStringOrNull("part_validator"))
+    }
+
+    @Test fun unchangedFeedDropsALeftoverPartial() = runBlocking {
+        store().update(force = true)
+        meta("imported_at" to "2020-01-01T00:00:00") // stale, so the scheduled update asks the server
+        part.writeBytes(ByteArray(10))
+        settings.putString("part_validator", "\"v1\"")
+        requests.clear()
+        store().also { it.open() }.update(force = false)
+        assertEquals(listOf(HttpMethod.Head), requests)
+        assertFalse(part.exists())
+        assertEquals(null, settings.getStringOrNull("part_validator"))
     }
 }
