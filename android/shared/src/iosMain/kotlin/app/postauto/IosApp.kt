@@ -11,6 +11,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import platform.UIKit.UIApplication
+import platform.UIKit.UIBackgroundTaskInvalid
 
 /** Entry point for the SwiftUI app: `IosApp.shared.start()`, then `IosApp.shared.viewModel`. */
 @Suppress("unused")
@@ -33,8 +35,20 @@ object IosApp {
         alarms.refreshAuthorization()
         scope.launch {
             graph.repository.init()
-            // No background scheduler on iOS: refresh at start when needed.
-            update(force = false)
+            // No background scheduler on iOS: refresh at start when needed. The first download must survive the
+            // app being backgrounded right after launch, so it runs inside a background task.
+            val app = UIApplication.sharedApplication
+            var task = UIBackgroundTaskInvalid
+            task = app.beginBackgroundTaskWithExpirationHandler {
+                if (task != UIBackgroundTaskInvalid) app.endBackgroundTask(task)
+                task = UIBackgroundTaskInvalid
+            }
+            try {
+                update(force = false)
+            } finally {
+                if (task != UIBackgroundTaskInvalid) app.endBackgroundTask(task)
+                task = UIBackgroundTaskInvalid
+            }
         }
     }
 
