@@ -456,7 +456,7 @@ class RealtimeViewModelTest {
     }
 
     @Test fun loadMoreFailureIsLoggedAndClearsFlag() {
-        val fixture = liveNowBoard()
+        liveNowBoard()
         val err = java.io.ByteArrayOutputStream()
         val old = System.err
         System.setErr(java.io.PrintStream(err, true))
@@ -474,7 +474,6 @@ class RealtimeViewModelTest {
         }
         assertFalse(vm.state.value.loadingMore)
         assertEquals(1, err.toString().lines().count { "load more failed" in it }, err.toString())
-        assertTrue(fixture.isNotEmpty())
     }
 
     @Test fun realtimeFailureIsSilent() {

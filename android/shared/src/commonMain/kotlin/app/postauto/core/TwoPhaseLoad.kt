@@ -16,8 +16,8 @@ sealed interface LoadOutcome {
 
 /**
  * Timetable first (instant), then live data. The timetable never replaces live data already on screen
- * ([liveOnScreen]); live data is only tried when [online]. An empty live answer does not replace a non-empty
- * timetable: EFA only looks a few hours ahead, the timetable also knows tomorrow morning's first bus.
+ * ([liveOnScreen]) while live data is available; live data is only tried when [online]. An empty live answer does not
+ * replace a non-empty timetable, even when live data is on screen (the timetable is then read and shown): EFA only looks a few hours ahead, the timetable also knows tomorrow morning's first bus.
  * Cancellation always propagates.
  */
 suspend fun <T> loadTwoPhase(
