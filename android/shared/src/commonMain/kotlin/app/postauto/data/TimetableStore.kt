@@ -363,7 +363,8 @@ class TimetableStore(
                 header(HttpHeaders.IfRange, validator)
             }
         }.execute { res ->
-            val served = res.headers[HttpHeaders.ETag] ?: res.headers[HttpHeaders.LastModified]
+            // If-Range needs a strong validator (RFC 9110): a weak ETag is skipped in favour of Last-Modified.
+            val served = res.headers[HttpHeaders.ETag]?.takeUnless { it.startsWith("W/") } ?: res.headers[HttpHeaders.LastModified]
             val resumed = offset > 0 && res.status == HttpStatusCode.PartialContent
             if (offset > 0 && res.status == HttpStatusCode.RequestedRangeNotSatisfiable) return@execute null
             if (resumed) {
@@ -396,6 +397,8 @@ class TimetableStore(
                     if (n < 0) break
                     if (n == 0) continue
                     out.write(buf, 0, n)
+                    // On disk as received: a kill keeps every byte for the resume, not just whole buffer segments.
+                    out.flush()
                     done += n
                     if (done - lastReport > 512 * 1024) {
                         lastReport = done
