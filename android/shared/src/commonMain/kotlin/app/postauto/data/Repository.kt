@@ -355,7 +355,7 @@ class Repository(
                 store.read { tt -> tt.resolve(ref, stationId, line, mode, planned)?.let { it to tt.tripStations(it.ref) } }
             } ?: return null
             val feed = vehicles() ?: return null
-            val v = vehicleOn(r.key, stations, feed, nowLocal()) ?: return null
+            val v = vehicleOn(r.key, stations, feed) ?: return null
             return VehicleView(v, stopsAway(r.ref.fromSeq, v, stations))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

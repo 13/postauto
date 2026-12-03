@@ -24,7 +24,7 @@ struct DetailsSheet: View {
                             let color = Color(argb: Bridge.shared.lineColor(line: ls.leg.line, mode: ls.leg.mode))
                             let vehicle = Bridge.shared.vehicle(d: d, leg: Int32(i))
                             if let vehicle {
-                                Text(Texts.vehicle(vehicle, mode: ls.leg.mode, now: model.now))
+                                Text(Texts.vehicle(vehicle, mode: ls.leg.mode))
                                     .font(.subheadline).foregroundStyle(.secondary)
                                     .listRowSeparator(.hidden)
                             }

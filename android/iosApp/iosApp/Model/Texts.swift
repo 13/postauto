@@ -70,7 +70,7 @@ enum Texts {
     }
 
     /// Where the vehicle of a ride is: "Bus is 2 stops away", "Train is at X" or "Bus is heading to X".
-    static func vehicle(_ v: VehicleView, mode: Mode, now: Kotlinx_datetimeLocalDateTime) -> String {
+    static func vehicle(_ v: VehicleView, mode: Mode) -> String {
         let name = L(mode == Mode.train ? "vehicle_train" : (mode == Mode.cableway ? "vehicle_cableway" : "vehicle_bus"))
         let line: String
         switch Bridge.shared.vehicleLine(v: v) {
