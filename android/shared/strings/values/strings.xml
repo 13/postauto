@@ -167,7 +167,6 @@
     <string name="data_sources">Data sources</string>
     <string name="source_code">Source code</string>
     <string name="licence_label">Licence</string>
-    <string name="open_source">Open-source libraries</string>
     <string name="copied">Copied</string>
     <string name="language_de" translatable="false">Deutsch</string>
     <string name="language_it" translatable="false">Italiano</string>

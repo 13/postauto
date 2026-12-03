@@ -168,6 +168,5 @@
     <string name="data_sources">Fonti dei dati</string>
     <string name="source_code">Codice sorgente</string>
     <string name="licence_label">Licenza</string>
-    <string name="open_source">Librerie open source</string>
     <string name="copied">Copiato</string>
 </resources>

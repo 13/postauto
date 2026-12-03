@@ -50,11 +50,6 @@ struct AboutView: View {
             Section(L("data_sources")) {
                 Text(L("about_body")).font(.footnote)
             }
-            Section(L("open_source")) {
-                ForEach(AboutInfo.shared.libraries, id: \.name) { lib in
-                    LabeledContent(lib.name, value: lib.licence).font(.footnote)
-                }
-            }
         }
         .navigationTitle(L("about"))
         .navigationBarTitleDisplayMode(.inline)

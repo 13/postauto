@@ -108,12 +108,6 @@ fun AboutScreen(vm: MainViewModel) {
                 Spacer(Modifier.height(8.dp))
                 Text(stringResource(R.string.about_body), style = MaterialTheme.typography.bodyMedium)
             }
-
-            Card {
-                Text(stringResource(R.string.open_source), style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(8.dp))
-                AboutInfo.libraries.forEach { KeyValue(it.name, it.licence) }
-            }
         }
     }
 }

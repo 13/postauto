@@ -1701,29 +1701,6 @@
         }
       }
     },
-    "open_source" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open-Source-Bibliotheken"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Open-source libraries"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Librerie open source"
-          }
-        }
-      }
-    },
     "pick_date" : {
       "extractionState" : "manual",
       "localizations" : {
