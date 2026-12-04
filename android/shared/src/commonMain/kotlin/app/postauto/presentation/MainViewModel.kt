@@ -29,6 +29,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
@@ -265,6 +267,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
                 stops.isEmpty() -> NearbyState.Failed(NearbyState.Reason.NONE_CLOSE)
                 else -> NearbyState.Found(stops)
             }
+            if (result is NearbyState.Found) nearbyFoundAt.value = nowLocal()
             _nearby.value = result
             // Only from the screen that asked (home): a late fix must not pull the user out of a picker.
             if (pickFor != null && result is NearbyState.Found && _screen.value == Screen.Home) pick(pickFor, result.stops.first().first)
@@ -300,6 +303,13 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
 
     private val _here = MutableStateFlow(HereState.IDLE)
     val here: StateFlow<HereState> = _here.asStateFlow()
+
+    /** When the stops in [nearby] were found (the position's time). */
+    private val nearbyFoundAt = MutableStateFlow<LocalDateTime?>(null)
+
+    /** Estimated minutes on foot to the From stop, while a recent position is known (see [walkToFrom]); else null. */
+    val walkToFrom: StateFlow<Int?> = combine(_state, _nearby, nearbyFoundAt, _now) { s, n, at, now -> app.postauto.presentation.walkToFrom(s.from, n, at, now) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** "Current location" tapped and permission granted: false while a lookup is already running (like [locationRequested]). */
     fun hereRequested(): Boolean {

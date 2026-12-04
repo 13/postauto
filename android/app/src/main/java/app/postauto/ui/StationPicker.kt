@@ -48,6 +48,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,14 +67,16 @@ fun StationPickerScreen(vm: MainViewModel, target: PickTarget) {
     val favorites by vm.favorites.collectAsStateWithLifecycle()
     val recents by vm.recents.collectAsStateWithLifecycle()
     val nearby by vm.nearby.collectAsStateWithLifecycle()
+    val state by vm.state.collectAsStateWithLifecycle()
     val focus = remember { FocusRequester() }
     val locator = rememberLocator()
     val locate = rememberLocationAction(vm, null)
 
     LaunchedEffect(Unit) {
         focus.requestFocus()
-        // Permission already given earlier: show nearby stops right away (last known position is instant).
-        if (locator?.hasPermission() == true) vm.locateWith(locator, null)
+        // Permission already given earlier: show nearby stops right away (last known position is instant). Only
+        // for From: the destination picker shows no nearby stops.
+        if (target == PickTarget.FROM && locator?.hasPermission() == true) vm.locateWith(locator, null)
     }
     LaunchedEffect(q) {
         if (q.isBlank()) {
@@ -105,7 +109,10 @@ fun StationPickerScreen(vm: MainViewModel, target: PickTarget) {
                         },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { (results.firstOrNull() ?: places.firstOrNull())?.let { vm.pick(target, it) } }),
+                        keyboardActions = KeyboardActions(onSearch = {
+                            val st = vm.state.value
+                            (withoutOtherField(results, target, st.from, st.to).firstOrNull() ?: withoutOtherField(places, target, st.from, st.to).firstOrNull())?.let { vm.pick(target, it) }
+                        }),
                         trailingIcon = {
                             if (q.isNotEmpty()) IconButton(onClick = { q = "" }) { Icon(Icons.Default.Clear, stringResource(R.string.clear)) }
                         },
@@ -123,18 +130,19 @@ fun StationPickerScreen(vm: MainViewModel, target: PickTarget) {
     ) { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize().imePadding()) {
             if (q.isBlank()) {
-                hereItem(here, hereAction)
-                nearbyItems(nearby, locate, alertOf = { pickerAlert(vm, it) }) { vm.pick(target, it) }
-                val favStations = favorites.flatMap { listOfNotNull(it.from, it.to) }.distinctBy { it.id }
-                if (favStations.isNotEmpty()) {
+                // Nothing that the other field holds; for To no "Current location" and no nearby stops.
+                val sug = pickerSuggestions(target, state.from, state.to, favorites, recents, nearby)
+                if (sug.here) hereItem(here, hereAction)
+                if (sug.nearby) nearbyItems(nearby, sug.nearbyStops, locate, alertOf = { pickerAlert(vm, it) }) { vm.pick(target, it) }
+                if (sug.favorites.isNotEmpty()) {
                     item { SectionTitle(stringResource(R.string.favorites)) }
-                    items(favStations, key = { "f" + it.id }) { StationRow(it, Icons.Default.Star, alert = pickerAlert(vm, it)) { vm.pick(target, it) } }
+                    items(sug.favorites, key = { "f" + it.id }) { StationRow(it, Icons.Default.Star, alert = pickerAlert(vm, it)) { vm.pick(target, it) } }
                 }
-                if (recents.isNotEmpty()) {
+                if (sug.recents.isNotEmpty()) {
                     item { SectionTitle(stringResource(R.string.recent)) }
-                    items(recents, key = { "r" + it.id }) { StationRow(it, if (it.isPlace) placeIcon(it) else AppIcons.History, alert = pickerAlert(vm, it)) { vm.pick(target, it) } }
+                    items(sug.recents, key = { "r" + it.id }) { StationRow(it, if (it.isPlace) placeIcon(it) else AppIcons.History, alert = pickerAlert(vm, it)) { vm.pick(target, it) } }
                 }
-                if (favStations.isEmpty() && recents.isEmpty()) {
+                if (sug.favorites.isEmpty() && sug.recents.isEmpty()) {
                     item {
                         Text(
                             stringResource(R.string.search_hint),
@@ -144,12 +152,14 @@ fun StationPickerScreen(vm: MainViewModel, target: PickTarget) {
                     }
                 }
             } else {
-                items(results, key = { it.id }) { StationRow(it, Icons.Default.Place, alert = pickerAlert(vm, it)) { vm.pick(target, it) } }
-                if (places.isNotEmpty()) {
+                val shownResults = withoutOtherField(results, target, state.from, state.to)
+                val shownPlaces = withoutOtherField(places, target, state.from, state.to)
+                items(shownResults, key = { it.id }) { StationRow(it, Icons.Default.Place, alert = pickerAlert(vm, it)) { vm.pick(target, it) } }
+                if (shownPlaces.isNotEmpty()) {
                     item { SectionTitle(stringResource(R.string.places_section)) }
-                    items(places, key = { "p" + it.id }) { StationRow(it, placeIcon(it)) { vm.pick(target, it) } }
+                    items(shownPlaces, key = { "p" + it.id }) { StationRow(it, placeIcon(it)) { vm.pick(target, it) } }
                 }
-                if (results.isEmpty() && places.isEmpty()) {
+                if (shownResults.isEmpty() && shownPlaces.isEmpty()) {
                     item {
                         Text(stringResource(R.string.no_stop_found), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(24.dp))
                     }
@@ -188,7 +198,16 @@ private fun SectionTitle(text: String) {
 }
 
 @Composable
-fun StationRow(station: Station, icon: ImageVector, trailing: String? = null, alert: String? = null, onClick: () -> Unit) {
+fun StationRow(
+    station: Station,
+    icon: ImageVector,
+    trailing: String? = null,
+    alert: String? = null,
+    /** A quiet line under the name (the estimated walk of a nearby stop). */
+    detail: String? = null,
+    detailDescription: String? = null,
+    onClick: () -> Unit,
+) {
     Column {
         Row(
             Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
@@ -205,6 +224,16 @@ fun StationRow(station: Station, icon: ImageVector, trailing: String? = null, al
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (detail != null) {
+                    Text(
+                        detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (detailDescription != null) Modifier.semantics { contentDescription = detailDescription } else Modifier,
                     )
                 }
                 if (alert != null) {

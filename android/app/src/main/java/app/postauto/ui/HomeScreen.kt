@@ -116,6 +116,7 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
     val dataStatus by vm.dataStatus.collectAsStateWithLifecycle()
     val progress by vm.dataProgress.collectAsStateWithLifecycle()
     val details by vm.details.collectAsStateWithLifecycle()
+    val walkToFrom by vm.walkToFrom.collectAsStateWithLifecycle()
     val update = updater?.banner?.collectAsStateWithLifecycle()?.value
     var showTime by remember { mutableStateOf(false) }
     var editFavorites by rememberSaveable { mutableStateOf(false) }
@@ -167,6 +168,7 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
                     SearchCard(
                         from = s.from,
                         to = s.to,
+                        walkToFrom = walkToFrom,
                         timeLabel = s.time?.let { dayLabel(it.toLocalDate(), now.toLocalDate()) + ", " + it.hm() }
                             ?.let { if (s.arriveBy) stringResource(R.string.arrive_by_time, it) else it }
                             ?: stringResource(R.string.now),
@@ -357,6 +359,8 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
 private fun SearchCard(
     from: Station?,
     to: Station?,
+    /** Estimated minutes on foot to the From stop; null: unknown (nothing shown). */
+    walkToFrom: Int?,
     timeLabel: String,
     isFavorite: Boolean,
     canFavorite: Boolean,
@@ -375,6 +379,8 @@ private fun SearchCard(
             Column(Modifier.weight(1f)) {
                 StationField(
                     label = stringResource(R.string.from),
+                    note = walkToFrom?.let { stringResource(R.string.walk_approx, it) },
+                    noteDescription = walkToFrom?.let { stringResource(R.string.walk_approx_desc, it) },
                     value = from?.name,
                     placeholder = stringResource(R.string.from_placeholder),
                     leading = {
@@ -426,6 +432,9 @@ private fun StationField(
     leading: @Composable () -> Unit,
     onClick: () -> Unit,
     trailing: (@Composable () -> Unit)? = null,
+    /** After the label: the estimated walk to the stop ("From · 🚶 ~6 min walk"). */
+    note: String? = null,
+    noteDescription: String? = null,
 ) {
     Row(
         Modifier
@@ -439,7 +448,20 @@ private fun StationField(
         Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) { leading() }
         Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (note != null) {
+                    Text(" · ", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(AppIcons.Walk, null, Modifier.size(12.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text(
+                        note,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        modifier = Modifier.semantics { contentDescription = noteDescription ?: note },
+                    )
+                }
+            }
             Text(
                 value ?: placeholder,
                 style = MaterialTheme.typography.bodyLarge,

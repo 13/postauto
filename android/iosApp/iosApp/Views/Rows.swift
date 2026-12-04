@@ -199,6 +199,8 @@ struct StationRow: View {
     let symbol: String
     var trailing: String? = nil
     var alert: String? = nil
+    /// A quiet line under the name (the estimated walk of a nearby stop).
+    var detail: String? = nil
 
     var body: some View {
         HStack(spacing: 12) {
@@ -208,6 +210,7 @@ struct StationRow: View {
                 if !station.altName.isEmpty && station.altName != station.name {
                     Text(station.altName).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
+                if let detail { Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 if let alert { Text(alert).font(.caption).foregroundStyle(Color.late).lineLimit(2) }
             }
             Spacer()

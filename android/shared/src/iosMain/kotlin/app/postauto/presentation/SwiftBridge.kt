@@ -41,6 +41,14 @@ object Bridge {
 
     fun foundStops(n: NearbyState): List<StationDistance>? = n.foundStops()
 
+    /** The stop picker's suggestions for [target] (see [pickerSuggestions]). */
+    fun pickerSuggestions(target: PickTarget, s: UiState, favorites: List<Favorite>, recents: List<app.postauto.core.Station>, nearby: NearbyState): PickerSuggestions =
+        app.postauto.presentation.pickerSuggestions(target, s.from, s.to, favorites, recents, nearby)
+
+    /** Search results for the picker of [target] without what the other field holds. */
+    fun withoutOtherField(results: List<app.postauto.core.Station>, target: PickTarget, s: UiState): List<app.postauto.core.Station> =
+        app.postauto.presentation.withoutOtherField(results, target, s.from, s.to)
+
     fun legs(d: Details): List<LegStops> = d.legList()
 
     fun durationParts(c: Connection): DurationParts? = c.durationParts()
@@ -125,6 +133,7 @@ fun MainViewModel.watchNow(onEach: (LocalDateTime) -> Unit) = now.watch(onEach)
 fun MainViewModel.watchFavorites(onEach: (List<Favorite>) -> Unit) = favorites.watch(onEach)
 fun MainViewModel.watchRecents(onEach: (List<Station>) -> Unit) = recents.watch(onEach)
 fun MainViewModel.watchNearby(onEach: (NearbyState) -> Unit) = nearby.watch(onEach)
+fun MainViewModel.watchWalkToFrom(onEach: (Int?) -> Unit) = walkToFrom.watch(onEach)
 fun MainViewModel.watchHere(onEach: (HereState) -> Unit) = here.watch(onEach)
 fun MainViewModel.watchReminders(onEach: (Set<String>) -> Unit) = reminders.watch(onEach)
 fun MainViewModel.watchDataStatus(onEach: (TimetableStore.Status) -> Unit) = dataStatus.watch(onEach)

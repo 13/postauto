@@ -71,7 +71,7 @@ struct HomeView: View {
 
     private func searchSection(_ s: UiState) -> some View {
         Section {
-            stationButton(label: L("from"), station: s.from, placeholder: L("from_placeholder"), target: PickTarget.from)
+            stationButton(label: L("from"), station: s.from, placeholder: L("from_placeholder"), target: PickTarget.from, walk: model.walkToFrom)
             HStack {
                 stationButton(label: L("to"), station: s.to, placeholder: L("to_placeholder"), target: PickTarget.to)
                 if s.to != nil {
@@ -94,12 +94,23 @@ struct HomeView: View {
         }
     }
 
-    private func stationButton(label: String, station: Station?, placeholder: String, target: PickTarget) -> some View {
+    /// [walk]: the estimated minutes on foot to the stop ("~6 min walk" under the label), nil for none.
+    private func stationButton(label: String, station: Station?, placeholder: String, target: PickTarget, walk: Int? = nil) -> some View {
         Button { model.vm.open(screen: ScreenPicker(target: target)) } label: {
-            LabeledContent(label) {
+            LabeledContent {
                 Text(station?.name ?? placeholder)
                     .foregroundStyle(station == nil ? .secondary : .primary)
                     .lineLimit(1)
+            } label: {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(label)
+                    if let walk {
+                        Label(L("walk_approx", Int64(walk)), systemImage: "figure.walk")
+                            .font(.caption)
+                            .foregroundStyle(.tint)
+                            .accessibilityLabel(L("walk_approx_desc", Int64(walk)))
+                    }
+                }
             }
         }
         .foregroundStyle(.primary)

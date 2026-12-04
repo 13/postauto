@@ -17,33 +17,34 @@ struct StationPickerView: View {
     var body: some View {
         List {
             if query.trimmingCharacters(in: .whitespaces).isEmpty {
-                hereSection
-                nearbySection
-                let favStations = uniqueStations(model.favorites.flatMap { [$0.from] + ($0.to.map { [$0] } ?? []) })
-                if !favStations.isEmpty {
+                // Nothing that the other field holds; for To no "Current location" and no nearby stops (shared logic).
+                let sug = Bridge.shared.pickerSuggestions(target: target, s: model.state, favorites: model.favorites, recents: model.recents, nearby: model.nearby)
+                if sug.here { hereSection }
+                if sug.nearby { nearbySection(sug.nearbyStops) }
+                if !sug.favorites.isEmpty {
                     Section(L("favorites")) {
-                        ForEach(favStations, id: \.id) { st in pickRow(st, symbol: "star.fill") }
+                        ForEach(sug.favorites, id: \.id) { st in pickRow(st, symbol: "star.fill") }
                     }
                 }
-                if !model.recents.isEmpty {
+                if !sug.recents.isEmpty {
                     Section(L("recent")) {
-                        ForEach(model.recents, id: \.id) { st in
+                        ForEach(sug.recents, id: \.id) { st in
                             pickRow(st, symbol: st.isPlace ? Texts.placeSymbol(st) : "clock.arrow.circlepath")
                         }
                     }
                 }
-                if favStations.isEmpty && model.recents.isEmpty {
+                if sug.favorites.isEmpty && sug.recents.isEmpty {
                     Text(L("search_hint")).foregroundStyle(.secondary)
                 }
-            } else if results.isEmpty && places.isEmpty && searching {
+            } else if shownResults.isEmpty && shownPlaces.isEmpty && searching {
                 HStack { Spacer(); ProgressView(); Spacer() }
-            } else if results.isEmpty && places.isEmpty {
+            } else if shownResults.isEmpty && shownPlaces.isEmpty {
                 ContentUnavailableView.search(text: query)
             } else {
-                ForEach(results, id: \.id) { st in pickRow(st, symbol: "mappin") }
-                if !places.isEmpty {
+                ForEach(shownResults, id: \.id) { st in pickRow(st, symbol: "mappin") }
+                if !shownPlaces.isEmpty {
                     Section(L("places_section")) {
-                        ForEach(places, id: \.id) { st in pickRow(st, symbol: Texts.placeSymbol(st)) }
+                        ForEach(shownPlaces, id: \.id) { st in pickRow(st, symbol: Texts.placeSymbol(st)) }
                     }
                 }
             }
@@ -51,18 +52,18 @@ struct StationPickerView: View {
         .navigationTitle(L(target == PickTarget.from ? "from" : "to"))
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: L(target == PickTarget.from ? "search_from" : "search_to"))
-        .onSubmit(of: .search) { if let first = results.first ?? places.first { model.vm.pick(target: target, station: first) } }
+        .onSubmit(of: .search) { if let first = shownResults.first ?? shownPlaces.first { model.vm.pick(target: target, station: first) } }
         .onChange(of: query) { _, q in
             search(q)
             searchPlaces(q)
         }
         .onAppear {
-            // Permission already given earlier: show nearby stops right away.
-            if model.locator.authorized { model.locator.locate(model.vm, pickFor: nil) }
+            // Permission already given earlier: show nearby stops right away (only From shows them).
+            if target == PickTarget.from && model.locator.authorized { model.locator.locate(model.vm, pickFor: nil) }
         }
         .onChange(of: scenePhase) { _, phase in
             // Back from Settings with location now allowed: show the stops without another tap.
-            if phase == .active, model.locator.authorized, model.nearby is NearbyStateFailed {
+            if phase == .active, target == PickTarget.from, model.locator.authorized, model.nearby is NearbyStateFailed {
                 model.locator.locate(model.vm, pickFor: nil)
             }
         }
@@ -72,6 +73,10 @@ struct StationPickerView: View {
             pendingPlaces?.cancel()
         }
     }
+
+    /// Search results without what the other field holds (picking it would only swap the two).
+    private var shownResults: [Station] { Bridge.shared.withoutOtherField(results: results, target: target, s: model.state) }
+    private var shownPlaces: [Station] { Bridge.shared.withoutOtherField(results: places, target: target, s: model.state) }
 
     private func search(_ q: String) {
         pending?.cancel()
@@ -107,9 +112,9 @@ struct StationPickerView: View {
         }
     }
 
-    private func pickRow(_ st: Station, symbol: String, trailing: String? = nil) -> some View {
+    private func pickRow(_ st: Station, symbol: String, trailing: String? = nil, detail: String? = nil) -> some View {
         Button { model.vm.pick(target: target, station: st) } label: {
-            StationRow(station: st, symbol: symbol, trailing: trailing, alert: Texts.stationAlert(model.vm, st, now: model.now))
+            StationRow(station: st, symbol: symbol, trailing: trailing, alert: Texts.stationAlert(model.vm, st, now: model.now), detail: detail)
         }
         .foregroundStyle(.primary)
     }
@@ -136,11 +141,13 @@ struct StationPickerView: View {
         }
     }
 
-    @ViewBuilder private var nearbySection: some View {
+    /// [stops]: the found stops near the user (shared: at most five, without the chosen ones), else nil.
+    @ViewBuilder private func nearbySection(_ stops: [NearbyStop]?) -> some View {
         Section(L("nearby")) {
-            if let stops = Bridge.shared.foundStops(n: model.nearby) {
-                ForEach(stops.prefix(5), id: \.station.id) { sd in
-                    pickRow(sd.station, symbol: "location.fill", trailing: Texts.distance(sd.meters))
+            if let stops {
+                ForEach(stops, id: \.station.id) { n in
+                    // "~4 min walk · 300 m": an offline estimate of the walk, the distance as the crow flies.
+                    pickRow(n.station, symbol: "location.fill", detail: L("walk_approx", Int64(n.walkMinutes)) + " · " + Texts.distance(n.meters))
                 }
             } else if model.nearby is NearbyStateLocating {
                 Label { Text(L("nearby_locating")) } icon: { ProgressView() }

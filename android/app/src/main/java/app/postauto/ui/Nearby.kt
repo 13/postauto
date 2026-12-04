@@ -99,9 +99,10 @@ fun nearbyProblemText(reason: NearbyState.Reason): String = stringResource(
     },
 )
 
-/** "Nearby" section of the stop picker. */
+/** "Nearby" section of the stop picker: [stops] once found (see [pickerSuggestions]), else the state's action. */
 fun LazyListScope.nearbyItems(
     state: NearbyState,
+    stops: List<NearbyStop>?,
     onLocate: (() -> Unit)?,
     alertOf: @Composable (Station) -> String? = { null },
     onPick: (Station) -> Unit,
@@ -119,8 +120,15 @@ fun LazyListScope.nearbyItems(
         NearbyState.Idle -> item { ActionRow(stringResource(R.string.nearby_show), onClick = onLocate) }
         NearbyState.Locating -> item { ActionRow(stringResource(R.string.nearby_locating), busy = true) }
         is NearbyState.Failed -> item { ActionRow(nearbyProblemText(state.reason), onClick = onLocate) }
-        is NearbyState.Found -> items(state.stops.take(5), key = { "n" + it.first.id }) { (st, m) ->
-            StationRow(st, Icons.Default.Place, trailing = formatDistance(m, stringResource(R.string.decimal_separator)), alert = alertOf(st)) { onPick(st) }
+        is NearbyState.Found -> items(stops.orEmpty(), key = { "n" + it.station.id }) { n ->
+            // "~4 min walk · 300 m": the walk is an offline estimate, the distance as the crow flies.
+            val distance = formatDistance(n.meters, stringResource(R.string.decimal_separator))
+            StationRow(
+                n.station, Icons.Default.Place,
+                detail = stringResource(R.string.walk_approx, n.walkMinutes) + " · " + distance,
+                detailDescription = stringResource(R.string.walk_approx_desc, n.walkMinutes) + ", " + distance,
+                alert = alertOf(n.station),
+            ) { onPick(n.station) }
         }
     }
 }
