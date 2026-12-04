@@ -157,12 +157,13 @@ struct DetailsSheet: View {
     @ViewBuilder private func legHeader(_ leg: Leg) -> some View {
         if leg.mode == Mode.walk {
             let mins = Bridge.shared.minutes(from: leg.from.planned, to: leg.to.planned)?.int64Value
-            Label(L("walk") + (mins.map { " · " + L("minutes_short", $0) } ?? "") + " → " + leg.to.name, systemImage: "figure.walk")
+            Label(L("walk") + (mins.map { " · " + L("minutes_short", $0) } ?? "") + " →\u{00A0}" + leg.to.name, systemImage: "figure.walk")
+                .lineLimit(2)
                 .foregroundStyle(.secondary)
         } else {
             HStack(spacing: 10) {
                 LineBadge(line: leg.line, mode: leg.mode)
-                Text(leg.direction).font(.headline)
+                Text(leg.direction).font(.headline).lineLimit(2)
                 AccessMarks(wheelchair: leg.wheelchair, bikes: leg.bikes, font: .subheadline)
                 if let strike = leg.strike { StrikeChip(status: strike) }
                 if leg.cancelled { Text(L("cancelled")).font(.subheadline.weight(.bold)).foregroundStyle(Color.late) }
@@ -194,7 +195,8 @@ struct DetailsSheet: View {
     /// duration and changes; then Map (when there is one), the reminder bell and ⋮ with Share, Add to calendar and the
     /// get-off alert for where a connection ends.
     @ViewBuilder private func header(shown: [LegStops], words: RideWords, event: CalendarEvent?, hasMap: Bool) -> some View {
-        HStack(alignment: .center, spacing: 10) {
+        // Actions at the top right, also when from → to or the destination takes two lines.
+        HStack(alignment: .top, spacing: 10) {
             if let summary = Bridge.shared.rideSummary(d: d) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
@@ -202,7 +204,7 @@ struct DetailsSheet: View {
                         Text("→").font(.title3)
                         if let t = summary.arrives { TimeColumn(planned: t, estimated: model.live ? summary.arrivesLive : nil, cancelled: false) }
                     }
-                    Text(summary.from + " → " + summary.to).font(.subheadline).lineLimit(2)
+                    Text(summary.from + " →\u{00A0}" + summary.to).font(.subheadline).lineLimit(2)
                     Text(
                         [summary.duration.map { $0.hours == 0 ? L("minutes_short", $0.minutes) : L("hours_minutes", $0.hours, String(format: "%02lld", $0.minutes)) },
                          Texts.transfers(Int32(summary.changes))].compactMap { $0 }.joined(separator: " · ")

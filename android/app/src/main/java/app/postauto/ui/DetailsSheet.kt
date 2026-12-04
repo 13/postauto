@@ -365,10 +365,11 @@ private fun Tip(label: String, content: @Composable () -> Unit) {
 /** A departure's header: line, destination (up to two lines), strike, then the actions. */
 @Composable
 private fun DepartureHeader(leg: Leg, actions: @Composable () -> Unit) {
-    Row(Modifier.padding(start = 24.dp, end = 8.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        LineBadge(leg.line, leg.mode)
+    // Actions at the top right, also when the destination takes two lines.
+    Row(Modifier.padding(start = 24.dp, end = 8.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.Top) {
+        LineBadge(leg.line, leg.mode, Modifier.padding(top = 12.dp))
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(top = 10.dp)) {
             Text(
                 leg.direction,
                 style = MaterialTheme.typography.titleMedium,
@@ -392,15 +393,17 @@ private fun DepartureHeader(leg: Leg, actions: @Composable () -> Unit) {
 /** A connection's header: "07:05 → 08:05", where from and to, duration and changes, then the actions. */
 @Composable
 private fun SummaryHeader(s: RideSummary, live: Boolean, actions: @Composable () -> Unit) {
-    Row(Modifier.padding(start = 24.dp, end = 8.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    // Actions at the top right: from → to may take two lines.
+    Row(Modifier.padding(start = 24.dp, end = 8.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 s.departs?.let { TimeWithDelay(it, if (live) s.departsLive else null, cancelled = false, big = true) }
                 Text(" → ", style = MaterialTheme.typography.titleLarge)
                 s.arrives?.let { TimeWithDelay(it, if (live) s.arrivesLive else null, cancelled = false, big = true) }
             }
+            // Two lines when it does not fit in one; the arrow stays with the destination.
             Text(
-                s.from + " → " + s.to,
+                s.from + " →\u00A0" + s.to,
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -428,14 +431,23 @@ private fun LegHeader(leg: Leg) {
             Spacer(Modifier.width(12.dp))
             val mins = leg.from.planned?.let { a -> leg.to.planned?.let { between(a, it).inWholeMinutes } }
             Text(
-                stringResource(R.string.walk) + (mins?.let { " · $it min" } ?: "") + " → " + leg.to.name,
+                stringResource(R.string.walk) + (mins?.let { " · $it min" } ?: "") + " →\u00A0" + leg.to.name,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         } else {
             LineBadge(leg.line, leg.mode)
             Spacer(Modifier.width(12.dp))
-            Text(leg.direction, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
+            Text(
+                leg.direction,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
             if (leg.wheelchair == true || leg.bikes == true) {
                 Spacer(Modifier.width(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { AccessMarks(leg.wheelchair, leg.bikes, size = 18.dp) }
