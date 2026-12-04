@@ -6,29 +6,54 @@ import Shared
 /// the line's colour with the line number (the rider's own larger, with a ring and "Your bus"; the line's others
 /// smaller and see-through; positions older than two minutes faded), each with a chevron for its heading. [map] is
 /// recomputed every second while open (ages tick, the rider's bus moves on between reports) and on every vehicle
-/// poll; markers glide to their new place. A chip per line switches the line's other vehicles; a tap on one shows
-/// its line, destination and the age of its position.
+/// poll; markers glide to their new place. A chip per line switches the line's other vehicles. A tap on a stop or a
+/// vehicle opens its card at the bottom (the map stays usable); a tap on empty map or X closes it.
 struct RideMapView: View {
+    @Environment(AppModel.self) private var model
     let map: RideMap
+    let d: Details
+    var live = false
+    var notices: [Notice] = []
+    /// The get-off alert for a stop (leg index, stop), nil when there is none.
+    var arrivalReminderFor: (Int32, StopTime) -> Reminder? = { _, _ in nil }
+    var onToggleReminder: (Reminder) -> Void = { _ in }
+    /// "Departures from here"; nil: not offered.
+    var onDeparturesFrom: ((String) -> Void)? = nil
     /// Set once from the ride's bounds; the user's panning is kept when the vehicle moves.
     @State private var position: MapCameraPosition
     /// What is drawn: [map], taken over with an animation so the markers glide.
     @State private var shown: RideMap
     /// Lines whose other vehicles are switched off.
     @State private var hidden: Set<String> = []
-    /// Key of the tapped other vehicle.
-    @State private var selected: String?
-    /// The map's rotation, so the heading chevrons point the right way on a turned map.
+    /// The tapped stop or vehicle (its card is open).
+    @State private var selection: MapSelection?
+    /// The map follows the rider's bus.
+    @State private var following = false
+    /// The map's rotation, so the heading chevrons point the right way on a turned map; its span, kept when centring.
     @State private var heading: Double = 0
+    @State private var span: MKCoordinateSpan?
 
-    init(map: RideMap) {
+    init(
+        map: RideMap, d: Details, live: Bool = false, notices: [Notice] = [],
+        arrivalReminderFor: @escaping (Int32, StopTime) -> Reminder? = { _, _ in nil },
+        onToggleReminder: @escaping (Reminder) -> Void = { _ in },
+        onDeparturesFrom: ((String) -> Void)? = nil
+    ) {
         self.map = map
+        self.d = d
+        self.live = live
+        self.notices = notices
+        self.arrivalReminderFor = arrivalReminderFor
+        self.onToggleReminder = onToggleReminder
+        self.onDeparturesFrom = onDeparturesFrom
         _position = State(initialValue: .region(Self.region(map.bounds)))
         _shown = State(initialValue: map)
     }
 
     var body: some View {
         let others = shown.othersShown(hidden: hidden)
+        let card = Bridge.shared.mapCard(d: d, map: shown, hidden: hidden, selection: selection, notices: notices)
+        let selectedKey = card?.key
         Map(position: $position) {
             ForEach(Array(shown.lines.enumerated()), id: \.offset) { _, line in
                 MapPolyline(coordinates: line.points.map(Self.coordinate))
@@ -41,21 +66,29 @@ struct RideMapView: View {
                 let end = st.kind != MapStopKind.stop
                 // Names only where the rider gets on and off; the other stops are dots on the line.
                 Annotation(end ? st.name : "", coordinate: Self.coordinate(st.point)) {
-                    StopDot(color: Color(argb: st.colorArgb), end: end)
+                    Button {
+                        selection = Bridge.shared.stopSelection(key: st.key)
+                    } label: {
+                        StopDot(color: Color(argb: st.colorArgb), end: end, selected: selectedKey == st.key)
+                            .frame(minWidth: 44, minHeight: 44) // a finger-sized target
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(st.name)
                 }
             }
             ForEach(others, id: \.key) { v in
                 Annotation("", coordinate: Self.coordinate(v.point)) {
                     Button {
-                        selected = v.key
+                        selection = Bridge.shared.vehicleSelection(key: v.key)
                     } label: {
                         VehicleBadge(
                             mode: v.mode, line: v.line, color: Color(argb: v.colorArgb), own: false,
                             bearing: v.bearing.map { $0.doubleValue - heading }, label: nil
                         )
-                        .scaleEffect(selected == v.key ? 1.25 : 1)
-                        .opacity(selected == v.key ? 1 : (v.stale ? 0.35 : 0.8))
-                        .padding(6) // a finger-sized target
+                        .scaleEffect(selectedKey == v.key ? 1.25 : 1)
+                        .opacity(selectedKey == v.key ? 1 : (v.stale ? 0.35 : 0.8))
+                        .frame(minWidth: 44, minHeight: 44) // a finger-sized target
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -64,12 +97,20 @@ struct RideMapView: View {
             }
             ForEach(shown.vehicles, id: \.key) { v in
                 Annotation("", coordinate: Self.coordinate(v.point)) {
-                    VehicleBadge(
-                        mode: v.mode, line: v.line, color: Color(argb: v.colorArgb), own: true,
-                        bearing: v.bearing.map { $0.doubleValue - heading },
-                        label: L(v.mode == Mode.bus ? "map_your_bus" : "map_your_vehicle") + (v.estimated ? " · " + L("map_estimated") : "")
-                    )
-                    .opacity(v.stale ? 0.5 : 1)
+                    Button {
+                        selection = Bridge.shared.vehicleSelection(key: v.key)
+                    } label: {
+                        VehicleBadge(
+                            mode: v.mode, line: v.line, color: Color(argb: v.colorArgb), own: true,
+                            bearing: v.bearing.map { $0.doubleValue - heading },
+                            label: L(v.mode == Mode.bus ? "map_your_bus" : "map_your_vehicle") + (v.estimated ? " · " + L("map_estimated") : "")
+                        )
+                        .scaleEffect(selectedKey == v.key ? 1.15 : 1)
+                        .opacity(v.stale ? 0.5 : 1)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -78,10 +119,18 @@ struct RideMapView: View {
             MapCompass()
             MapScaleView()
         }
-        .onMapCameraChange(frequency: .continuous) { context in heading = context.camera.heading }
+        // A tap on empty map closes the card (the markers' buttons take their own taps).
+        .onTapGesture { selection = nil }
+        .onMapCameraChange(frequency: .continuous) { context in
+            heading = context.camera.heading
+            span = context.region.span
+        }
         .onChange(of: map) { _, new in
             withAnimation(.easeInOut(duration: 1)) { shown = new }
+            if following, let p = new.vehicles.first?.point { centre(p) }
         }
+        // Panning by hand stops following.
+        .onChange(of: position.positionedByUser) { _, byUser in if byUser { following = false } }
         .overlay(alignment: .topLeading) {
             VStack(alignment: .leading, spacing: 6) {
                 // One chip per line of the ride: "All buses of line 201 · 4", on by default.
@@ -127,18 +176,25 @@ struct RideMapView: View {
             .padding(.top, 8)
         }
         .overlay(alignment: .bottom) {
-            // The tapped vehicle: "1 → Maria Himmelfahrt · 20 s ago"; a tap closes it.
-            if let v = others.first(where: { $0.key == selected }) {
-                HStack(spacing: 8) {
-                    Circle().fill(Color(argb: v.colorArgb)).frame(width: 10, height: 10)
-                    Text(Self.otherText(v)).font(.subheadline)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                .padding(.bottom, 32)
-                .onTapGesture { selected = nil }
+            if let card {
+                MapCardView(
+                    card: card, live: live, following: $following,
+                    alarm: (card as? MapCardStop).flatMap { c in
+                        c.role == StopRole.board ? nil : c.stop.flatMap { arrivalReminderFor(c.leg, $0) }
+                    },
+                    alarmSet: { model.reminders.contains($0.key) },
+                    onToggleAlarm: onToggleReminder,
+                    onDepartures: onDeparturesFrom,
+                    onCentre: { following = false; centre(card.point) },
+                    onClose: { selection = nil }
+                )
             }
+        }
+    }
+
+    private func centre(_ p: GeoPoint) {
+        withAnimation(.easeInOut(duration: 0.6)) {
+            position = .region(MKCoordinateRegion(center: Self.coordinate(p), span: span ?? Self.region(shown.bounds).span))
         }
     }
 
@@ -253,14 +309,131 @@ private struct Chevron: Shape {
 private struct StopDot: View {
     let color: Color
     let end: Bool
+    var selected = false
 
     var body: some View {
-        if end {
-            Circle().fill(.white).frame(width: 10, height: 10)
-                .overlay(Circle().stroke(color, lineWidth: 3))
-        } else {
-            Circle().fill(color).frame(width: 8, height: 8)
-                .overlay(Circle().stroke(.white, lineWidth: 1))
+        ZStack {
+            // The selected stop gets a ring.
+            if selected {
+                Circle().fill(color.opacity(0.25)).frame(width: 26, height: 26)
+                    .overlay(Circle().stroke(color, lineWidth: 3))
+            }
+            if end {
+                Circle().fill(.white).frame(width: 10, height: 10)
+                    .overlay(Circle().stroke(color, lineWidth: 3))
+            } else {
+                Circle().fill(color).frame(width: 8, height: 8)
+                    .overlay(Circle().stroke(.white, lineWidth: 1))
+            }
+        }
+    }
+}
+
+/// The card of the tapped stop or vehicle, at the bottom over the map; X closes it.
+private struct MapCardView: View {
+    let card: MapCard
+    let live: Bool
+    @Binding var following: Bool
+    let alarm: Reminder?
+    let alarmSet: (Reminder) -> Bool
+    let onToggleAlarm: (Reminder) -> Void
+    let onDepartures: ((String) -> Void)?
+    let onCentre: () -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let c = card as? MapCardStop { stop(c) }
+            if let c = card as? MapCardVehicle { vehicle(c) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .padding(.trailing, 28)
+        .overlay(alignment: .topTrailing) {
+            Button(action: onClose) {
+                Image(systemName: "xmark").font(.body.weight(.semibold)).frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L("map_close"))
+        }
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+        .shadow(color: .black.opacity(0.2), radius: 6, y: 2)
+        .padding(12)
+    }
+
+    private func ownName(_ mode: Mode) -> String { L(mode == Mode.bus ? "map_your_bus" : "map_your_vehicle") }
+
+    private func age(_ secs: Int64) -> String { secs >= 60 ? L("map_updated_minutes", secs / 60) : L("map_updated_seconds", secs) }
+
+    @ViewBuilder private func stop(_ c: MapCardStop) -> some View {
+        HStack(spacing: 8) {
+            Circle().fill(Color(argb: c.colorArgb)).frame(width: 10, height: 10)
+            Text(c.name).font(.headline).accessibilityAddTraits(.isHeader)
+        }
+        if let p = c.platform {
+            Text(Texts.platform(c.mode, p, planned: c.plannedPlatform)).font(.caption).foregroundStyle(.secondary)
+        }
+        if c.role == StopRole.board { Text(L("map_board_here")).font(.subheadline.weight(.semibold)).foregroundStyle(Color.accentColor) }
+        if c.role == StopRole.alight { Text(L("map_get_off_here")).font(.subheadline.weight(.semibold)).foregroundStyle(Color.accentColor) }
+        if let t = c.time {
+            HStack(spacing: 8) {
+                Text(L(c.arrival ? "map_arrives" : "map_departs")).foregroundStyle(.secondary)
+                TimeColumn(planned: t, estimated: live ? c.estimated : nil, cancelled: false, big: false)
+            }
+        }
+        if let b = c.bus {
+            let name = ownName(c.mode)
+            if b is BusRelationAt { Text(L("map_bus_here", name)).font(.subheadline) }
+            if b is BusRelationPassed { Text(L("map_bus_passed", name)).font(.subheadline) }
+            if let a = b as? BusRelationAway { Text(L("vehicle_stops_away", name, Int64(a.stops))).font(.subheadline) }
+        }
+        ForEach(Array(c.notices.enumerated()), id: \.offset) { _, n in
+            Label(n.title.isEmpty ? n.text : n.title, systemImage: "exclamationmark.triangle.fill")
+                .font(.caption).lineLimit(2)
+        }
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                if let go = onDepartures, let id = c.stationId, c.role != StopRole.place {
+                    Button(L("map_departures_here")) { go(id) }.buttonStyle(.bordered)
+                }
+                if let alarm {
+                    let set = alarmSet(alarm)
+                    Button {
+                        onToggleAlarm(alarm)
+                    } label: {
+                        Label(L(set ? "get_off_remove" : "get_off_alarm", alarm.stationName), systemImage: set ? "bell.fill" : "bell")
+                    }
+                    .buttonStyle(.bordered)
+                }
+                Button(action: onCentre) { Label(L("map_centre"), systemImage: "location") }.buttonStyle(.bordered)
+            }
+        }
+    }
+
+    @ViewBuilder private func vehicle(_ c: MapCardVehicle) -> some View {
+        HStack(spacing: 8) {
+            LineBadge(line: c.line, mode: c.mode)
+            Text(c.destination ?? "").font(.headline).lineLimit(2).accessibilityAddTraits(.isHeader)
+        }
+        if c.own {
+            Text(ownName(c.mode)).font(.caption.weight(.semibold))
+                .padding(.horizontal, 8).padding(.vertical, 2)
+                .background(Color.accentColor.opacity(0.2), in: RoundedRectangle(cornerRadius: 6))
+        }
+        if let towards = c.towards { Text(L(c.atStop ? "map_stands_at" : "map_towards", towards)).font(.subheadline) }
+        if c.own, let m = c.delayMinutes?.intValue {
+            Text(m > 0 ? L("map_late", Int64(m)) : m < 0 ? L("map_early", Int64(-m)) : L("on_time"))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(m > 0 ? Color.late : Color.green)
+        }
+        Text(age(c.ageSeconds) + (c.estimated ? " · " + L("map_estimated") : ""))
+            .font(.caption)
+            .foregroundStyle(c.stale ? Color.late : .secondary)
+        HStack(spacing: 8) {
+            if c.own {
+                Toggle(L("map_follow"), isOn: $following).toggleStyle(.button).buttonStyle(.bordered)
+            }
+            Button(action: onCentre) { Label(L("map_centre"), systemImage: "location") }.buttonStyle(.bordered)
         }
     }
 }

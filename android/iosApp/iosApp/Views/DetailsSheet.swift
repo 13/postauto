@@ -109,7 +109,23 @@ struct DetailsSheet: View {
                     Group {
                         // Rebuilt every second while open (ages tick, the rider's bus moves on) and with each poll.
                         TimelineView(.periodic(from: .now, by: 1)) { _ in
-                            if let m = Bridge.shared.rideMap(d: d) { RideMapView(map: m) } else { ProgressView() }
+                            if let m = Bridge.shared.rideMap(d: d) {
+                                RideMapView(
+                                    map: m, d: d,
+                                    live: model.live || (d.departure?.tracked ?? false),
+                                    notices: model.state.notices,
+                                    arrivalReminderFor: { leg, st in
+                                        model.vm.remindersAvailable ? model.vm.arrivalReminderFor(d: d, leg: leg, stop: st) : nil
+                                    },
+                                    onToggleReminder: { toggle($0) },
+                                    onDeparturesFrom: { id in
+                                        showMap = false
+                                        model.vm.departuresFrom(stationId: id)
+                                    }
+                                )
+                            } else {
+                                ProgressView()
+                            }
                         }
                     }
                     .ignoresSafeArea(edges: .bottom)

@@ -603,15 +603,18 @@ class Repository(
         try {
             val feed = vehicles(maxAge) ?: return null
             val all = lines.flatMap { vehiclesOnRoutes(it.routeIds, feed) }
-            val (destinations, stops) = withContext(IO) {
+            val (destinations, stops, trips) = withContext(IO) {
                 store.read { tt ->
-                    val stops = all.mapNotNull { it.stopId?.let(::stationOf) }.distinct().mapNotNull { gid ->
+                    // The stations of each vehicle's trip: its feed stop is mostly one it has passed (see drivingTo).
+                    val trips = tt.tripStationGids(all.map { it.tripId })
+                    val gids = (all.mapNotNull { it.stopId?.let(::stationOf) } + trips.values.flatten()).distinct()
+                    val stops = gids.mapNotNull { gid ->
                         tt.stationName(gid)?.let { name -> val c = tt.coordOf(gid); gid to StopPlace(gid, name, c?.first, c?.second) }
                     }.toMap()
-                    tt.tripDestinations(all.map { it.tripId }) to stops
+                    Triple(tt.tripDestinations(all.map { it.tripId }), stops, trips)
                 }
-            } ?: (emptyMap<String, String>() to emptyMap())
-            return lines.map { lineVehicles(it, feed, destinations, own, stops) }
+            } ?: Triple(emptyMap<String, String>(), emptyMap(), emptyMap())
+            return lines.map { lineVehicles(it, feed, destinations, own, stops, trips) }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

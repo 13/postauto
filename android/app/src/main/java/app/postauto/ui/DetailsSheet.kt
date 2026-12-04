@@ -81,6 +81,10 @@ fun DetailsSheet(
     onMapOpened: () -> Unit = {},
     /** The map was closed: the line's other vehicles are no longer fetched. */
     onMapClosed: () -> Unit = {},
+    /** The board's notices, for the map's stop cards. */
+    notices: List<Notice> = emptyList(),
+    /** "Departures from here" on a stop of the map; null: not offered. */
+    onDeparturesFrom: ((String) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val words = rideWords()
@@ -113,7 +117,15 @@ fun DetailsSheet(
     }
     val map = remember(d, tick) { rideMap(d, tick) }
     if (showMap && map != null) {
-        RideMapDialog(map, stringResource(R.string.map)) { showMap = false; onMapClosed() }
+        RideMapDialog(
+            d, map, stringResource(R.string.map), { showMap = false; onMapClosed() },
+            live = live || d.departure?.tracked == true,
+            notices = notices,
+            activeReminders = activeReminders,
+            arrivalReminderFor = arrivalReminderFor,
+            onToggleReminder = toggle,
+            onDeparturesFrom = onDeparturesFrom,
+        )
     }
     // Always fully expanded: with a half-height stop the sheet sized itself to the first, short content (stops still
     // loading), opened fully expanded, then dropped to half when the stop list arrived and outgrew half the screen.

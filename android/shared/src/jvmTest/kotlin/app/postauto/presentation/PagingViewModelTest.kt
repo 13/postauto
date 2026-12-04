@@ -229,4 +229,17 @@ class PagingViewModelTest {
         idle()
         assertEquals(5, shown().size)
     }
+
+    @Test fun departuresFromAStopOfTheMap() {
+        board(12, 0, to = Station("it:9:2", "T"))
+        vm.departuresFrom("it:9:3")
+        settle { !vm.state.value.loading && vm.state.value.source != null }
+        val s = vm.state.value
+        assertEquals("it:9:3", s.from?.id)
+        assertEquals(null, s.to)
+        assertEquals(null, s.time)
+        assertEquals(null, vm.details.value)
+        vm.departuresFrom("it:9:unknown") // not a stop of the app: nothing happens
+        assertEquals("it:9:3", vm.state.value.from?.id)
+    }
 }

@@ -1,5 +1,7 @@
 package app.postauto.presentation
 
+import app.postauto.core.Notice
+
 import app.postauto.core.Alert
 import app.postauto.core.Connection
 import app.postauto.core.Departure
@@ -83,6 +85,17 @@ object Bridge {
 
     /** The open ride's map (stops, lines, vehicles), or nil when fewer than two stops have a position. */
     fun rideMap(d: Details): RideMap? = app.postauto.presentation.rideMap(d)
+
+    /**
+     * The card of the selected map element ([selection]; nil: none or gone), on [map] with the lines in [hidden]
+     * switched off; [notices]: the board's.
+     */
+    fun mapCard(d: Details, map: RideMap, hidden: Set<String>, selection: MapSelection?, notices: List<Notice>): MapCard? =
+        app.postauto.presentation.mapCard(d, map.copy(others = map.othersShown(hidden)), selection, notices)
+
+    fun stopSelection(key: String): MapSelection = MapSelection.Stop(key)
+
+    fun vehicleSelection(key: String): MapSelection = MapSelection.Vehicle(key)
 
     /** A calendar entry for the open ride, or nil while it has no times. */
     fun calendarEvent(d: Details, words: RideWords): CalendarEvent? = app.postauto.presentation.calendarEvent(d, words)

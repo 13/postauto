@@ -75,10 +75,10 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
         lat to lon
     }
 
-    /** WGS84 position of a station, or null when unknown. */
     /** The display name of station [gid], null when the timetable does not know it. */
     fun stationName(gid: String): String? = stationIds[gid]?.let(::nameOf)
 
+    /** WGS84 position of a station, or null when unknown. */
     fun coordOf(gid: String): Pair<Double, Double>? {
         val id = stationIds[gid] ?: return null
         val (la, lo) = coords
@@ -295,6 +295,18 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
                 name.takeIf { it.isNotBlank() }?.let { gid to it }
             }.filterNotNull()
         }.toMap()
+    }
+
+    /** The station gids of the trips [tripGids] (GTFS trip_ids) in stop order, by trip_id; unknown trips left out. */
+    fun tripStationGids(tripGids: Collection<String>): Map<String, List<String>> {
+        if (!hasRealtimeIds || tripGids.isEmpty()) return emptyMap()
+        return tripGids.distinct().chunked(500).flatMap { chunk ->
+            sql.query(
+                """SELECT t.gid, st.station FROM st JOIN trip t ON t.id = st.trip
+                   WHERE t.gid IN (${chunk.joinToString(",") { "?" }}) ORDER BY t.gid, st.seq""",
+                chunk,
+            ) { r -> r.str(0)?.let { it to stationGids.getOrElse(r.int(1)) { "" } } }.filterNotNull()
+        }.groupBy({ it.first }, { it.second })
     }
 
     /**

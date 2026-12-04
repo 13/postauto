@@ -219,4 +219,24 @@ class RealtimeTest {
         assertEquals(listOf(true, false, false), lineVehicles(LineRoutes("1", Mode.BUS, setOf("R1")), f, emptyMap(), listOf(noId)).vehicles.map { it.own })
         assertTrue(lineVehicles(LineRoutes("1", Mode.BUS, setOf("R1")), f, emptyMap(), emptyList()).vehicles.none { it.own })
     }
+
+    @Test fun lineVehicleDrivesToTheStopAfterTheOneItPassed() {
+        // The feed names it:1:2 (IN_TRANSIT_TO), but the bus is already halfway to it:1:3: it drives to it:1:3.
+        val places = mapOf(
+            "it:1:1" to StopPlace("it:1:1", "A", 46.50, 11.30),
+            "it:1:2" to StopPlace("it:1:2", "B", 46.51, 11.30),
+            "it:1:3" to StopPlace("it:1:3", "C", 46.52, 11.30),
+        )
+        val trip = mapOf("T1" to listOf("it:1:1", "it:1:2", "it:1:3"))
+        fun at(lat: Double, status: VehicleStatus = VehicleStatus.IN_TRANSIT_TO) =
+            VehiclePosition("T1", "R1", day, "it:1:2:0:1", status, t(10, 8), lat = lat, lon = 11.30, vehicleId = "1")
+        fun drivesTo(p: VehiclePosition) = lineVehicles(LineRoutes("1", Mode.BUS, setOf("R1")), Feed(t(10, 9), listOf(p)), emptyMap(), emptyList(), places, trip)
+            .vehicles.single().let { it.status to it.stop?.name }
+        assertEquals(VehicleStatus.IN_TRANSIT_TO to "C", drivesTo(at(46.515)))
+        assertEquals(VehicleStatus.IN_TRANSIT_TO to "B", drivesTo(at(46.505)), "before it: the feed's stop")
+        assertEquals(VehicleStatus.STOPPED_AT to "B", drivesTo(at(46.5101, VehicleStatus.STOPPED_AT)))
+        assertEquals(VehicleStatus.IN_TRANSIT_TO to "C", drivesTo(at(46.515, VehicleStatus.STOPPED_AT)), "reported standing, but already gone")
+        // Without the trip's stops: the feed's stop as it is.
+        assertEquals("B", lineVehicles(LineRoutes("1", Mode.BUS, setOf("R1")), Feed(t(10, 9), listOf(at(46.515))), emptyMap(), emptyList(), places).vehicles.single().stop?.name)
+    }
 }

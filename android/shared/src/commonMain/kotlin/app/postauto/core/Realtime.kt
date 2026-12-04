@@ -147,7 +147,10 @@ data class LineVehicle(
     val at: LocalDateTime,
     val feedAt: LocalDateTime,
     val own: Boolean,
-    /** Driving to or standing at [stop] (the station of the feed's stop_id), when the timetable knows it. */
+    /**
+     * Driving to or standing at [stop], when the timetable knows it: the station of the feed's stop_id, or the one
+     * after it on the trip when the vehicle is already past it (see `drivingTo`).
+     */
     val status: VehicleStatus = VehicleStatus.IN_TRANSIT_TO,
     val stop: StopPlace? = null,
 )
@@ -172,13 +175,32 @@ fun lineVehicles(
     destinations: Map<String, String>,
     own: Collection<VehicleState>,
     stops: Map<String, StopPlace> = emptyMap(),
+    tripStations: Map<String, List<String>> = emptyMap(),
 ): LineVehicles = LineVehicles(
     line.line,
     line.mode,
     vehiclesOnRoutes(line.routeIds, feed).map { p ->
-        LineVehicle(
-            p.vehicleKey, p.lat!!, p.lon!!, destinations[p.tripId], p.at, feed.at, own.any { isSameVehicle(p, it) },
-            p.status, p.stopId?.let { stops[stationOf(it)] },
-        )
+        val (status, stop) = drivenTo(p, stops, tripStations[p.tripId])
+        LineVehicle(p.vehicleKey, p.lat!!, p.lon!!, destinations[p.tripId], p.at, feed.at, own.any { isSameVehicle(p, it) }, status, stop)
     },
 )
+
+/**
+ * The stop a vehicle drives to or stands at: the feed's stop_id when it stands there, else (it is mostly the stop
+ * just served, see `drivingTo`) the one of its trip's [trip] stations it is on the way to. [stops]: places by gid.
+ */
+private fun drivenTo(p: VehiclePosition, stops: Map<String, StopPlace>, trip: List<String>?): Pair<VehicleStatus, StopPlace?> {
+    val gid = p.stopId?.let(::stationOf) ?: return p.status to null
+    val named = stops[gid]
+    val here = app.postauto.presentation.GeoPoint(p.lat!!, p.lon!!)
+    fun point(s: StopPlace?) = s?.let { wgs84(it.lat, it.lon) }?.let { (la, lo) -> app.postauto.presentation.GeoPoint(la, lo) }
+    val namedPoint = point(named)
+    if (p.status == VehicleStatus.STOPPED_AT && namedPoint != null &&
+        app.postauto.presentation.distanceMeters(here, namedPoint) <= app.postauto.presentation.AT_STOP_METERS
+    ) {
+        return VehicleStatus.STOPPED_AT to named
+    }
+    val at = trip?.indexOf(gid)?.takeIf { it >= 0 } ?: return VehicleStatus.IN_TRANSIT_TO to named
+    val i = app.postauto.presentation.drivingTo(here, trip.map { point(stops[it]) }, at)
+    return VehicleStatus.IN_TRANSIT_TO to (stops[trip[i]] ?: named)
+}

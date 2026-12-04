@@ -46,7 +46,8 @@ const val MAX_ESTIMATE_SECONDS = 60L
  * The rider's own vehicle on ride leg [leg]: its GPS position ([gps]), else the stop it is standing at. [bearing]:
  * which way it drives (degrees clockwise from north; null = unknown, no arrow). [ageSeconds]: how old the position
  * is now. [estimated]: [point] is moved on along the way from the last report (see [MAX_ESTIMATE_SECONDS]).
- * [towards]: the stop it is driving to, or standing at when [atStop]. [key]: as the same vehicle among the others.
+ * [towards]: the stop it is driving to, or standing at when [atStop] (see [drivingTo]). [key]: as the same vehicle
+ * among the others.
  */
 data class MapVehicle(
     val point: GeoPoint,
@@ -61,6 +62,8 @@ data class MapVehicle(
     val estimated: Boolean = false,
     val towards: String? = null,
     val atStop: Boolean = false,
+    /** The row of the leg's stop list it drives to or stands at ([atStop]); null when not among them. */
+    val stopIndex: Int? = null,
 ) {
     val stale: Boolean get() = ageSeconds > STALE_SECONDS
     val ageInMinutes: Boolean get() = ageSeconds >= 60
@@ -169,17 +172,24 @@ fun rideMap(d: Details, now: LocalDateTime = nowLocal()): RideMap? {
         }
         val v = d.vehicles[li] ?: return@forEachIndexed
         val gps = wgs84(v.state.lat, v.state.lon)?.let { (la, lo) -> GeoPoint(la, lo) }
-        val stopIndex = vehicleStopIndex(shown, v.state)
-        val at = if (gps == null && v.state.status == VehicleStatus.STOPPED_AT) stopIndex?.let { points[it] } else null
+        val feedIndex = vehicleStopIndex(shown, v.state)
+        val standing = v.state.status == VehicleStatus.STOPPED_AT &&
+            (gps == null || feedIndex?.let { points[it] }?.let { distanceMeters(gps, it) <= AT_STOP_METERS } == true)
+        val at = if (gps == null && standing) feedIndex?.let { points[it] } else null
         val pos = gps ?: at ?: return@forEachIndexed
+        // The feed's stop is mostly one the bus has already served (see drivingTo): the one it really drives to.
+        val stopIndex = if (standing || gps == null) feedIndex else feedIndex?.let { drivingTo(gps, points, it) }
         val age = ageSeconds(v.state.at, v.state.feedAt, d.polledAt, now)
         val measure = line?.takeIf { it.size >= 2 }?.let(::PathMeasure)
-        val inTransit = v.state.status != VehicleStatus.STOPPED_AT
-        // Driving to a stop of the ride, or (still before the rider's stop) towards that first stop.
-        val nextStop = stopIndex?.let { points[it] } ?: points.firstOrNull { it != null }.takeIf { v.stopsAway > 0 }
-        val bearing = vehicleHeading(pos, measure, nextStop.takeIf { inTransit }, d.moved[v.state.vehicleKey])
+        // Driving to a stop of the ride; before the ride's stops (map open), to the stop of its trip it drives to, as
+        // worked out for the line's vehicles; else (still before the rider's stop) towards that first stop.
+        val asLineVehicle = d.lineVehicles?.firstNotNullOfOrNull { l -> l.vehicles.firstOrNull { it.key == v.state.vehicleKey } }
+        val nextStop = stopIndex?.let { points[it] }
+            ?: asLineVehicle?.stop?.let { st -> wgs84(st.lat, st.lon)?.let { (la, lo) -> GeoPoint(la, lo) } }
+            ?: points.firstOrNull { it != null }.takeIf { v.stopsAway > 0 }
+        val bearing = vehicleHeading(pos, measure, nextStop.takeIf { !standing }, d.moved[v.state.vehicleKey])
         // Between reports: moved on along the way towards the stop it drives to, at the pace the timetable needs.
-        val estimate = if (gps != null && inTransit && measure != null && stopIndex != null) {
+        val estimate = if (gps != null && !standing && measure != null && stopIndex != null) {
             estimatePosition(measure, gps, points[stopIndex], shown[stopIndex], v.state.at, now)
         } else {
             null
@@ -187,7 +197,8 @@ fun rideMap(d: Details, now: LocalDateTime = nowLocal()): RideMap? {
         vehicles += MapVehicle(
             estimate ?: pos, leg.mode, color, gps = gps != null, key = v.state.vehicleKey, line = leg.line.orEmpty(), leg = li,
             bearing = estimate?.let { e -> measure?.let { m -> m.bearingAt(m.project(e).along) } } ?: bearing,
-            ageSeconds = age, estimated = estimate != null, towards = v.state.name, atStop = !inTransit,
+            ageSeconds = age, estimated = estimate != null,
+            towards = stopIndex?.let { shown[it].name } ?: asLineVehicle?.stop?.name ?: v.state.name, atStop = standing, stopIndex = stopIndex,
         )
     }
     val all = stops.map { it.point } + lines.flatMap { it.points }

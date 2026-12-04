@@ -929,6 +929,17 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         _details.update { it?.copy(lineVehicles = null) }
     }
 
+    /**
+     * "Departures from here" on a stop of the map: the details close and that stop's board shows, now and without a
+     * destination ([pick]). Ignored for a stop the app does not know.
+     */
+    fun departuresFrom(stationId: String) {
+        val st = repo.station(stationId) ?: return
+        hideDetails()
+        _state.update { it.copy(to = null, time = null, arriveBy = false) }
+        pick(PickTarget.FROM, st)
+    }
+
     fun hideDetails() {
         mapOpen.value = false
         pathJob?.cancel()

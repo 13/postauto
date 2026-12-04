@@ -106,4 +106,13 @@ class HeadingTest {
         val d = Details(null, null, listOf(Leg("1", Mode.BUS, "B", a, b) to listOf(a, b)), loading = false, vehicles = mapOf(0 to VehicleView(bus, 2)))
         near(270.0, rideMap(d, t)!!.vehicles.single().bearing)
     }
+
+    @Test fun drivingToTheNextStopOncePastTheFeedsOne() {
+        val stops = listOf(meran, north(1000.0), north(2000.0))
+        assertEquals(2, drivingTo(north(1300.0), stops, 1))
+        assertEquals(1, drivingTo(north(700.0), stops, 1))
+        assertEquals(2, drivingTo(north(2100.0), stops, 2), "the last stop: nothing after it")
+        assertEquals(1, drivingTo(north(1300.0), listOf(meran, north(1000.0), null), 1), "next one unknown")
+        assertEquals(1, drivingTo(north(1300.0), stops, 0), "first stop: no stretch before it")
+    }
 }

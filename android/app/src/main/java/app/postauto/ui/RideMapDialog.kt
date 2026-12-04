@@ -3,7 +3,6 @@ package app.postauto.ui
 import android.content.Context
 import android.graphics.PointF
 import android.graphics.RectF
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.horizontalScroll
@@ -13,6 +12,19 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.runtime.withFrameNanos
+import androidx.activity.compose.BackHandler
+import app.postauto.core.Notice
+import app.postauto.core.StopTime
+import app.postauto.data.Reminder
+import app.postauto.presentation.Details
+import app.postauto.presentation.MapCard
+import app.postauto.presentation.MapHit
+import app.postauto.presentation.MapSelection
+import app.postauto.presentation.StopRole
+import app.postauto.presentation.chooseHit
+import app.postauto.presentation.mapCard
+import org.maplibre.android.maps.MapLibreMap
+import kotlin.math.sqrt
 import app.postauto.presentation.GeoPoint
 import app.postauto.presentation.distanceMeters
 import com.google.gson.JsonArray
@@ -94,13 +106,31 @@ private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RideMapDialog(map: RideMap, title: String, onDismiss: () -> Unit) {
+fun RideMapDialog(
+    d: Details,
+    map: RideMap,
+    title: String,
+    onDismiss: () -> Unit,
+    live: Boolean = false,
+    notices: List<Notice> = emptyList(),
+    activeReminders: Set<String> = emptySet(),
+    arrivalReminderFor: ((Int, StopTime) -> Reminder?)? = null,
+    onToggleReminder: (Reminder) -> Unit = {},
+    onDeparturesFrom: ((String) -> Unit)? = null,
+) {
     // Lines whose other vehicles are switched off.
     var hidden by remember { mutableStateOf(emptySet<String>()) }
-    var selected by remember { mutableStateOf<String?>(null) }
+    var selection by remember { mutableStateOf<MapSelection?>(null) }
     val others = map.othersShown(hidden)
-    val tapped = others.firstOrNull { it.key == selected }
+    // The tapped element's card; it closes by itself when the element is gone (left the feed, switched off).
+    val card = mapCard(d, map.copy(others = others), selection, notices)
+    var following by remember { mutableStateOf(false) }
+    val camera = remember { CameraControl() }
+    val ownPoint = map.vehicles.firstOrNull()?.point
+    LaunchedEffect(following, ownPoint) { if (following && ownPoint != null) camera.centre(ownPoint) }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        // Back closes the card first, then the map.
+        BackHandler(enabled = card != null) { selection = null }
         Scaffold(
             topBar = {
                 TopAppBar(
@@ -110,7 +140,13 @@ fun RideMapDialog(map: RideMap, title: String, onDismiss: () -> Unit) {
             },
         ) { padding ->
             Box(Modifier.padding(padding).fillMaxSize()) {
-                RideMapView(map, others, tapped?.key, { selected = it }, Modifier.fillMaxSize())
+                RideMapView(
+                    map, others, card?.key,
+                    onTap = { selection = it },
+                    camera = camera,
+                    onGesture = { following = false },
+                    modifier = Modifier.fillMaxSize(),
+                )
                 Column(Modifier.align(Alignment.TopStart).fillMaxWidth()) {
                     // One chip per line of the ride: "All buses of line 201 · 4", on by default.
                     if (map.lineCounts.isNotEmpty()) {
@@ -154,23 +190,33 @@ fun RideMapDialog(map: RideMap, title: String, onDismiss: () -> Unit) {
                         }
                     }
                 }
-                // The tapped vehicle: "1 → Maria Himmelfahrt · 20 s ago".
-                tapped?.let { v ->
-                    Surface(
-                        Modifier.align(Alignment.BottomCenter).padding(16.dp).clickable { selected = null },
-                        shape = MaterialTheme.shapes.medium,
-                        color = MaterialTheme.colorScheme.surface,
-                        shadowElevation = 4.dp,
-                    ) {
-                        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(12.dp).clip(CircleShape).background(Color(v.colorArgb)))
-                            Spacer(Modifier.width(10.dp))
-                            Text(otherVehicleText(v), style = MaterialTheme.typography.bodyMedium)
+                when (card) {
+                    is MapCard.Stop -> MapCardSurface({ selection = null }, Modifier.align(Alignment.BottomCenter)) {
+                        val alarm = if (card.stop != null && card.role != StopRole.BOARD) {
+                            card.stop?.let { st -> arrivalReminderFor?.invoke(card.leg, st) }
+                        } else {
+                            null
                         }
+                        StopCardContent(
+                            card, live, alarm, alarm != null && alarm.key in activeReminders, onToggleReminder,
+                            onDeparturesFrom?.let { go -> { id: String -> onDismiss(); go(id) } },
+                        ) { following = false; camera.centre(card.point) }
                     }
+                    is MapCard.Vehicle -> MapCardSurface({ selection = null }, Modifier.align(Alignment.BottomCenter)) {
+                        VehicleCardContent(card, following, { following = it }) { camera.centre(card.point) }
+                    }
+                    null -> {}
                 }
             }
         }
+    }
+}
+
+/** Moves the map's camera from outside the map view. */
+private class CameraControl {
+    var map: MapLibreMap? = null
+    fun centre(p: GeoPoint) {
+        map?.animateCamera(CameraUpdateFactory.newLatLng(LatLng(p.lat, p.lon)), 600)
     }
 }
 
@@ -182,14 +228,6 @@ private fun lineChipText(c: MapLineCount): String =
 @Composable
 private fun updatedText(secs: Long): String =
     if (secs >= 60) stringResource(R.string.map_updated_minutes, secs / 60) else stringResource(R.string.map_updated_seconds, secs)
-
-/** "1 → Maria Himmelfahrt · 20 s ago" ("1 · 20 s ago" when its trip is unknown). */
-@Composable
-private fun otherVehicleText(v: MapOtherVehicle): String {
-    val age = stringResource(if (v.ageInMinutes) R.string.age_minutes else R.string.age_seconds, v.ageValue)
-    val head = v.destination?.let { "${v.line} → $it" } ?: v.line
-    return "$head · $age"
-}
 
 /** A vehicle marker as drawn: where, which badge, which way, how see-through. */
 private data class Marker(
@@ -210,14 +248,25 @@ private const val GLIDE_MS = 1000.0
 private const val JUMP_METERS = 2000.0
 
 /**
- * The MapLibre map. [others]: the other vehicles to draw; [selected]: key of the tapped one (drawn larger);
- * [onTap]: a tap selects the other vehicle under it, or clears the selection (null) elsewhere.
+ * The MapLibre map. [others]: the other vehicles to draw; [selected]: key of the selected stop or vehicle (drawn
+ * larger, a stop ringed); [onTap]: a tap selects what is under the finger (see [chooseHit]), or nothing (null) on
+ * empty map. [camera] lets the cards move the view; [onGesture]: the user moved the map (following stops).
  */
 @Composable
-private fun RideMapView(map: RideMap, others: List<MapOtherVehicle>, selected: String?, onTap: (String?) -> Unit, modifier: Modifier) {
+private fun RideMapView(
+    map: RideMap,
+    others: List<MapOtherVehicle>,
+    selected: String?,
+    onTap: (MapSelection?) -> Unit,
+    camera: CameraControl,
+    onGesture: () -> Unit,
+    modifier: Modifier,
+) {
     val context = LocalContext.current
     val tap by rememberUpdatedState(onTap)
+    val gesture by rememberUpdatedState(onGesture)
     val density = LocalDensity.current.density
+    // A finger's width: 48 dp across.
     val tapRadius = 24 * density
     val mapView = remember { newMapView(context) }
     var style by remember { mutableStateOf<Style?>(null) }
@@ -249,14 +298,25 @@ private fun RideMapView(map: RideMap, others: List<MapOtherVehicle>, selected: S
         mapView.getMapAsync { m ->
             m.uiSettings.isRotateGesturesEnabled = false
             m.uiSettings.isTiltGesturesEnabled = false
-            // Other vehicles: a tap within a finger's width of a badge selects it.
+            camera.map = m
+            m.addOnCameraMoveStartedListener { reason ->
+                if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) gesture()
+            }
+            // Any element within a finger's width: a vehicle before a stop, then the nearest; a badge right under
+            // the finger counts as no distance (it is wider than its centre).
             m.addOnMapClickListener { ll ->
                 val p = m.projection.toScreenLocation(ll)
                 val r = tapRadius
-                val hit = m.queryRenderedFeatures(RectF(p.x - r, p.y - r, p.x + r, p.y + r), "$OTHERS-badge")
-                    .minByOrNull { f -> (f.geometry() as? Point)?.let { distanceSq(m.projection.toScreenLocation(LatLng(it.latitude(), it.longitude())), p) } ?: Float.MAX_VALUE }
-                tap(hit?.getStringProperty(KEY))
-                hit != null
+                val layers = arrayOf("$STOPS-dots", "$OTHERS-badge", "$VEHICLES-badge")
+                val under = m.queryRenderedFeatures(p, "$OTHERS-badge", "$VEHICLES-badge").mapNotNull { it.getStringProperty(KEY) }.toSet()
+                val hits = m.queryRenderedFeatures(RectF(p.x - r, p.y - r, p.x + r, p.y + r), *layers).mapNotNull { f ->
+                    val key = f.getStringProperty(KEY) ?: return@mapNotNull null
+                    val at = (f.geometry() as? Point) ?: return@mapNotNull null
+                    val d = if (key in under) 0f else sqrt(distanceSq(m.projection.toScreenLocation(LatLng(at.latitude(), at.longitude())), p))
+                    MapHit(if (f.getStringProperty(TYPE) == "stop") MapSelection.Stop(key) else MapSelection.Vehicle(key), d)
+                }
+                tap(chooseHit(hits, r))
+                true
             }
             m.setStyle(Style.Builder().fromUri(STYLE_URL)) { s ->
                 addLayers(s)
@@ -276,6 +336,10 @@ private fun RideMapView(map: RideMap, others: List<MapOtherVehicle>, selected: S
     LaunchedEffect(style, map.stops) {
         style?.getSourceAs<GeoJsonSource>(STOPS)?.setGeoJson(stopsOf(map))
     }
+    // The selected stop gets a ring.
+    LaunchedEffect(style, selected) {
+        style?.getLayerAs<CircleLayer>("$STOPS-selected")?.setFilter(Expression.eq(Expression.get(KEY), selected ?: ""))
+    }
     val ownLabel = stringResource(R.string.map_your_bus)
     val ownOther = stringResource(R.string.map_your_vehicle)
     val estimated = stringResource(R.string.map_estimated)
@@ -284,7 +348,7 @@ private fun RideMapView(map: RideMap, others: List<MapOtherVehicle>, selected: S
             v.key, v.point, v.mode, v.line, v.colorArgb, own = true, v.bearing,
             opacity = if (v.stale) 0.5f else 1f,
             label = (if (v.mode == Mode.BUS) ownLabel else ownOther) + if (v.estimated) " · $estimated" else "",
-            selected = false,
+            selected = v.key == selected,
         )
     } + others.map { v ->
         Marker(
@@ -355,6 +419,7 @@ private const val BEARING = "bearing"
 private const val OFFSET = "offset"
 private const val OPACITY = "opacity"
 private const val LABEL = "label"
+private const val TYPE = "type"
 
 private fun hex(argb: Long) = String.format(java.util.Locale.ROOT, "#%06X", argb and 0xFFFFFF)
 
@@ -390,6 +455,15 @@ private fun addLayers(s: Style) {
             PropertyFactory.circleColor(Expression.switchCase(end, Expression.color(android.graphics.Color.WHITE), color)),
             PropertyFactory.circleStrokeColor(color),
             PropertyFactory.circleStrokeWidth(Expression.switchCase(end, Expression.literal(3f), Expression.literal(1.5f))),
+        ),
+    )
+    s.addLayer(
+        CircleLayer("$STOPS-selected", STOPS).withFilter(Expression.eq(Expression.get(KEY), "")).withProperties(
+            PropertyFactory.circleRadius(13f),
+            PropertyFactory.circleColor(color),
+            PropertyFactory.circleOpacity(0.25f),
+            PropertyFactory.circleStrokeColor(color),
+            PropertyFactory.circleStrokeWidth(3f),
         ),
     )
     s.addLayer(
@@ -462,6 +536,8 @@ private fun stopsOf(map: RideMap) = FeatureCollection.fromFeatures(
             addStringProperty(COLOR, hex(st.colorArgb))
             addStringProperty(KIND, st.kind.name)
             addStringProperty(NAME, st.name)
+            addStringProperty(KEY, st.key)
+            addStringProperty(TYPE, "stop")
         }
     },
 )
@@ -470,6 +546,7 @@ private fun markersOf(placed: List<Pair<Marker, GeoPoint>>, badges: Map<String, 
     placed.map { (mk, p) ->
         Feature.fromGeometry(point(p)).apply {
             addStringProperty(KEY, mk.key)
+            addStringProperty(TYPE, "vehicle")
             val image = badgeName(mk.mode, mk.line, mk.argb, mk.own)
             addStringProperty(IMAGE, image)
             addStringProperty(CHEVRON, chevronName(mk.argb))

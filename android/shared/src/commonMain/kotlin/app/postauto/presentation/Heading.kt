@@ -26,6 +26,9 @@ const val MIN_TO_STOP_METERS = 20.0
 /** The rider's bus counts as on its way when it is this close to the drawn way. */
 const val ON_PATH_METERS = 40.0
 
+/** A vehicle reported standing at a stop counts as there when it is this close to it. */
+const val AT_STOP_METERS = 30.0
+
 private fun toDegrees(r: Double) = r * 180.0 / PI
 
 /** Great-circle distance in metres. */
@@ -116,6 +119,34 @@ class PathMeasure(private val path: List<GeoPoint>) {
         for (j in i until path.lastIndex) bearingDegrees(path[j], path[j + 1])?.let { return it }
         return null
     }
+}
+
+/** Distance in metres from [p] to the segment from [a] to [b] (flat-earth maths, fine over a few km). */
+fun segmentDistanceMeters(p: GeoPoint, a: GeoPoint, b: GeoPoint): Double {
+    val kx = EARTH_RADIUS * cos(toRadians(a.lat)) * PI / 180
+    val ky = EARTH_RADIUS * PI / 180
+    val bx = (b.lon - a.lon) * kx
+    val by = (b.lat - a.lat) * ky
+    val px = (p.lon - a.lon) * kx
+    val py = (p.lat - a.lat) * ky
+    val len2 = bx * bx + by * by
+    val t = if (len2 == 0.0) 0.0 else ((px * bx + py * by) / len2).coerceIn(0.0, 1.0)
+    return sqrt((px - t * bx) * (px - t * bx) + (py - t * by) * (py - t * by))
+}
+
+/**
+ * Which of a trip's [stops] (positions in stop order; null = unknown) a vehicle at [p] is driving to, given the stop
+ * the feed names ([at], an index into [stops]). The feed says IN_TRANSIT_TO that stop, but its stop_id is mostly the
+ * stop the vehicle last served: on 2026-12-04, 180 of 192 vehicles in transit were already past it on their trip's
+ * way, 12 before it. So the vehicle drives to the next stop when it is nearer the stretch after [at] than the one
+ * before. [at] itself when there is no next stop or the positions are unknown.
+ */
+fun drivingTo(p: GeoPoint, stops: List<GeoPoint?>, at: Int): Int {
+    val here = stops.getOrNull(at) ?: return at
+    val next = stops.getOrNull(at + 1) ?: return at
+    val after = segmentDistanceMeters(p, here, next)
+    val before = stops.getOrNull(at - 1)?.let { segmentDistanceMeters(p, it, here) } ?: Double.MAX_VALUE
+    return if (after < before) at + 1 else at
 }
 
 /**
