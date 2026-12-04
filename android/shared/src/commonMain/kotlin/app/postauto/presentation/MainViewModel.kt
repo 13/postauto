@@ -370,6 +370,25 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         refreshWidgets()
     }
 
+    /** See [Prefs.moveFavorite]. */
+    fun moveFavorite(from: Int, to: Int) {
+        val before = prefs.favorites.value
+        prefs.moveFavorite(from, to)
+        if (prefs.favorites.value != before) refreshWidgets()
+    }
+
+    /**
+     * Opens the saved favourite from → to on the home screen (a shortcut or notification was tapped). False if there
+     * is no such favourite (any more); the caller may then resolve the stops another way.
+     */
+    fun openFavoriteByIds(fromId: String, toId: String?): Boolean {
+        val f = prefs.favoriteByIds(fromId, toId) ?: return false
+        hideDetails()
+        _screen.value = Screen.Home
+        openFavorite(f)
+        return true
+    }
+
     /** The widget shows the first favourite (or the last search), so it follows these changes. */
     private fun refreshWidgets() = actions.favoritesChanged()
 

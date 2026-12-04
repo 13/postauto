@@ -63,7 +63,9 @@ struct SettingsView: View {
             } footer: {
                 Text(L("disruption_alerts_body"))
             }
-            Section(L("offline_timetable")) {
+            // Data kept on the phone: the offline timetable and recent searches.
+            Section(L("data")) {
+                Text(L("offline_timetable")).font(.headline)
                 if let ready = model.dataStatus as? TimetableStoreStatusReady {
                     if let v = ready.validTo { LabeledContent(L("valid_until_label"), value: Texts.shortDate(v)) }
                     if let t = ready.importedAt {
@@ -84,8 +86,6 @@ struct SettingsView: View {
                 }
                 Button(L("update_now")) { model.vm.downloadTimetable() }
                     .disabled(model.dataProgress != nil)
-            }
-            Section {
                 Button(L("clear_recents"), role: .destructive) { model.vm.clearRecents() }
                     .disabled(model.recents.isEmpty)
             }

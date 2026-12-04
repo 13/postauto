@@ -10,6 +10,7 @@ import app.postauto.data.AndroidPlatform
 import app.postauto.data.AndroidReminderAlarms
 import app.postauto.data.AppGraph
 import app.postauto.data.DisruptionWorker
+import app.postauto.data.FavoriteShortcuts
 import app.postauto.data.Prefs
 import app.postauto.data.Reminders
 import app.postauto.data.Repository
@@ -42,6 +43,7 @@ class PostautoApp : Application() {
             if (!repository.store.hasTimetable || repository.store.needsRealtimeIds) UpdateWorker.runNow(this@PostautoApp, anyNetwork = false, force = false)
         }
         appScope.launch { publishWidgetPreview() }
+        appScope.launch { FavoriteShortcuts.update(this@PostautoApp, prefs.favorites.value) }
     }
 
     /**

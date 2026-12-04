@@ -227,4 +227,29 @@ class PlacesViewModelTest {
         assertTrue(vm.searchPlaces("Meran Rennweg 10").isEmpty())
         assertEquals(2, count("XML_STOPFINDER_REQUEST"), "one request per language, none offline")
     }
+
+    /** Shortcuts and notifications open a saved favourite by its ids, places included (they are not in the index). */
+    @Test fun openFavoriteByIdsOpensSavedFavourite() {
+        graph.prefs.toggleFavorite(address, bozen)
+        graph.prefs.toggleFavorite(merano, null, setOf("201|Bozen"))
+        vm.open(Screen.Settings)
+        assertFalse(vm.openFavoriteByIds(bozen.id, null), "not a favourite")
+        assertEquals(Screen.Settings, vm.screen.value)
+        assertTrue(vm.openFavoriteByIds(merano.id, null))
+        assertEquals(Screen.Home, vm.screen.value)
+        assertEquals(merano, vm.state.value.from)
+        assertNull(vm.state.value.to)
+        assertEquals(setOf("201|Bozen"), vm.state.value.lines)
+        assertTrue(vm.openFavoriteByIds(address.id, bozen.id))
+        assertEquals(address, vm.state.value.from)
+        assertEquals(bozen, vm.state.value.to)
+        idle()
+    }
+
+    @Test fun moveFavoriteReorders() {
+        graph.prefs.toggleFavorite(bozen, null)
+        graph.prefs.toggleFavorite(merano, null)
+        vm.moveFavorite(1, 0)
+        assertEquals(listOf(merano, bozen), vm.favorites.value.map { it.from })
+    }
 }

@@ -196,4 +196,12 @@
     <string name="disruption_title">Betriebsstörung</string>
     <string name="wheelchair_accessible">Rollstuhlgerecht</string>
     <string name="bikes_allowed">Fahrradmitnahme möglich</string>
+    <string name="edit_favorites">Favoriten bearbeiten</string>
+    <string name="done">Fertig</string>
+    <string name="move_up">%1$s nach oben</string>
+    <string name="move_down">%1$s nach unten</string>
+    <string name="remove_named">%1$s entfernen</string>
+    <string name="data">Daten</string>
+    <string name="send_debug_log">Debug-Protokoll senden</string>
+    <string name="send_debug_log_body">Die letzten App-Ereignisse für einen Fehlerbericht: Versionen und Fehler, nie deine Haltestellen, Favoriten oder dein Standort.</string>
 </resources>

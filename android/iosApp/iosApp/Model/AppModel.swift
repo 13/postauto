@@ -39,7 +39,8 @@ final class AppModel {
             vm.watchScreen { [weak self] v in self?.onMain { $0.screen = v } },
             vm.watchDetails { [weak self] v in self?.onMain { $0.details = v } },
             vm.watchNow { [weak self] v in self?.onMain { $0.now = v } },
-            vm.watchFavorites { [weak self] v in self?.onMain { $0.favorites = v } },
+            // Quick actions follow the favourites (the first value comes at once, so also at launch).
+            vm.watchFavorites { [weak self] v in self?.onMain { $0.favorites = v; QuickActions.update(v) } },
             vm.watchRecents { [weak self] v in self?.onMain { $0.recents = v } },
             vm.watchNearby { [weak self] v in self?.onMain { $0.nearby = v } },
             vm.watchHere { [weak self] v in self?.onMain { $0.here = v } },

@@ -102,8 +102,9 @@ struct HomeView: View {
         .foregroundStyle(.primary)
     }
 
+    /// Edit (header) reorders and deletes: the first favourite is the widget's, the first four the quick actions.
     private var favoritesSection: some View {
-        Section(L("favorites")) {
+        Section {
             ForEach(model.favorites, id: \.key) { f in
                 Button { model.vm.openFavorite(f: f) } label: {
                     Label(f.from.name + (f.to.map { " → " + $0.name } ?? ""), systemImage: "star.fill")
@@ -111,6 +112,19 @@ struct HomeView: View {
                 .foregroundStyle(.primary)
             }
             .onDelete { idx in idx.map { model.favorites[$0] }.forEach { model.vm.removeFavorite(f: $0) } }
+            .onMove { source, destination in
+                // One row at a time; SwiftUI's destination counts the moved row still in place.
+                guard let from = source.first else { return }
+                let to = destination > from ? destination - 1 : destination
+                model.favorites.move(fromOffsets: source, toOffset: destination) // at once, the watcher confirms it
+                model.vm.moveFavorite(from: Int32(from), to: Int32(to))
+            }
+        } header: {
+            HStack {
+                Text(L("favorites"))
+                Spacer()
+                EditButton().textCase(nil).font(.subheadline)
+            }
         }
     }
 

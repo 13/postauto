@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -36,7 +35,7 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 setForeground(updateForegroundInfo(applicationContext, NOTIFICATION_ID, null))
             } catch (e: IllegalStateException) {
                 // Background start of a foreground service is not allowed (API 31+): carry on as plain background work.
-                Log.w(TAG, "cannot run timetable update in the foreground", e)
+                Log.w("timetable", "cannot run update in the foreground: ${e::class.simpleName}: ${e.message}")
             }
         }
         return try {
@@ -49,7 +48,7 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             if (shouldMarkInterrupted(Build.VERSION.SDK_INT, reason, store.progress.value != null)) store.markInterrupted()
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "timetable update failed (attempt ${runAttemptCount + 1})", e)
+            Log.w("timetable", "update failed (attempt ${runAttemptCount + 1}): ${e::class.simpleName}: ${e.message}")
             if (shouldRetry(e, runAttemptCount)) Result.retry() else Result.failure()
         }
     }
@@ -64,12 +63,11 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "alert refresh failed", e)
+            Log.w("alerts", "refresh failed: ${e::class.simpleName}: ${e.message}")
         }
     }
 
     companion object {
-        private const val TAG = "postauto"
         private const val KEY_FORCE = "force"
         private const val PERIODIC = "timetable-weekly"
         private const val NOW = "timetable-now"

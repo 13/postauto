@@ -3,7 +3,7 @@ package app.postauto.data
 import app.postauto.core.Mode
 import app.postauto.core.ReminderPlan
 import app.postauto.core.minusMinutes
-import app.postauto.core.log
+import app.postauto.core.Log
 import app.postauto.core.nowLocal
 import app.postauto.core.toLocalTime
 import com.russhwolf.settings.Settings
@@ -165,7 +165,7 @@ class Reminders(private val sp: Settings, private val repo: Repository, val alar
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                log("reminder: no live data (${e.message})")
+                Log.w("reminder", "no live data (${e.message})")
                 null
             }
         }
@@ -177,7 +177,7 @@ class Reminders(private val sp: Settings, private val repo: Repository, val alar
         // A get-off alarm still matters on a cancelled trip's remaining part (the rider is on board): no "cancelled".
         val cancelled = live?.cancelled == true && r.kind == ReminderKind.DEPARTURE
         val step = ReminderPlan.next(nowLocal(), r.planned, estimate, cancelled, r.leadMinutes)
-        log("reminder ${r.kind} ${r.line} ${r.planned.toLocalTime()}: live=${live != null} estimate=$estimate → $step")
+        Log.i("reminder", "${r.kind} ${r.line} ${r.planned.toLocalTime()}: live=${live != null} estimate=$estimate → $step")
         when (step) {
             is ReminderPlan.Step.Notify -> {
                 alarms.notify(r, step.departure, cancelled = false)

@@ -1,5 +1,5 @@
 package app.postauto.core
 
-actual fun log(message: String) {
-    System.err.println("postauto: $message")
+actual fun platformLog(level: Char, tag: String, message: String) {
+    System.err.println("postauto $level $tag: $message")
 }

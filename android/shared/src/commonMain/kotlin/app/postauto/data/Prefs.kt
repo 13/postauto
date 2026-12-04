@@ -118,6 +118,20 @@ class Prefs(private val sp: Settings) {
         sp.putString("favorites", JsonArray(list.map(::favJson)).toString())
     }
 
+    /** The favourite saved for these station ids, if any (deep links: shortcuts, notifications). */
+    fun favoriteByIds(fromId: String, toId: String?): Favorite? =
+        _favorites.value.firstOrNull { it.from.id == fromId && it.to?.id == toId }
+
+    /**
+     * Moves the favourite at index [from] to index [to] (its index afterwards); the first ones become the widget and
+     * the shortcuts. Out-of-range indexes change nothing.
+     */
+    fun moveFavorite(from: Int, to: Int) {
+        val list = _favorites.value
+        if (from !in list.indices || to !in list.indices || from == to) return
+        saveFavorites(list.toMutableList().apply { add(to, removeAt(from)) })
+    }
+
     fun removeFavorite(f: Favorite) {
         if (_favorites.value.any { it.key == f.key }) toggleFavorite(f.from, f.to)
     }

@@ -21,10 +21,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -69,6 +75,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,6 +116,7 @@ fun HomeScreen(vm: MainViewModel) {
     val progress by vm.dataProgress.collectAsStateWithLifecycle()
     val details by vm.details.collectAsStateWithLifecycle()
     var showTime by remember { mutableStateOf(false) }
+    var editFavorites by rememberSaveable { mutableStateOf(false) }
 
     // Live refresh every 30 s while the app is visible; bus positions are only polled then, too.
     val owner = LocalLifecycleOwner.current
@@ -168,7 +176,7 @@ fun HomeScreen(vm: MainViewModel) {
                     )
                 }
                 if (favorites.isNotEmpty()) {
-                    item { FavoritesRow(favorites, s.from, s.to, vm::openFavorite) }
+                    item { FavoritesRow(favorites, s.from, s.to, vm::openFavorite, onEdit = { editFavorites = true }) }
                 }
                 if (dataStatus is TimetableStore.Status.Missing) {
                     item { OfflineDataBanner(progress, vm::downloadTimetable) }
@@ -281,6 +289,18 @@ fun HomeScreen(vm: MainViewModel) {
                 }
             }
         }
+    }
+
+    if (editFavorites && favorites.isNotEmpty()) {
+        EditFavoritesDialog(
+            favorites,
+            onMove = vm::moveFavorite,
+            onRemove = { f ->
+                vm.removeFavorite(f)
+                if (favorites.size <= 1) editFavorites = false // the last one: nothing left to edit
+            },
+            onDone = { editFavorites = false },
+        )
     }
 
     if (showTime) {
@@ -415,7 +435,7 @@ private fun StationField(
 }
 
 @Composable
-private fun FavoritesRow(favorites: List<Favorite>, from: Station?, to: Station?, onOpen: (Favorite) -> Unit) {
+private fun FavoritesRow(favorites: List<Favorite>, from: Station?, to: Station?, onOpen: (Favorite) -> Unit, onEdit: () -> Unit) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -436,7 +456,44 @@ private fun FavoritesRow(favorites: List<Favorite>, from: Station?, to: Station?
                 },
             )
         }
+        item(key = "edit") {
+            IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, stringResource(R.string.edit_favorites)) }
+        }
     }
+}
+
+/** Order and remove favourites: the first one is the widget's, the first four are the launcher shortcuts. */
+@Composable
+private fun EditFavoritesDialog(
+    favorites: List<Favorite>,
+    onMove: (from: Int, to: Int) -> Unit,
+    onRemove: (Favorite) -> Unit,
+    onDone: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDone,
+        title = { Text(stringResource(R.string.edit_favorites)) },
+        text = {
+            LazyColumn {
+                itemsIndexed(favorites, key = { _, f -> f.key }) { i, f ->
+                    val name = f.from.name + (f.to?.let { " → " + it.name } ?: "")
+                    Row(Modifier.fillMaxWidth().animateItem(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                        IconButton(onClick = { onMove(i, i - 1) }, enabled = i > 0) {
+                            Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.move_up, name))
+                        }
+                        IconButton(onClick = { onMove(i, i + 1) }, enabled = i < favorites.lastIndex) {
+                            Icon(Icons.Default.KeyboardArrowDown, stringResource(R.string.move_down, name))
+                        }
+                        IconButton(onClick = { onRemove(f) }) {
+                            Icon(Icons.Default.Delete, stringResource(R.string.remove_named, name))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDone) { Text(stringResource(R.string.done)) } },
+    )
 }
 
 /** Line + direction filter of a departure board; nothing selected ("All lines") shows every row. */

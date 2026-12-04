@@ -202,4 +202,12 @@
     <string name="disruption_title">Service disruption</string>
     <string name="wheelchair_accessible">Wheelchair accessible</string>
     <string name="bikes_allowed">Bikes allowed</string>
+    <string name="edit_favorites">Edit favorites</string>
+    <string name="done">Done</string>
+    <string name="move_up">Move %1$s up</string>
+    <string name="move_down">Move %1$s down</string>
+    <string name="remove_named">Remove %1$s</string>
+    <string name="data">Data</string>
+    <string name="send_debug_log">Send debug log</string>
+    <string name="send_debug_log_body">Recent app events for a bug report: versions and errors, never your stops, favorites or location.</string>
 </resources>

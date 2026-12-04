@@ -1,6 +1,7 @@
 package app.postauto.ui
 
 import android.content.ClipData
+import android.os.Build
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -13,12 +14,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
@@ -47,8 +52,10 @@ import app.postauto.BuildConfig
 import app.postauto.R
 import app.postauto.presentation.AboutInfo
 import app.postauto.presentation.MainViewModel
+import app.postauto.presentation.currentDebugReport
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,6 +65,8 @@ fun AboutScreen(vm: MainViewModel) {
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val copied = stringResource(R.string.copied)
+    val context = LocalContext.current
+    val debugTitle = stringResource(R.string.send_debug_log)
     val buildDate = runCatching { LocalDate.parse(BuildConfig.BUILD_DATE).mediumDate() }.getOrDefault(BuildConfig.BUILD_DATE)
 
     Scaffold(
@@ -104,6 +113,18 @@ fun AboutScreen(vm: MainViewModel) {
             }
 
             Card {
+                Text(stringResource(R.string.send_debug_log), style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(stringResource(R.string.send_debug_log_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                FilledTonalButton(onClick = { shareText(context, debugLog(), debugTitle) }) {
+                    Icon(Icons.Default.Share, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.send_debug_log))
+                }
+            }
+
+            Card {
                 Text(stringResource(R.string.data_sources), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 Text(stringResource(R.string.about_body), style = MaterialTheme.typography.bodyMedium)
@@ -111,6 +132,12 @@ fun AboutScreen(vm: MainViewModel) {
         }
     }
 }
+
+/** "Send debug log": versions, device and the recent log lines (which hold no stops, favourites or positions). */
+private fun debugLog(): String = currentDebugReport(
+    app = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}), ${BuildConfig.BUILD_TYPE}, commit ${BuildConfig.GIT_COMMIT}, built ${BuildConfig.BUILD_DATE}",
+    device = "${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), ${Locale.getDefault().toLanguageTag()}",
+)
 
 /** The launcher icon (bus on brand yellow), for in-app use. */
 @Composable

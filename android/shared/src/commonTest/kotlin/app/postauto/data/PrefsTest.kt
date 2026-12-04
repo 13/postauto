@@ -209,4 +209,35 @@ class PrefsTest {
         assertFalse(Favorite(address, b).fitsWidget)
         assertFalse(Favorite(a, address).fitsWidget)
     }
+
+    @Test fun moveFavoriteReordersAndSurvivesRestart() {
+        val s = MapSettings()
+        val c = Station("it:1:30", "Algund")
+        Prefs(s).apply {
+            toggleFavorite(a, null)
+            toggleFavorite(b, null)
+            toggleFavorite(a, b, setOf("x|y"))
+            toggleFavorite(c, null)
+            moveFavorite(3, 0) // c to the top
+            moveFavorite(1, 2) // a down one
+        }
+        val p = Prefs(s)
+        assertEquals(listOf(Favorite(c, null), Favorite(b, null), Favorite(a, null), Favorite(a, b, setOf("x|y"))), p.favorites.value)
+        val before = p.favorites.value
+        p.moveFavorite(0, 4)
+        p.moveFavorite(-1, 0)
+        p.moveFavorite(2, 2)
+        assertEquals(before, p.favorites.value, "out of range or same place: unchanged")
+        p.moveFavorite(0, 3) // to the end
+        assertEquals(listOf(b, a, a, c), p.favorites.value.map { it.from })
+    }
+
+    @Test fun favoriteByIds() {
+        val p = Prefs(MapSettings())
+        p.toggleFavorite(a, b)
+        p.toggleFavorite(a, null)
+        assertEquals(Favorite(a, b), p.favoriteByIds(a.id, b.id))
+        assertEquals(Favorite(a, null), p.favoriteByIds(a.id, null))
+        assertEquals(null, p.favoriteByIds(b.id, null))
+    }
 }

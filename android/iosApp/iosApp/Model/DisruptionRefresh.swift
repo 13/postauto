@@ -31,7 +31,7 @@ enum DisruptionRefresh {
             try BGTaskScheduler.shared.submit(request)
         } catch {
             // Simulator, or Background App Refresh turned off: nothing to do.
-            print("disruption refresh not scheduled: \(error)")
+            Bridge.shared.logInfo(tag: "disruptions", message: "background refresh not scheduled: \(error)")
         }
     }
 

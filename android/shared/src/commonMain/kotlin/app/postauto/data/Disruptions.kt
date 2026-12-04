@@ -1,6 +1,7 @@
 package app.postauto.data
 
 import app.postauto.core.Alert
+import app.postauto.core.Log
 import app.postauto.core.minusDays
 import app.postauto.core.nowLocal
 import app.postauto.core.stationOf
@@ -88,6 +89,7 @@ class DisruptionWatch(
         )
         val kept = pruneNotified(notified, alerts.map { it.id }.toSet(), now) + hits.associate { it.alert.id to now }
         if (kept != notified) prefs.notifiedAlerts = kept
+        Log.i("disruptions", "checked ${alerts.size} alerts: ${hits.size} new for favourites")
         hits
     }
 

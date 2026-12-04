@@ -149,7 +149,7 @@ class Repository(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            log("places: search failed (${e.message})")
+            Log.w("efa", "places search failed: ${e::class.simpleName}: ${e.message}")
             emptyList()
         } finally {
             call.cancel()
@@ -217,7 +217,7 @@ class Repository(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            log("alerts: notices failed (${e.message})")
+            Log.w("alerts", "notices failed: ${e.message}")
             this
         }
     }
@@ -235,6 +235,11 @@ class Repository(
         val call = liveScope.async { ensureLanguage(); block() }
         try {
             return withTimeoutOrNull(LIVE_DEADLINE_MS) { call.await() } ?: throw IOException("live data timed out")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("efa", "live request failed: ${e::class.simpleName}: ${e.message}")
+            throw e
         } finally {
             call.cancel()
         }
@@ -387,7 +392,7 @@ class Repository(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            log("alerts: route names failed (${e.message})")
+            Log.w("alerts", "route names failed: ${e.message}")
             emptyMap()
         }
     }
@@ -416,11 +421,11 @@ class Repository(
         if (!isOnline()) return null
         val call = liveScope.async { block() }
         return try {
-            withTimeoutOrNull(deadlineMs) { call.await() } ?: run { log("realtime: $what timed out"); null }
+            withTimeoutOrNull(deadlineMs) { call.await() } ?: run { Log.w("realtime", "$what timed out"); null }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            log("realtime: $what failed (${e.message})")
+            Log.w("realtime", "$what failed: ${e::class.simpleName}: ${e.message}")
             null
         } finally {
             call.cancel()
@@ -460,7 +465,7 @@ class Repository(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            log("realtime: vehicle lookup failed (${e.message})")
+            Log.w("realtime", "vehicle lookup failed: ${e::class.simpleName}: ${e.message}")
             return null
         }
     }
@@ -628,7 +633,7 @@ class Repository(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            log("realtime: backup delays failed (${e.message})")
+            Log.w("realtime", "backup delays failed: ${e::class.simpleName}: ${e.message}")
             b
         }
 }

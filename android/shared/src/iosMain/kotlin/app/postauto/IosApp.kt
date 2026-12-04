@@ -1,6 +1,6 @@
 package app.postauto
 
-import app.postauto.core.log
+import app.postauto.core.Log
 import app.postauto.data.AppGraph
 import app.postauto.data.notificationsAllowed
 import app.postauto.data.postDisruption
@@ -83,7 +83,7 @@ object IosApp {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log("disruption check failed: $e")
+            Log.w("disruptions", "check failed: $e")
         }
     }
 
@@ -93,7 +93,7 @@ object IosApp {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log("timetable update failed: $e")
+            Log.w("timetable", "update failed: $e")
         }
     }
 

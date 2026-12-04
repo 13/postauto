@@ -1,6 +1,7 @@
 package app.postauto.data
 
 
+import app.postauto.core.Log
 import app.postauto.core.*
 import android.Manifest
 import android.app.AlarmManager
@@ -12,7 +13,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -92,12 +92,11 @@ class AndroidReminderAlarms(private val context: Context) : ReminderAlarms {
         try {
             NotificationManagerCompat.from(context).notify(r.key.hashCode(), n)
         } catch (e: SecurityException) {
-            Log.w(TAG, "notification not allowed", e)
+            Log.w("reminder", "notification not allowed: ${e::class.simpleName}: ${e.message}")
         }
     }
 
     companion object {
-        private const val TAG = "postauto"
         private const val CHANNEL = "reminders"
 
         /** Creates the reminder notification channel; idempotent (the system keeps an existing one). */

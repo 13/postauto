@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
@@ -12,6 +13,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.postauto.core.Station
 import app.postauto.data.DisruptionWorker
 import app.postauto.data.Favorite
+import app.postauto.data.FavoriteShortcuts
 import app.postauto.data.UpdateWorker
 import app.postauto.presentation.AppActions
 import app.postauto.presentation.MainViewModel
@@ -40,12 +42,18 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * A search handed over by the widget or a notification. The intent is untrusted (the activity is
-     * exported), so stations are resolved against the index once it is ready and extra names are ignored.
+     * A search handed over by the widget, a notification or a launcher shortcut. The intent is untrusted (the
+     * activity is exported): the ids open a saved favourite (places included), else stations are resolved against
+     * the index once it is ready; extra names are ignored.
      */
     private fun openSearchFrom(i: Intent?, vm: MainViewModel) {
         val fromId = i?.getStringExtra(EXTRA_FROM_ID) ?: return
         val toId = i.getStringExtra(EXTRA_TO_ID)
+        if (i.getBooleanExtra(EXTRA_SHORTCUT, false)) {
+            // Lets the launcher rank the shortcuts by use.
+            (application as PostautoApp).prefs.favoriteByIds(fromId, toId)?.let { ShortcutManagerCompat.reportShortcutUsed(this, it.key) }
+        }
+        if (vm.openFavoriteByIds(fromId, toId)) return
         val repo = (application as PostautoApp).repository
         lifecycleScope.launch {
             repo.awaitReady()
@@ -59,6 +67,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_FROM_NAME = "from_name"
         const val EXTRA_TO_ID = "to_id"
         const val EXTRA_TO_NAME = "to_name"
+        const val EXTRA_SHORTCUT = "shortcut"
     }
 }
 
@@ -74,6 +83,7 @@ private class AndroidActions(private val app: PostautoApp) : AppActions {
 
     override fun favoritesChanged() {
         app.appScope.launch { DeparturesWidget.refreshAutomatic(app) }
+        app.appScope.launch { FavoriteShortcuts.update(app, app.prefs.favorites.value) }
     }
 }
 

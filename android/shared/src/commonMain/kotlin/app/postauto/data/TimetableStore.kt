@@ -7,6 +7,7 @@ import app.postauto.core.Sql
 import app.postauto.core.ZipArchive
 import app.postauto.core.between
 import app.postauto.core.nowLocal
+import app.postauto.core.Log
 import app.postauto.core.log
 import app.postauto.core.openSql
 import app.postauto.core.sharedHttpClient
@@ -226,6 +227,7 @@ class TimetableStore(
             // Checked under the lock: a job that waited for a concurrent update must not download again.
             if (!force && !isStale()) return@withLock
             if (!force && !needsRealtimeIds && !needsTripAccess && unchangedOnServer(url)) {
+                Log.i("timetable", "unchanged on server")
                 sp.putString(KEY_CHECKED_AT, nowSeconds().toString())
                 // Nothing new to fetch, so a partial left by a stopped download is of a feed we have or rejected.
                 discardPart(cacheDir / "gtfs.zip.part")
@@ -238,6 +240,7 @@ class TimetableStore(
                 _lastError.value = null
                 _interrupted.value = false
                 _progress.value = Progress(Phase.DOWNLOADING, null)
+                Log.i("timetable", "update started (force=$force)")
                 fs.createDirectories(cacheDir)
                 size = download(url, zip) { _progress.value = Progress(Phase.DOWNLOADING, it) }
                 _progress.value = Progress(Phase.IMPORTING, 0f)
@@ -269,6 +272,7 @@ class TimetableStore(
                     openLocked()
                 }
                 _interrupted.value = false
+                Log.i("timetable", "updated (${size / 1_000_000} MB feed)")
                 sp.putLong(KEY_FEED_SIZE, size)
                 sp.remove(KEY_CHECKED_AT)
                 sp.remove(KEY_REJECTED_SIZE)
@@ -287,7 +291,10 @@ class TimetableStore(
                         sp.remove(KEY_SHRINK_REJECTS)
                     }
                 }
-                if (e !is CancellationException) _lastError.value = e.message ?: e::class.simpleName
+                if (e !is CancellationException) {
+                    _lastError.value = e.message ?: e::class.simpleName
+                    Log.w("timetable", "update failed: ${e::class.simpleName}: ${e.message}")
+                }
                 fs.delete(tmp)
                 if (timetable == null) openLocked()
                 throw e

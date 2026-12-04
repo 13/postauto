@@ -5,7 +5,7 @@ import app.postauto.core.GtfsRtParser
 import app.postauto.core.IO
 import app.postauto.core.RealtimeClient
 import app.postauto.core.between
-import app.postauto.core.log
+import app.postauto.core.Log
 import app.postauto.core.nowLocal
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,7 +49,7 @@ class AlertStore(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    log("alerts: stored file unreadable (${e.message})")
+                    Log.w("alerts", "stored file unreadable (${e.message})")
                 }
             }
         }
@@ -95,7 +95,7 @@ class AlertStore(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log("alerts: refresh failed (${e.message})")
+            Log.w("alerts", "refresh failed: ${e::class.simpleName}: ${e.message}")
         }
     }
 

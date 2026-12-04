@@ -1,5 +1,6 @@
 package app.postauto.data
 
+import app.postauto.core.Log
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,7 +9,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -46,7 +46,7 @@ class DisruptionWorker(context: Context, params: WorkerParameters) : CoroutineWo
             throw e
         } catch (e: Exception) {
             // The next periodic run tries again.
-            Log.w(TAG, "disruption check failed", e)
+            Log.w("disruptions", "check failed: ${e::class.simpleName}: ${e.message}")
             Result.success()
         }
     }
@@ -79,12 +79,11 @@ class DisruptionWorker(context: Context, params: WorkerParameters) : CoroutineWo
         try {
             NotificationManagerCompat.from(context).notify(id, n)
         } catch (e: SecurityException) {
-            Log.w(TAG, "notification not allowed", e)
+            Log.w("disruptions", "notification not allowed: ${e::class.simpleName}: ${e.message}")
         }
     }
 
     companion object {
-        private const val TAG = "postauto"
         private const val WORK = "disruptions-hourly"
         private const val CHANNEL = "disruptions"
 

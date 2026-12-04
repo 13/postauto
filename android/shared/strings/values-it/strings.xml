@@ -199,4 +199,12 @@
     <string name="disruption_title">Disservizio</string>
     <string name="wheelchair_accessible">Accessibile in sedia a rotelle</string>
     <string name="bikes_allowed">Trasporto bici consentito</string>
+    <string name="edit_favorites">Modifica preferiti</string>
+    <string name="done">Fine</string>
+    <string name="move_up">Sposta su %1$s</string>
+    <string name="move_down">Sposta giù %1$s</string>
+    <string name="remove_named">Rimuovi %1$s</string>
+    <string name="data">Dati</string>
+    <string name="send_debug_log">Invia log di debug</string>
+    <string name="send_debug_log_body">Gli ultimi eventi dell’app per una segnalazione: versioni ed errori, mai le tue fermate, i preferiti o la tua posizione.</string>
 </resources>

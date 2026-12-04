@@ -4,6 +4,7 @@ import UserNotifications
 
 @main
 struct PostautoApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     private static let notifications = ForegroundNotifications()

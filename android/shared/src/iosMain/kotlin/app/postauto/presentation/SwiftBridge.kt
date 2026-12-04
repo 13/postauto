@@ -86,6 +86,15 @@ object Bridge {
 
     /** A calendar entry for the open ride, or nil while it has no times. */
     fun calendarEvent(d: Details, words: RideWords): CalendarEvent? = app.postauto.presentation.calendarEvent(d, words)
+
+    /** Home-screen quick actions for the first favourites. */
+    fun shortcuts(favorites: List<Favorite>): List<FavoriteShortcut> = favoriteShortcuts(favorites)
+
+    /** "Send debug log": app and device facts plus the buffered log lines. */
+    fun debugReport(app: String, device: String): String = currentDebugReport(app, device)
+
+    /** A diagnostic line from Swift into the shared log (never personal data). */
+    fun logInfo(tag: String, message: String) = app.postauto.core.Log.i(tag, message)
 }
 
 // Typed watchers: Swift gets each flow's real type instead of `Any?` from the generic watch().
