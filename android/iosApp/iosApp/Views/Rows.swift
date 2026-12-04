@@ -60,6 +60,24 @@ private struct PlatformText: View {
     }
 }
 
+/// Small wheelchair and bike symbols, each only when the ride says yes (Kotlin `Boolean?` arrives as `KotlinBoolean?`).
+struct AccessMarks: View {
+    let wheelchair: KotlinBoolean?
+    let bikes: KotlinBoolean?
+    var font: Font = .caption
+
+    var body: some View {
+        if wheelchair?.boolValue == true {
+            Image(systemName: "figure.roll").font(font).foregroundStyle(.secondary)
+                .accessibilityLabel(L("wheelchair_accessible"))
+        }
+        if bikes?.boolValue == true {
+            Image(systemName: "bicycle").font(font).foregroundStyle(.secondary)
+                .accessibilityLabel(L("bikes_allowed"))
+        }
+    }
+}
+
 struct DepartureRow: View {
     let d: Departure
     let now: Kotlinx_datetimeLocalDateTime
@@ -89,6 +107,7 @@ struct DepartureRow: View {
                             .foregroundStyle(delay > 0 ? Color.late : Color.onTime)
                     }
                     if let p = d.platform { PlatformText(mode: d.mode, platform: p, planned: d.plannedPlatform) }
+                    AccessMarks(wheelchair: d.wheelchair, bikes: d.bikes)
                 }
             }
             Spacer(minLength: 4)

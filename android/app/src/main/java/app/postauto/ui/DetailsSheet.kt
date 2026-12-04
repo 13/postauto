@@ -280,7 +280,11 @@ private fun LegHeader(leg: Leg) {
         } else {
             LineBadge(leg.line, leg.mode)
             Spacer(Modifier.width(12.dp))
-            Text(leg.direction, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(leg.direction, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
+            if (leg.wheelchair == true || leg.bikes == true) {
+                Spacer(Modifier.width(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { AccessMarks(leg.wheelchair, leg.bikes, size = 18.dp) }
+            }
             if (leg.cancelled) {
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.cancelled), color = StatusColors.late(), style = MaterialTheme.typography.labelLarge)

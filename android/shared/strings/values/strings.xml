@@ -200,4 +200,6 @@
     <string name="disruption_alerts_body">Checked about once an hour: new disruptions at your favourite stops and on the lines you filtered them to.</string>
     <string name="disruption_channel">Disruptions</string>
     <string name="disruption_title">Service disruption</string>
+    <string name="wheelchair_accessible">Wheelchair accessible</string>
+    <string name="bikes_allowed">Bikes allowed</string>
 </resources>

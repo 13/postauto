@@ -81,6 +81,10 @@ data class Departure(
     val tracked: Boolean = false,
     /** Scheduled platform when the live platform differs. */
     val plannedPlatform: String? = null,
+    /** The trip is wheelchair accessible (true), is not (false), or nobody says (null). */
+    val wheelchair: Boolean? = null,
+    /** Bikes may be taken along (true), may not (false), or nobody says (null). */
+    val bikes: Boolean? = null,
 ) {
     val delayMinutes: Long? get() = estimated?.let { between(planned, it).inWholeMinutes }
     val effective: LocalDateTime get() = estimated ?: planned
@@ -96,7 +100,31 @@ data class Leg(
     val cancelled: Boolean = false,
     val offlineRef: OfflineTripRef? = null,
     val tracked: Boolean = false,
+    /** As [Departure.wheelchair]. */
+    val wheelchair: Boolean? = null,
+    /** As [Departure.bikes]. */
+    val bikes: Boolean? = null,
 )
+
+/**
+ * GTFS `wheelchair_accessible` and `bikes_allowed` of a trip (true yes, false no, null unknown), stored by
+ * [GtfsImporter] in one small integer: wheelchair in bits 0–1, bikes in bits 2–3, each the GTFS value 0, 1 or 2.
+ */
+data class TripAccess(val wheelchair: Boolean? = null, val bikes: Boolean? = null) {
+    companion object {
+        val UNKNOWN = TripAccess()
+
+        /** Packs the two GTFS fields (blank or anything but 1/2 = unknown). */
+        fun encode(wheelchair: String, bikes: String): Int = code(wheelchair) or (code(bikes) shl 2)
+
+        fun decode(v: Int?): TripAccess =
+            if (v == null) UNKNOWN else TripAccess(yesNo(v and 3), yesNo((v shr 2) and 3))
+
+        private fun code(s: String) = when (s.trim()) { "1" -> 1; "2" -> 2; else -> 0 }
+
+        private fun yesNo(c: Int) = when (c) { 1 -> true; 2 -> false; else -> null }
+    }
+}
 
 data class Connection(val legs: List<Leg>) {
     private val rides get() = legs.filter { it.mode != Mode.WALK }

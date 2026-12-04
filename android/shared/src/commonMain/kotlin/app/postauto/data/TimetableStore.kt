@@ -172,6 +172,13 @@ class TimetableStore(
     val needsRealtimeIds: Boolean
         get() = status.value is Status.Ready && timetable?.hasRealtimeIds == false
 
+    /**
+     * A timetable imported before wheelchair and bike info was kept. It stays in use (that info shows as unknown); the
+     * next scheduled update re-imports even if the feed is unchanged on the server, so no extra download is forced.
+     */
+    val needsTripAccess: Boolean
+        get() = status.value is Status.Ready && timetable?.hasTripAccess == false
+
     fun isStale(maxAge: Duration = 6.days): Boolean {
         if (needsRealtimeIds) return true
         val s = status.value as? Status.Ready ?: return true
@@ -218,7 +225,7 @@ class TimetableStore(
         mutex.withLock {
             // Checked under the lock: a job that waited for a concurrent update must not download again.
             if (!force && !isStale()) return@withLock
-            if (!force && !needsRealtimeIds && unchangedOnServer(url)) {
+            if (!force && !needsRealtimeIds && !needsTripAccess && unchangedOnServer(url)) {
                 sp.putString(KEY_CHECKED_AT, nowSeconds().toString())
                 // Nothing new to fetch, so a partial left by a stopped download is of a feed we have or rejected.
                 discardPart(cacheDir / "gtfs.zip.part")

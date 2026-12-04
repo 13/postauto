@@ -98,7 +98,7 @@ class RealtimeRepositoryTest {
             "routes.txt" to "route_id,route_short_name,route_type\nr,221,3\nr2,300,3\nr3,400,3",
             "calendar.txt" to "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
                 "D,1,1,1,1,1,1,1,${ymdOf(today.minusDays(1))},${ymdOf(LocalDate(today.year + 1, today.month, 1))}",
-            "trips.txt" to "route_id,service_id,trip_id,trip_headsign\nr,D,t1,D\nr2,D,t2,F\nr3,D,t3,H",
+            "trips.txt" to "route_id,service_id,trip_id,trip_headsign,wheelchair_accessible,bikes_allowed\nr,D,t1,D,1,1\nr2,D,t2,F,2,\nr3,D,t3,H,,",
             "stop_times.txt" to "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
                 "t1,10:00:00,10:00:00,it:1:1:0:1,1\nt1,10:10:00,10:10:00,it:1:2:0:1,2\n" +
                 "t1,10:20:00,10:20:00,it:1:3:0:1,3\nt1,10:30:00,10:30:00,it:1:4:0:1,4\n" +
@@ -229,6 +229,22 @@ class RealtimeRepositoryTest {
         val c = repo.offlineConnections("it:1:3", "it:1:4", at)
         assertEquals(listOf("Haltestelle C verlegt", "Umleitung 221"), c.notices.map { it.title })
         assertEquals(listOf("221"), c.notices[0].lines)
+    }
+
+    /** One EFA departure monitor stop event of a bus [line] leaving at [planned]. */
+    private fun dmEvent(line: String, planned: LocalDateTime) = """
+        {"departureTimePlanned":"${planned.toInstant(ZONE)}","location":{"id":"it:1:1:0:1","type":"platform"},
+         "transportation":{"number":"$line","product":{"class":5},"destination":{"name":"D"}}}
+    """
+
+    @Test fun liveDeparturesGetAccessFromTimetable() = runBlocking {
+        val ten = LocalDateTime(today, kotlinx.datetime.LocalTime(10, 0))
+        bodies["XML_DM_REQUEST"] = """{"stopEvents":[${dmEvent("221", ten)},${dmEvent("999", ten)}]}"""
+        val b = repo.liveDepartures("it:1:1", at)
+        assertEquals(Source.LIVE, b.source)
+        assertEquals(listOf("221", "999"), b.items.map { it.line })
+        // Line 221 is matched to timetable trip t1; line 999 matches no trip and stays unknown (never another bus's).
+        assertEquals(listOf(true to true, null to null), b.items.map { it.wheelchair to it.bikes })
     }
 
     @Test fun liveBoardKeepsEfaNoticesOnly() = runBlocking {

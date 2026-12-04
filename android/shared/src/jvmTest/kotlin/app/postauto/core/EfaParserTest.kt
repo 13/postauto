@@ -44,6 +44,15 @@ class EfaParserTest {
         assertTrue(j.legs[0].stops.size >= 2)
     }
 
+    @Test fun wheelchairFromLegProperties() {
+        val j = EfaParser.connections(res("trip_dorf_tirol_brixen.json"))[0]
+        // The bus says nothing (unknown, never "no"); the train has PlanWheelChairAccess = 1. EFA has no bike info.
+        assertNull(j.legs[0].wheelchair)
+        assertEquals(true, j.legs[1].wheelchair)
+        assertTrue(j.legs.all { it.bikes == null })
+        assertTrue(EfaParser.departures(res("dm_dorf_tirol.json"), "it:22021:2401").all { it.wheelchair == null && it.bikes == null })
+    }
+
     @Test fun trackedFromRealtimeControlled() {
         val d = EfaParser.departures(res("dm_dorf_tirol.json"), "it:22021:2401")
         assertEquals(LocalDateTime(2026, 12, 1, 15, 47), d[0].planned) // 14:47Z

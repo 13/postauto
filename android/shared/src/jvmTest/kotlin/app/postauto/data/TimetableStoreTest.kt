@@ -192,6 +192,32 @@ class TimetableStoreTest {
         assertFalse(s.needsRealtimeIds)
     }
 
+    /** Simulates a database from before wheelchair and bike info was kept (no trip.access column). */
+    private suspend fun storeWithoutAccess(importedLongAgo: Boolean = false): TimetableStore {
+        store().update(force = true)
+        openSql((dir.path.toPath() / "data" / TimetableStore.DB_NAME).toString()).use {
+            it.execute("ALTER TABLE trip DROP COLUMN access")
+            if (importedLongAgo) it.execute("UPDATE meta SET value = '2000-01-01T00:00' WHERE key = 'imported_at'")
+        }
+        return store().also { it.open() }
+    }
+
+    @Test fun oldTimetableWithoutAccessStaysInUse() = runBlocking {
+        val s = storeWithoutAccess()
+        assertTrue(s.needsTripAccess)
+        assertFalse(s.isStale(), "no extra download: the next scheduled update fills it in")
+        assertEquals(listOf("221"), s.lines()?.take(1))
+    }
+
+    @Test fun sizeShortcutSkippedWithoutAccess() = runBlocking {
+        val s = storeWithoutAccess(importedLongAgo = true)
+        assertTrue(s.isStale())
+        requests.clear()
+        s.update(force = false)
+        assertTrue(HttpMethod.Get in requests, "downloads although the feed size is unchanged")
+        assertFalse(s.needsTripAccess)
+    }
+
     private val midnight get() = kotlinx.datetime.LocalDateTime(nowLocal().date, kotlinx.datetime.LocalTime(0, 0))
     private fun TimetableStore.lines() = read { tt -> tt.departures("it:1:10", midnight, 1).map { it.line } }
 

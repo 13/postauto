@@ -20,6 +20,8 @@ internal class JourneyPlanner(
     private val stationCount: Int,
     private val gidOf: (Int) -> String,
     private val nameOf: (Int) -> String,
+    /** SQL for the `trip t` column with the packed [TripAccess] ("NULL" in databases without it). */
+    private val accessColumn: String = "NULL",
 ) {
     // ------------------------------------------------------------------ walking between nearby stops
 
@@ -322,14 +324,16 @@ internal class JourneyPlanner(
 
     // ------------------------------------------------------------------ to the app model
 
-    private data class TripInfo(val line: String, val mode: Mode, val headsign: String, val dest: Int)
+    private data class TripInfo(val line: String, val mode: Mode, val headsign: String, val dest: Int, val access: TripAccess)
 
     private fun toConnections(tl: Timeline, js: List<RawJourney>): List<Connection> {
         val trips = js.flatMap { j -> j.legs.filterIsInstance<RawLeg.Ride>().map { tl.tripId[tl.trip[it.board]] } }.toSet()
         val info = if (trips.isEmpty()) emptyMap() else sql.query(
-            """SELECT t.id, r.short, r.type, t.headsign, t.dest FROM trip t JOIN route r ON r.id = t.route
+            """SELECT t.id, r.short, r.type, t.headsign, t.dest, $accessColumn FROM trip t JOIN route r ON r.id = t.route
                WHERE t.id IN (${trips.joinToString(",")})""",
-        ) { it.int(0) to TripInfo(it.str(1).orEmpty(), modeOfRouteType(it.int(2)), it.str(3).orEmpty(), it.int(4)) }.toMap()
+        ) {
+            it.int(0) to TripInfo(it.str(1).orEmpty(), modeOfRouteType(it.int(2)), it.str(3).orEmpty(), it.int(4), TripAccess.decode(it.intOrNull(5)))
+        }.toMap()
 
         fun time(s: Int) = gtfsTime(tl.day, s)
         return js.map { j ->
@@ -359,6 +363,8 @@ internal class JourneyPlanner(
                                 from = StopTime(gidOf(a), nameOf(a), null, null, time(tl.dep[l.board]), null),
                                 to = StopTime(gidOf(b), nameOf(b), time(tl.arr[l.exit]), null, null, null),
                                 offlineRef = OfflineTripRef(tl.tripId[inst], tl.tripDay[inst], tl.seqFrom[l.board], tl.seqTo[l.exit]),
+                                wheelchair = ti?.access?.wheelchair,
+                                bikes = ti?.access?.bikes,
                             )
                         }
                     }

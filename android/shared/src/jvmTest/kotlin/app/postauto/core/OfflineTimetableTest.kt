@@ -269,4 +269,69 @@ class OfflineTimetableTest {
             assertEquals("221", tt.routeShortByGid("r221"))
         }
     }
+
+    /** t1 accessible with bikes, t2 not accessible (bikes unknown), the night trip unknown. */
+    private val withAccess = base + ("trips.txt" to """
+        route_id,service_id,trip_id,trip_headsign,wheelchair_accessible,bikes_allowed
+        "r221","WK","t1","Merano Stazione","1","1"
+        "r221","WK","t2","Merano Stazione","2",""
+        "rN","WK","night","Bolzano","0","2"
+    """)
+
+    @Test fun importerStoresTripAccess() {
+        feed(withAccess)
+        val sql = openSql(":memory:")
+        GtfsImporter(sql).import(ZipArchive.open(FileSystem.SYSTEM, zipFile.path.toPath()), "test", "now")
+        val stored = sql.query("SELECT gid, access FROM trip ORDER BY gid") { it.str(0) to it.int(1) }
+        assertEquals(listOf("night" to (0 or (2 shl 2)), "t1" to (1 or (1 shl 2)), "t2" to 2), stored)
+        sql.close()
+    }
+
+    @Test fun tripAccessCodec() {
+        assertEquals(TripAccess(true, false), TripAccess.decode(TripAccess.encode(" 1 ", "2")))
+        assertEquals(TripAccess.UNKNOWN, TripAccess.decode(TripAccess.encode("", "0")))
+        assertEquals(TripAccess.UNKNOWN, TripAccess.decode(TripAccess.encode("x", "3")))
+        assertEquals(TripAccess.UNKNOWN, TripAccess.decode(null))
+    }
+
+    @Test fun queriesReturnTripAccess() {
+        feed(withAccess)
+        load().use { tt ->
+            assertTrue(tt.hasTripAccess)
+            val d = tt.departures("it:1:10", LocalDateTime(2026, 12, 1, 11, 0), 2)
+            assertEquals(listOf(true to true, false to null), d.map { it.wheelchair to it.bikes })
+            val night = tt.departures("it:1:20", LocalDateTime(2026, 12, 2, 0, 5), 1).single()
+            assertEquals(null to false, night.wheelchair to night.bikes)
+            // Direct connections and the planner's journeys carry it on their legs.
+            val c = tt.connections("it:1:10", "it:1:20", LocalDateTime(2026, 12, 1, 11, 0), 2)
+            assertEquals(listOf(true to true, false to null), c.map { it.legs.single().let { l -> l.wheelchair to l.bikes } })
+            assertEquals(TripAccess(true, true), tt.access(d[0].offlineRef!!))
+        }
+    }
+
+    @Test fun feedWithoutAccessColumnsIsUnknown() {
+        feed(base)
+        load().use { tt ->
+            assertTrue(tt.hasTripAccess)
+            val d = tt.departures("it:1:10", LocalDateTime(2026, 12, 1, 11, 0), 1).single()
+            assertEquals(null to null, d.wheelchair to d.bikes)
+        }
+    }
+
+    @Test fun oldDatabaseWithoutAccessColumn() {
+        feed(withAccess)
+        val sql = openSql(":memory:")
+        GtfsImporter(sql).import(ZipArchive.open(FileSystem.SYSTEM, zipFile.path.toPath()), "test", "now")
+        sql.execute("ALTER TABLE trip DROP COLUMN access")
+        OfflineTimetable(sql).use { tt ->
+            assertFalse(tt.hasTripAccess)
+            val d = tt.departures("it:1:10", LocalDateTime(2026, 12, 1, 11, 0), 2)
+            assertEquals(2, d.size)
+            assertTrue(d.all { it.wheelchair == null && it.bikes == null })
+            val c = tt.connections("it:1:10", "it:1:20", LocalDateTime(2026, 12, 1, 11, 0), 2)
+            assertEquals(2, c.size)
+            assertTrue(c.all { it.legs.single().wheelchair == null })
+            assertEquals(TripAccess.UNKNOWN, tt.access(d[0].offlineRef!!))
+        }
+    }
 }

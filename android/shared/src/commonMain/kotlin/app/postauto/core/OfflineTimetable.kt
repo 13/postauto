@@ -15,6 +15,15 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
     /** False for databases imported before GTFS ids were kept: their route/trip tables have no gid column. */
     val hasRealtimeIds: Boolean = meta["rt_ids"] == "1"
 
+    /**
+     * False for databases imported before wheelchair and bike info was kept (no `trip.access` column): every trip is
+     * then unknown, and the next update fills it in.
+     */
+    val hasTripAccess: Boolean = sql.query("PRAGMA table_info(trip)") { it.str(1) }.contains("access")
+
+    /** The `trip t` column with the packed [TripAccess], or NULL where the database has none. */
+    private val accessColumn = if (hasTripAccess) "t.access" else "NULL"
+
     private val stationIds = HashMap<String, Int>()
     private val stationGids: Array<String>
     private val stationNames: Array<String>
@@ -107,13 +116,14 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
             if (svc.isEmpty()) continue
             val tMin = secondsAfter(day, from).coerceAtLeast(0)
             out += sql.query(
-                """SELECT st.dep, r.short, r.type, t.headsign, t.dest, t.id, st.seq
+                """SELECT st.dep, r.short, r.type, t.headsign, t.dest, t.id, st.seq, $accessColumn
                    FROM st JOIN trip t ON t.id = st.trip JOIN route r ON r.id = t.route
                    WHERE st.station = $station AND st.dep >= $tMin AND st.seq < t.last_seq AND (st.flags & 1) = 0
                      AND t.service IN (${inList(svc)})
                    ORDER BY st.dep LIMIT $limit""",
             ) { r ->
                 val dest = r.int(4)
+                val access = TripAccess.decode(r.intOrNull(7))
                 Departure(
                     planned = at(day, r.int(0)),
                     estimated = null,
@@ -122,6 +132,8 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
                     destination = if (dest == station) r.str(3).orEmpty().ifBlank { nameOf(dest) } else nameOf(dest),
                     stationId = stationGid,
                     offlineRef = OfflineTripRef(r.int(5), day, r.int(6), null),
+                    wheelchair = access.wheelchair,
+                    bikes = access.bikes,
                 )
             }
         }
@@ -129,7 +141,7 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
     }
 
     private val planner by lazy {
-        JourneyPlanner(sql, calendar, stationGids.size, { stationGids.getOrElse(it) { "" } }, ::nameOf)
+        JourneyPlanner(sql, calendar, stationGids.size, { stationGids.getOrElse(it) { "" } }, ::nameOf, accessColumn)
     }
 
     /**
@@ -164,7 +176,7 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
             if (svc.isEmpty()) continue
             val tMin = secondsAfter(day, from).coerceAtLeast(0)
             out += sql.query(
-                """SELECT x.dep, MIN(y.arr), r.short, r.type, t.headsign, t.dest, t.id, x.seq, y.seq
+                """SELECT x.dep, MIN(y.arr), r.short, r.type, t.headsign, t.dest, t.id, x.seq, y.seq, $accessColumn
                    FROM st x JOIN trip t ON t.id = x.trip JOIN route r ON r.id = t.route
                    JOIN st y ON y.trip = x.trip AND y.seq > x.seq AND y.station = $b AND (y.flags & 2) = 0
                    WHERE x.station = $a AND x.dep >= $tMin AND (x.flags & 1) = 0 AND t.service IN (${inList(svc)})
@@ -174,6 +186,7 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
                 val dep = at(day, r.int(0))
                 val arr = at(day, r.int(1))
                 val dest = r.int(5)
+                val access = TripAccess.decode(r.intOrNull(9))
                 val leg = Leg(
                     line = r.str(2),
                     mode = modeOfRouteType(r.int(3)),
@@ -181,6 +194,8 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
                     from = StopTime(fromGid, nameOf(a), null, null, dep, null),
                     to = StopTime(toGid, nameOf(b), arr, null, null, null),
                     offlineRef = OfflineTripRef(r.int(6), day, r.int(7), r.int(8)),
+                    wheelchair = access.wheelchair,
+                    bikes = access.bikes,
                 )
                 dep to Connection(listOf(leg))
             }
@@ -214,6 +229,11 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
             )
         }
     }
+
+    /** Wheelchair and bike info of a trip; unknown in databases imported before it was kept. */
+    fun access(ref: OfflineTripRef): TripAccess =
+        if (!hasTripAccess) TripAccess.UNKNOWN
+        else TripAccess.decode(sql.query("SELECT access FROM trip WHERE id = ${ref.trip}") { it.intOrNull(0) }.firstOrNull())
 
     /** GTFS trip_id of a trip, or null in databases without ids. */
     fun tripGid(ref: OfflineTripRef): String? =

@@ -140,6 +140,7 @@ struct DetailsSheet: View {
             HStack(spacing: 10) {
                 LineBadge(line: leg.line, mode: leg.mode)
                 Text(leg.direction).font(.headline)
+                AccessMarks(wheelchair: leg.wheelchair, bikes: leg.bikes, font: .subheadline)
                 if leg.cancelled { Text(L("cancelled")).font(.subheadline.weight(.bold)).foregroundStyle(Color.late) }
             }
         }

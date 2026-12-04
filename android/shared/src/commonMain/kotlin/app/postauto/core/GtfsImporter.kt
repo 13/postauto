@@ -24,7 +24,8 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
             "CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT)",
             "CREATE TABLE station(id INTEGER PRIMARY KEY, gid TEXT NOT NULL, name TEXT, lat REAL, lon REAL)",
             "CREATE TABLE route(id INTEGER PRIMARY KEY, short TEXT, type INTEGER, gid TEXT)",
-            "CREATE TABLE trip(id INTEGER PRIMARY KEY, route INTEGER, service INTEGER, headsign TEXT, dest INTEGER, last_seq INTEGER, gid TEXT)",
+            // access: wheelchair_accessible and bikes_allowed packed by [TripAccess.encode]; missing in databases from before.
+            "CREATE TABLE trip(id INTEGER PRIMARY KEY, route INTEGER, service INTEGER, headsign TEXT, dest INTEGER, last_seq INTEGER, gid TEXT, access INTEGER)",
             "CREATE TABLE service(id INTEGER PRIMARY KEY, days INTEGER, start INTEGER, end_ INTEGER)",
             "CREATE TABLE service_date(service INTEGER, date INTEGER, type INTEGER)",
             // flags: 1 = no pickup, 2 = no drop-off
@@ -155,18 +156,22 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
         val tripService = ArrayList<Int>()
         val tripHeadsign = ArrayList<String>()
         val tripGid = ArrayList<String>()
+        val tripAccess = ArrayList<Int>()
         open("trips.txt")?.use { input ->
             val r = CsvReader(input)
             val cId = r.col("trip_id")
             val cRoute = r.col("route_id")
             val cSvc = r.col("service_id")
             val cHead = r.col("trip_headsign")
+            val cWheelchair = r.col("wheelchair_accessible")
+            val cBikes = r.col("bikes_allowed")
             r.forEach { row ->
                 if (trips.put(row.at(cId), trips.size + 1) != null) throw FeedRejected("trips.txt: duplicate trip_id ${row.at(cId)}")
                 tripRoute += routes[row.at(cRoute)] ?: 0
                 tripService += svc(row.at(cSvc))
                 tripHeadsign += row.at(cHead)
                 tripGid += row.at(cId)
+                tripAccess += TripAccess.encode(row.at(cWheelchair), row.at(cBikes))
             }
         }
         progress(0.08f)
@@ -211,9 +216,9 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
                 }
             }
 
-            sql.prepare("INSERT INTO trip VALUES(?,?,?,?,?,?,?)").use { ins ->
+            sql.prepare("INSERT INTO trip VALUES(?,?,?,?,?,?,?,?)").use { ins ->
                 for (i in 1..trips.size) {
-                    ins.exec(i, tripRoute[i - 1], tripService[i - 1], tripHeadsign[i - 1], lastStation[i], lastSeq[i], tripGid[i - 1])
+                    ins.exec(i, tripRoute[i - 1], tripService[i - 1], tripHeadsign[i - 1], lastStation[i], lastSeq[i], tripGid[i - 1], tripAccess[i - 1])
                 }
             }
             sql.prepare("INSERT INTO station VALUES(?,?,?,?,?)").use { ins ->

@@ -641,7 +641,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
 
     // ---------------------------------------------------------------- details
     fun showDetails(d: Departure) {
-        val leg = Leg(d.line, d.mode, d.destination, StopTime(d.stationId, _state.value.from?.name.orEmpty(), null, null, d.planned, d.estimated), StopTime(null, d.destination, null, null, null, null))
+        val leg = Leg(d.line, d.mode, d.destination, StopTime(d.stationId, _state.value.from?.name.orEmpty(), null, null, d.planned, d.estimated), StopTime(null, d.destination, null, null, null, null), wheelchair = d.wheelchair, bikes = d.bikes)
         openDetails(
             Details(leg, d, emptyList(), loading = true),
             stops = { listOf(leg to repo.stopsOf(d)) },

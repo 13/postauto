@@ -312,6 +312,29 @@
         }
       }
     },
+    "bikes_allowed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fahrradmitnahme möglich"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bikes allowed"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trasporto bici consentito"
+          }
+        }
+      }
+    },
     "build_date_label" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3897,6 +3920,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A piedi"
+          }
+        }
+      }
+    },
+    "wheelchair_accessible" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rollstuhlgerecht"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wheelchair accessible"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accessibile in sedia a rotelle"
           }
         }
       }

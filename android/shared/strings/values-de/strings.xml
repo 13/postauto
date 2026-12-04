@@ -194,4 +194,6 @@
     <string name="disruption_alerts_body">Etwa stündlich geprüft: neue Störungen an deinen Favoriten-Haltestellen und auf den Linien, nach denen du sie gefiltert hast.</string>
     <string name="disruption_channel">Störungen</string>
     <string name="disruption_title">Betriebsstörung</string>
+    <string name="wheelchair_accessible">Rollstuhlgerecht</string>
+    <string name="bikes_allowed">Fahrradmitnahme möglich</string>
 </resources>

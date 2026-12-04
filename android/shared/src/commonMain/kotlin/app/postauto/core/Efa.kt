@@ -167,6 +167,17 @@ object EfaParser {
     private fun cancelled(o: JsonElement?): Boolean =
         o.bool("isCancelled") || (o.arr("realtimeStatus")?.any { (it as? JsonPrimitive)?.contentOrNull?.contains("CANCEL") == true } ?: false)
 
+    /**
+     * True when EFA marks the ride as wheelchair accessible (`properties.PlanWheelChairAccess` = 1, or the attribute
+     * `PLAN_WHEELCHAIRACCESS` on its transportation); EFA never says "no", so otherwise null (unknown).
+     */
+    private fun wheelchair(o: JsonElement?): Boolean? {
+        val flag = o.obj("properties").str("PlanWheelChairAccess") == "1"
+        val attr = o.obj("transportation").obj("properties").arr("attributes")
+            ?.any { (it as? JsonPrimitive)?.contentOrNull == "PLAN_WHEELCHAIRACCESS" } == true
+        return if (flag || attr) true else null
+    }
+
     private fun platform(loc: JsonElement?): String? {
         val props = loc.obj("properties")
         return props.str("platformName")?.ifBlank { null }
@@ -207,6 +218,7 @@ object EfaParser {
                 stationId = stationId,
                 tracked = e.bool("isRealtimeControlled"),
                 plannedPlatform = plannedPlatform(e.obj("location"), platform),
+                wheelchair = wheelchair(e),
             )
         }
     }
@@ -315,6 +327,7 @@ object EfaParser {
                     stops = l.arr("stopSequence").orEmpty().map { stopTime(it) },
                     cancelled = cancelled(l),
                     tracked = l.bool("isRealtimeControlled"),
+                    wheelchair = if (m == Mode.WALK) null else wheelchair(l),
                 )
             }
             if (legs.isEmpty()) null else Connection(legs)

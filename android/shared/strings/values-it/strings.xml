@@ -197,4 +197,6 @@
     <string name="disruption_alerts_body">Controllo circa ogni ora: nuovi disservizi alle fermate preferite e sulle linee per cui le hai filtrate.</string>
     <string name="disruption_channel">Disservizi</string>
     <string name="disruption_title">Disservizio</string>
+    <string name="wheelchair_accessible">Accessibile in sedia a rotelle</string>
+    <string name="bikes_allowed">Trasporto bici consentito</string>
 </resources>

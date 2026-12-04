@@ -248,7 +248,7 @@ class Repository(
             val live = efa.departures(stationId, at ?: cutoff, limit)
             // EFA orders by timetable; riders care about when the bus actually leaves.
             val items = live.items.filter { at != null || it.effective >= cutoff }.sortedBy { it.effective }
-            Board(items, Source.LIVE, now, live.notices)
+            Board(withTripAccess(items) { tt, d -> tt.withAccess(d) }, Source.LIVE, now, live.notices)
         }
 
     suspend fun liveConnections(fromId: String, toId: String, at: LocalDateTime?, arriveBy: Boolean = false): Board<Connection> =
@@ -265,8 +265,39 @@ class Repository(
                 .filter { c -> by == null || c.arrival.planned.let { it != null && it <= by } }
                 .let { cs -> if (by == null) cs else cs.sortedBy { it.departure.planned } }
                 .map(::rename)
-            Board(items, Source.LIVE, now, live.notices)
+            Board(withTripAccess(items) { tt, c -> Connection(c.legs.map { tt.withAccess(it) }) }, Source.LIVE, now, live.notices)
         }
+
+    /**
+     * Live rides with the wheelchair and bike info EFA does not give filled from their timetable trip (strict match, so
+     * never another bus's). Unchanged without a timetable that has it, or on any failure.
+     */
+    private fun <T> withTripAccess(items: List<T>, fill: (OfflineTimetable, T) -> T): List<T> =
+        try {
+            store.read { tt -> if (tt.hasTripAccess) items.map { fill(tt, it) } else items } ?: items
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("live: trip access failed (${e.message})")
+            items
+        }
+
+    private fun OfflineTimetable.accessOf(stationId: String?, line: String?, mode: Mode, planned: LocalDateTime?): TripAccess {
+        if (stationId == null || planned == null || mode == Mode.WALK) return TripAccess.UNKNOWN
+        return findTrip(stationId, line.orEmpty(), mode, planned, strict = true)?.let(::access) ?: TripAccess.UNKNOWN
+    }
+
+    private fun OfflineTimetable.withAccess(d: Departure): Departure {
+        if (d.wheelchair != null && d.bikes != null) return d
+        val a = accessOf(d.stationId, d.line, d.mode, d.planned)
+        return d.copy(wheelchair = d.wheelchair ?: a.wheelchair, bikes = d.bikes ?: a.bikes)
+    }
+
+    private fun OfflineTimetable.withAccess(leg: Leg): Leg {
+        if (leg.mode == Mode.WALK || (leg.wheelchair != null && leg.bikes != null)) return leg
+        val a = accessOf(leg.from.stationId, leg.line, leg.mode, leg.from.depPlanned)
+        return leg.copy(wheelchair = leg.wheelchair ?: a.wheelchair, bikes = leg.bikes ?: a.bikes)
+    }
 
     private companion object {
         const val LIVE_DEADLINE_MS = 10_000L

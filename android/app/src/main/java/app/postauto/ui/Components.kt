@@ -183,11 +183,15 @@ fun DepartureRow(d: Departure, now: LocalDateTime, live: Boolean, timeChosen: Bo
     val noLive = showNoLiveData(d.tracked, d.cancelled, d.effective, now, live, timeChosen)
     val noLiveLabel = stringResource(R.string.no_live_data)
     val platformDesc = d.platform?.let { platformLabel(d.mode, it, d.plannedPlatform) }
+    val wheelchairLabel = stringResource(R.string.wheelchair_accessible)
+    val bikesLabel = stringResource(R.string.bikes_allowed)
     val desc = buildString {
         append(d.line).append(" → ").append(d.destination).append(", ").append(d.planned.hm())
         if (cd != null) append(", ").append(cd)
         if (noLive) append(", ").append(noLiveLabel)
         if (platformDesc != null) append(", ").append(platformDesc)
+        if (d.wheelchair == true) append(", ").append(wheelchairLabel)
+        if (d.bikes == true) append(", ").append(bikesLabel)
         if (notice) append(", ").append(noticeLabel)
     }
     Row(
@@ -220,6 +224,7 @@ fun DepartureRow(d: Departure, now: LocalDateTime, live: Boolean, timeChosen: Bo
                     DelayText(d.delayMinutes, live || d.tracked)
                 }
                 d.platform?.let { PlatformText(d.mode, it, d.plannedPlatform) }
+                AccessMarks(d.wheelchair, d.bikes)
             }
         }
         if (cd != null && !d.cancelled) {
@@ -291,6 +296,14 @@ fun ConnectionRow(c: Connection, now: LocalDateTime, live: Boolean, timeChosen: 
             Text(cd, style = MaterialTheme.typography.titleMedium.merge(Tabular), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
         }
     }
+}
+
+/** Small wheelchair and bike icons, each only when the ride says yes. */
+@Composable
+fun AccessMarks(wheelchair: Boolean?, bikes: Boolean?, size: androidx.compose.ui.unit.Dp = 16.dp) {
+    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+    if (wheelchair == true) Icon(AppIcons.Accessible, stringResource(R.string.wheelchair_accessible), Modifier.size(size), tint = tint)
+    if (bikes == true) Icon(AppIcons.Bike, stringResource(R.string.bikes_allowed), Modifier.size(size), tint = tint)
 }
 
 @Composable
