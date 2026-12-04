@@ -275,4 +275,8 @@
     <string name="update_failed_install">Android could not install the update.</string>
     <string name="walk_approx">~%1$d min walk</string>
     <string name="walk_approx_desc">About %1$d minutes on foot</string>
+    <string name="notices_hidden">Notices hidden</string>
+    <string name="undo">Undo</string>
+    <string name="hide_notices">Hide notices</string>
+    <string name="show_notice">Show notice</string>
 </resources>

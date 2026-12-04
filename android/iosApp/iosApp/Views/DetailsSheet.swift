@@ -16,6 +16,8 @@ struct DetailsSheet: View {
     @State private var showMap = false
     /// "Reminder set for 16:12" / "Reminder removed", shown for a moment after the bell is tapped.
     @State private var toast: String?
+    /// The strike notice behind a tapped chip.
+    @State private var noticeSheet: NoticeList?
 
     private static let eventStore = EKEventStore()
 
@@ -141,6 +143,7 @@ struct DetailsSheet: View {
                         .ignoresSafeArea()
                 }
             }
+            .sheet(item: $noticeSheet) { NoticesSheet(notices: $0.notices) }
         }
         // Always full height, like Android: no half-height stop for the sheet to settle into.
         .presentationDetents([.large])
@@ -165,10 +168,22 @@ struct DetailsSheet: View {
                 LineBadge(line: leg.line, mode: leg.mode)
                 Text(leg.direction).font(.headline).lineLimit(2)
                 AccessMarks(wheelchair: leg.wheelchair, bikes: leg.bikes, font: .subheadline)
-                if let strike = leg.strike { StrikeChip(status: strike) }
+                if let strike = leg.strike { strikeButton(strike, leg) }
                 if leg.cancelled { Text(L("cancelled")).font(.subheadline.weight(.bold)).foregroundStyle(Color.late) }
             }
         }
+    }
+
+    /// The strike chip as a button (44 pt to touch) that opens the strike notice.
+    private func strikeButton(_ strike: StrikeStatus, _ leg: Leg) -> some View {
+        Button {
+            let notices = Bridge.shared.legStrikeNotices(notices: model.state.notices, leg: leg)
+            if !notices.isEmpty { noticeSheet = NoticeList(notices: notices) }
+        } label: {
+            StrikeChip(status: strike).frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .accessibilityHint(L("show_notice"))
     }
 
     /// Words of the shared ride text and calendar notes ("Platform %1$@" … filled in shared code).
@@ -218,7 +233,7 @@ struct DetailsSheet: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(leg.direction).font(.headline).lineLimit(2).accessibilityAddTraits(.isHeader)
                     HStack(spacing: 6) {
-                        if let strike = leg.strike { StrikeChip(status: strike) }
+                        if let strike = leg.strike { strikeButton(strike, leg) }
                         if leg.cancelled { Text(L("cancelled")).font(.subheadline.weight(.bold)).foregroundStyle(Color.late) }
                         AccessMarks(wheelchair: leg.wheelchair, bikes: leg.bikes, font: .subheadline)
                     }

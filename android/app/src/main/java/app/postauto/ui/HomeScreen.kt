@@ -99,6 +99,18 @@ import app.postauto.data.Favorite
 import app.postauto.data.TimetableStore
 import app.postauto.data.Updater
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import app.postauto.core.Notice
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
 import kotlinx.datetime.TimeZone
@@ -117,6 +129,13 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
     val progress by vm.dataProgress.collectAsStateWithLifecycle()
     val details by vm.details.collectAsStateWithLifecycle()
     val walkToFrom by vm.walkToFrom.collectAsStateWithLifecycle()
+    val dismissedNotices by vm.dismissedNotices.collectAsStateWithLifecycle()
+    // The notices of a tapped ⚠ or strike chip, shown in a dialog.
+    var openNotices by remember { mutableStateOf<List<Notice>?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val hiddenText = stringResource(R.string.notices_hidden)
+    val undoText = stringResource(R.string.undo)
     val update = updater?.banner?.collectAsStateWithLifecycle()?.value
     var showTime by remember { mutableStateOf(false) }
     var editFavorites by rememberSaveable { mutableStateOf(false) }
@@ -143,6 +162,7 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
 
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 // No title: the launcher already says which app this is; the bar only holds the settings button.
@@ -229,9 +249,19 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
                 s.problem?.let { p ->
                     item { ProblemCard(p, vm::refresh) }
                 }
-                val notices = s.shownNotices
+                // Swiped-away notices stay hidden (until they change or expire); the rows keep their ⚠ and chips.
+                val notices = undismissed(s.shownNotices, dismissedNotices)
                 if (notices.isNotEmpty()) {
-                    item { NoticesCard(notices, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+                    item(key = "notices") {
+                        DismissibleNotices(notices, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                            vm.dismissNotices(notices)
+                            scope.launch {
+                                snackbar.currentSnackbarData?.dismiss()
+                                val r = snackbar.showSnackbar(hiddenText, actionLabel = undoText, withDismissAction = true, duration = SnackbarDuration.Long)
+                                if (r == SnackbarResult.ActionPerformed) vm.undismissNotices(notices)
+                            }
+                        }
+                    }
                 }
                 if (s.loading && s.departures.isEmpty() && s.connections.isEmpty()) {
                     item {
@@ -258,7 +288,10 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
                 if (s.to == null) {
                     val shown = s.shownDepartures
                     items(shown) { d ->
-                        DepartureRow(d, now, live, s.time != null, notice = s.departureNotice(d)) { vm.showDetails(d) }
+                        DepartureRow(
+                            d, now, live, s.time != null, notice = s.departureNotice(d),
+                            onNotices = { openNotices = s.departureNotices(d).ifEmpty { null } },
+                        ) { vm.showDetails(d) }
                         HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     }
                     if (!empty && shown.isEmpty()) {
@@ -274,7 +307,10 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
                     }
                 } else {
                     items(s.shownConnections) { c ->
-                        ConnectionRow(c, now, live, s.time != null, notice = s.connectionNotice(c)) { vm.showDetails(c) }
+                        ConnectionRow(
+                            c, now, live, s.time != null, notice = s.connectionNotice(c),
+                            onNotices = { openNotices = s.connectionNotices(c).ifEmpty { null } },
+                        ) { vm.showDetails(c) }
                         HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     }
                 }
@@ -307,6 +343,8 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
             }
         }
     }
+
+    openNotices?.let { NoticesDialog(it) { openNotices = null } }
 
     if (editFavorites && favorites.isNotEmpty()) {
         EditFavoritesDialog(
@@ -352,6 +390,30 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
             notices = s.notices,
             onDeparturesFrom = vm::departuresFrom,
         )
+    }
+}
+
+/** The notices card, swiped away either way to hide it ([onDismiss]). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DismissibleNotices(notices: List<Notice>, modifier: Modifier = Modifier, onDismiss: () -> Unit) {
+    val state = rememberSwipeToDismissBoxState()
+    val scope = rememberCoroutineScope()
+    val hide = stringResource(R.string.hide_notices)
+    SwipeToDismissBox(
+        state = state,
+        modifier = modifier.semantics {
+            // Swiping is not available to everyone: the same as an action.
+            customActions = listOf(CustomAccessibilityAction(hide) { onDismiss(); true })
+        },
+        backgroundContent = {},
+        onDismiss = {
+            onDismiss()
+            // Back to rest: should the card come back (undo), it is not still swiped off.
+            scope.launch { state.snapTo(SwipeToDismissBoxValue.Settled) }
+        },
+    ) {
+        NoticesCard(notices)
     }
 }
 

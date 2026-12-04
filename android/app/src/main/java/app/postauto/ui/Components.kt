@@ -44,6 +44,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -177,7 +186,16 @@ fun platformLabel(mode: Mode, platform: String, plannedPlatform: String?): Strin
 }
 
 @Composable
-fun DepartureRow(d: Departure, now: LocalDateTime, live: Boolean, timeChosen: Boolean, notice: Boolean = false, onClick: () -> Unit) {
+fun DepartureRow(
+    d: Departure,
+    now: LocalDateTime,
+    live: Boolean,
+    timeChosen: Boolean,
+    notice: Boolean = false,
+    /** The ⚠ or the strike chip was tapped: show the notices behind them; null: not tappable. */
+    onNotices: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     val cd = countdown(now, d.effective)
     val noticeLabel = stringResource(R.string.notice)
     val noLive = showNoLiveData(d.tracked, d.cancelled, d.effective, now, live, timeChosen)
@@ -216,8 +234,8 @@ fun DepartureRow(d: Departure, now: LocalDateTime, live: Boolean, timeChosen: Bo
                 overflow = TextOverflow.Ellipsis,
                 textDecoration = if (d.cancelled) TextDecoration.LineThrough else null,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (notice) NoticeMark()
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                NoticeBadges(notice, d.strike, onNotices)
                 if (d.cancelled) {
                     Text(stringResource(R.string.cancelled), color = StatusColors.late(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 } else if (noLive) {
@@ -228,7 +246,6 @@ fun DepartureRow(d: Departure, now: LocalDateTime, live: Boolean, timeChosen: Bo
                 d.platform?.let { PlatformText(d.mode, it, d.plannedPlatform) }
                 AccessMarks(d.wheelchair, d.bikes)
             }
-            d.strike?.let { StrikeChip(it, Modifier.padding(top = 4.dp)) }
         }
         if (cd != null && !d.cancelled) {
             Text(
@@ -242,7 +259,16 @@ fun DepartureRow(d: Departure, now: LocalDateTime, live: Boolean, timeChosen: Bo
 }
 
 @Composable
-fun ConnectionRow(c: Connection, now: LocalDateTime, live: Boolean, timeChosen: Boolean, notice: Boolean = false, onClick: () -> Unit) {
+fun ConnectionRow(
+    c: Connection,
+    now: LocalDateTime,
+    live: Boolean,
+    timeChosen: Boolean,
+    notice: Boolean = false,
+    /** As in [DepartureRow]. */
+    onNotices: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     val dep = c.departure
     val arr = c.arrival
     val depPlanned = dep.planned ?: return
@@ -281,9 +307,13 @@ fun ConnectionRow(c: Connection, now: LocalDateTime, live: Boolean, timeChosen: 
                 }
             }
             Spacer(Modifier.size(6.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 c.legs.filter { it.mode != Mode.WALK || c.legs.size == 1 }.forEach { LineBadge(it.line, it.mode) }
-                if (notice) NoticeMark(Modifier.align(Alignment.CenterVertically))
+                NoticeBadges(notice, c.strike, onNotices)
                 if (c.cancelled) {
                     Text(stringResource(R.string.cancelled), color = StatusColors.late(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 } else if (noLive) {
@@ -294,7 +324,6 @@ fun ConnectionRow(c: Connection, now: LocalDateTime, live: Boolean, timeChosen: 
                 }
             }
             firstRide?.from?.platform?.let { PlatformText(firstRide.mode, it, firstRide.from.plannedPlatform) }
-            c.strike?.let { StrikeChip(it, Modifier.padding(top = 4.dp)) }
         }
         if (cd != null && !c.cancelled) {
             Text(cd, style = MaterialTheme.typography.titleMedium.merge(Tabular), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
@@ -319,12 +348,16 @@ fun strikeDescription(s: StrikeStatus): String = stringResource(
     },
 )
 
-/** "Guaranteed" (on-time green) or "May be cancelled" (the warning colour of delays) during a strike. */
+/**
+ * "Guaranteed" (on-time green) or "May be cancelled" (the warning colour of delays) during a strike. With [onClick] a
+ * button (at least 48 dp to touch) that opens the strike notice.
+ */
 @Composable
-fun StrikeChip(s: StrikeStatus, modifier: Modifier = Modifier) {
+fun StrikeChip(s: StrikeStatus, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
     val guaranteed = s == StrikeStatus.GUARANTEED
     val color = if (guaranteed) StatusColors.onTime() else StatusColors.late()
     val desc = strikeDescription(s)
+    val showLabel = stringResource(R.string.show_notice)
     Text(
         stringResource(if (guaranteed) R.string.strike_guaranteed else R.string.strike_may_be_cancelled),
         color = color,
@@ -332,16 +365,99 @@ fun StrikeChip(s: StrikeStatus, modifier: Modifier = Modifier) {
         fontWeight = FontWeight.Bold,
         maxLines = 1,
         modifier = modifier
+            .then(if (onClick != null) Modifier.minimumInteractiveComponentSize() else Modifier)
             .semantics { contentDescription = desc }
             .clip(RoundedCornerShape(6.dp))
+            .then(if (onClick != null) Modifier.clickable(onClickLabel = showLabel, role = Role.Button, onClick = onClick) else Modifier)
             .background(color.copy(alpha = 0.14f))
             .padding(horizontal = 6.dp, vertical = 1.dp),
     )
 }
 
+/** The ⚠ of a ride with a notice; with [onClick] a button (at least 48 dp to touch) that opens the notices. */
 @Composable
-fun NoticeMark(modifier: Modifier = Modifier) {
-    Icon(Icons.Default.Warning, stringResource(R.string.notice), modifier.size(16.dp), tint = StatusColors.late())
+fun NoticeMark(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    if (onClick == null) {
+        Icon(Icons.Default.Warning, stringResource(R.string.notice), modifier.size(16.dp), tint = StatusColors.late())
+        return
+    }
+    Box(
+        modifier
+            .minimumInteractiveComponentSize()
+            .clip(CircleShape)
+            .clickable(onClickLabel = stringResource(R.string.show_notice), role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(Icons.Default.Warning, stringResource(R.string.notice), Modifier.size(16.dp), tint = StatusColors.late())
+    }
+}
+
+/**
+ * A row's ⚠ ([notice]) and strike chip ([strike]) side by side; with [onClick] one button (at least 48 dp to touch)
+ * that opens the notices behind them. Nothing when there is neither.
+ */
+@Composable
+fun NoticeBadges(notice: Boolean, strike: StrikeStatus?, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
+    if (!notice && strike == null) return
+    if (onClick == null) {
+        Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (notice) NoticeMark()
+            strike?.let { StrikeChip(it) }
+        }
+        return
+    }
+    Row(
+        modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClickLabel = stringResource(R.string.show_notice), role = Role.Button, onClick = onClick),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (notice) NoticeMark(Modifier.padding(start = if (strike == null) 0.dp else 2.dp))
+        strike?.let { StrikeChip(it) }
+    }
+}
+
+/** The full text of [notices] (a tapped ⚠ or strike chip); a strike's guaranteed hours are emphasised. */
+@Composable
+fun NoticesDialog(notices: List<Notice>, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Default.Warning, null, tint = StatusColors.late()) },
+        title = { Text(pluralStringResource(R.plurals.notices, notices.size, notices.size)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                val emphasis = SpanStyle(fontWeight = FontWeight.Bold, color = StatusColors.onTime(), background = StatusColors.onTime().copy(alpha = 0.12f))
+                notices.map(::noticeText).forEachIndexed { i, n ->
+                    if (i > 0) Spacer(Modifier.size(16.dp))
+                    if (n.lines.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            n.lines.take(6).forEach { LineBadge(it, Mode.BUS) }
+                        }
+                        Spacer(Modifier.size(6.dp))
+                    }
+                    Text(n.title, style = MaterialTheme.typography.titleSmall)
+                    if (n.text.isNotBlank()) {
+                        Spacer(Modifier.size(4.dp))
+                        Text(
+                            buildAnnotatedString {
+                                var at = 0
+                                for (h in n.highlights) {
+                                    append(n.text.substring(at, h.start))
+                                    withStyle(emphasis) { append(n.text.substring(h.start, h.end)) }
+                                    at = h.end
+                                }
+                                append(n.text.substring(at))
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.ok)) } },
+    )
 }
 
 /** Service notices from the live data: first title visible, everything on tap. */

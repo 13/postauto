@@ -97,12 +97,44 @@ struct StrikeChip: View {
     }
 }
 
+/// A row's ⚠ ([notice]) and strike chip side by side; with [onTap] one button (44 pt to touch) that opens the
+/// notices behind them.
+struct NoticeBadges: View {
+    let notice: Bool
+    let strike: StrikeStatus?
+    var onTap: (() -> Void)? = nil
+
+    var body: some View {
+        if notice || strike != nil {
+            let badges = HStack(spacing: 6) {
+                if notice {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.caption)
+                        .accessibilityLabel(L("notice"))
+                }
+                if let strike { StrikeChip(status: strike) }
+            }
+            if let onTap {
+                Button(action: onTap) {
+                    badges.frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityElement(children: .combine)
+                .accessibilityHint(L("show_notice"))
+            } else {
+                badges
+            }
+        }
+    }
+}
+
 struct DepartureRow: View {
     let d: Departure
     let now: Kotlinx_datetimeLocalDateTime
     let live: Bool
     let timeChosen: Bool
     let notice: Bool
+    /// The ⚠ or strike chip was tapped; nil: not tappable.
+    var onNotices: (() -> Void)? = nil
 
     var body: some View {
         let noLive = Bridge.shared.showNoLiveData(tracked: d.tracked, cancelled: d.cancelled, departs: d.estimated ?? d.planned, now: now, liveBoard: live, timeChosen: timeChosen)
@@ -113,9 +145,9 @@ struct DepartureRow: View {
                 HStack(spacing: 8) {
                     LineBadge(line: d.line, mode: d.mode)
                     Text(d.destination).font(.body.weight(.medium)).lineLimit(1).strikethrough(d.cancelled)
-                    if notice { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.caption) }
                 }
                 HStack(spacing: 8) {
+                    NoticeBadges(notice: notice, strike: d.strike, onTap: onNotices)
                     if d.cancelled {
                         Text(L("cancelled")).font(.caption.weight(.bold)).foregroundStyle(Color.late)
                     } else if noLive {
@@ -128,7 +160,6 @@ struct DepartureRow: View {
                     if let p = d.platform { PlatformText(mode: d.mode, platform: p, planned: d.plannedPlatform) }
                     AccessMarks(wheelchair: d.wheelchair, bikes: d.bikes)
                 }
-                if let strike = d.strike { StrikeChip(status: strike) }
             }
             Spacer(minLength: 4)
             if !d.cancelled, let cd = Texts.countdown(now: now, to: d.estimated ?? d.planned) {
@@ -146,6 +177,8 @@ struct ConnectionRow: View {
     let live: Bool
     let timeChosen: Bool
     let notice: Bool
+    /// As in DepartureRow.
+    var onNotices: (() -> Void)? = nil
 
     var body: some View {
         let firstRide = c.legs.first { $0.mode != Mode.walk }
@@ -169,7 +202,7 @@ struct ConnectionRow: View {
                     ForEach(Array(c.legs.enumerated()), id: \.offset) { _, leg in
                         if leg.mode != Mode.walk { LineBadge(line: leg.line, mode: leg.mode) }
                     }
-                    if notice { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.caption) }
+                    NoticeBadges(notice: notice, strike: c.strike, onTap: onNotices)
                 }
                 Text([Texts.duration(c), Texts.transfers(c.transfers)].compactMap { $0 }.joined(separator: " · "))
                     .font(.caption)
@@ -182,7 +215,6 @@ struct ConnectionRow: View {
                 if let firstRide, let p = firstRide.from.platform {
                     PlatformText(mode: firstRide.mode, platform: p, planned: firstRide.from.plannedPlatform)
                 }
-                if let strike = c.strike { StrikeChip(status: strike) }
             }
             Spacer(minLength: 4)
             if !c.cancelled, let dep = c.departure.estimated ?? c.departure.planned, let cd = Texts.countdown(now: now, to: dep) {

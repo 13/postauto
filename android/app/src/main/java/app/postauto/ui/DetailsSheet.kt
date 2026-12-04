@@ -131,6 +131,10 @@ fun DetailsSheet(
             announce(r, set)
         }
     }
+    // The strike notice behind a tapped chip.
+    var openNotices by remember { mutableStateOf<List<Notice>?>(null) }
+    val strikeNotices = { leg: Leg -> openNotices = rideNotices(notices, listOf(leg), strike = true).ifEmpty { null } }
+    openNotices?.let { NoticesDialog(it) { openNotices = null } }
     // Positions come with the stops; the button appears once two of them are known.
     var showMap by remember { mutableStateOf(false) }
     // While the map is open it is redrawn every second: the ages tick and the rider's bus moves on between reports.
@@ -180,7 +184,7 @@ fun DetailsSheet(
                 if (summary != null) {
                     SummaryHeader(summary, live, actions)
                 } else {
-                    (d.legs.firstOrNull()?.first ?: d.title)?.let { DepartureHeader(it, actions) }
+                    (d.legs.firstOrNull()?.first ?: d.title)?.let { DepartureHeader(it, actions) { strikeNotices(it) } }
                 }
             }
             if (denied) {
@@ -219,7 +223,7 @@ fun DetailsSheet(
                         }
                     }
                 }
-                if (d.departure == null || li > 0) item(key = "h$li") { LegHeader(leg) }
+                if (d.departure == null || li > 0) item(key = "h$li") { LegHeader(leg) { strikeNotices(leg) } }
                 if (leg.mode == Mode.WALK) return@forEachIndexed
                 val shown = stops.ifEmpty { listOf(leg.from, leg.to).filter { it.planned != null } }
                 val color = lineColor(leg.line, leg.mode)
@@ -364,7 +368,7 @@ private fun Tip(label: String, content: @Composable () -> Unit) {
 
 /** A departure's header: line, destination (up to two lines), strike, then the actions. */
 @Composable
-private fun DepartureHeader(leg: Leg, actions: @Composable () -> Unit) {
+private fun DepartureHeader(leg: Leg, actions: @Composable () -> Unit, onStrike: () -> Unit) {
     // Actions at the top right, also when the destination takes two lines.
     Row(Modifier.padding(start = 24.dp, end = 8.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.Top) {
         LineBadge(leg.line, leg.mode, Modifier.padding(top = 12.dp))
@@ -380,7 +384,7 @@ private fun DepartureHeader(leg: Leg, actions: @Composable () -> Unit) {
             )
             if (leg.strike != null || leg.cancelled || leg.wheelchair == true || leg.bikes == true) {
                 Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    leg.strike?.let { StrikeChip(it) }
+                    leg.strike?.let { StrikeChip(it, onClick = onStrike) }
                     if (leg.cancelled) Text(stringResource(R.string.cancelled), color = StatusColors.late(), style = MaterialTheme.typography.labelLarge)
                     AccessMarks(leg.wheelchair, leg.bikes, size = 18.dp)
                 }
@@ -424,7 +428,7 @@ private fun durationText(p: DurationParts): String =
     else stringResource(R.string.hours_minutes, p.hours.toInt(), p.minutes.toString().padStart(2, '0'))
 
 @Composable
-private fun LegHeader(leg: Leg) {
+private fun LegHeader(leg: Leg, onStrike: () -> Unit) {
     Row(Modifier.padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         if (leg.mode == Mode.WALK) {
             Icon(AppIcons.Walk, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -454,7 +458,7 @@ private fun LegHeader(leg: Leg) {
             }
             leg.strike?.let {
                 Spacer(Modifier.width(8.dp))
-                StrikeChip(it)
+                StrikeChip(it, onClick = onStrike)
             }
             if (leg.cancelled) {
                 Spacer(Modifier.width(8.dp))

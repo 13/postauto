@@ -20,6 +20,8 @@ final class AppModel {
     var here: HereState = .idle
     /// Estimated minutes on foot to the From stop while a recent position is known; nil: show nothing.
     var walkToFrom: Int? = nil
+    /// Notices swiped away on the board (notice key → when that may be forgotten).
+    var dismissedNotices: [String: Kotlinx_datetimeLocalDateTime] = [:]
     var reminders: Set<String> = []
     var dataStatus: TimetableStoreStatus = TimetableStoreStatusMissing.shared
     var dataProgress: TimetableStoreProgress? = nil
@@ -47,6 +49,7 @@ final class AppModel {
             vm.watchRecents { [weak self] v in self?.onMain { $0.recents = v } },
             vm.watchNearby { [weak self] v in self?.onMain { $0.nearby = v } },
             vm.watchHere { [weak self] v in self?.onMain { $0.here = v } },
+            vm.watchDismissedNotices { [weak self] v in self?.onMain { $0.dismissedNotices = v } },
             vm.watchWalkToFrom { [weak self] v in self?.onMain { $0.walkToFrom = v.map { Int($0.int32Value) } } },
             // A reminder set or removed starts or ends its ride's Live Activity.
             vm.watchReminders { [weak self] v in self?.onMain { $0.reminders = v; RideActivities.sync() } },

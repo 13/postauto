@@ -272,4 +272,8 @@
     <string name="update_failed_install">Android non è riuscito a installare l’aggiornamento.</string>
     <string name="walk_approx">~%1$d min a piedi</string>
     <string name="walk_approx_desc">Circa %1$d minuti a piedi</string>
+    <string name="notices_hidden">Avvisi nascosti</string>
+    <string name="undo">Annulla</string>
+    <string name="hide_notices">Nascondi avvisi</string>
+    <string name="show_notice">Mostra avviso</string>
 </resources>

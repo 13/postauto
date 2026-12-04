@@ -49,6 +49,21 @@ object Bridge {
     fun withoutOtherField(results: List<app.postauto.core.Station>, target: PickTarget, s: UiState): List<app.postauto.core.Station> =
         app.postauto.presentation.withoutOtherField(results, target, s.from, s.to)
 
+    /** The banner's notices: those of [s] for the rows shown that were not swiped away ([dismissed]). */
+    fun bannerNotices(s: UiState, dismissed: Map<String, LocalDateTime>): List<Notice> = undismissed(s.shownNotices, dismissed)
+
+    /** The notices behind a departure row's ⚠ and strike chip. */
+    fun departureNotices(s: UiState, d: Departure): List<Notice> = s.departureNotices(d)
+
+    /** The notices behind a connection row's ⚠ and strike chip. */
+    fun connectionNotices(s: UiState, c: Connection): List<Notice> = s.connectionNotices(c)
+
+    /** The notices behind the strike chip of [leg] in the details sheet ([notices]: the board's). */
+    fun legStrikeNotices(notices: List<Notice>, leg: app.postauto.core.Leg): List<Notice> = rideNotices(notices, listOf(leg), strike = true)
+
+    /** [notices] as the notice sheet shows them, with a strike's guaranteed hours to emphasise. */
+    fun noticeTexts(notices: List<Notice>): List<NoticeText> = notices.map(::noticeText)
+
     fun legs(d: Details): List<LegStops> = d.legList()
 
     fun durationParts(c: Connection): DurationParts? = c.durationParts()
@@ -134,6 +149,7 @@ fun MainViewModel.watchFavorites(onEach: (List<Favorite>) -> Unit) = favorites.w
 fun MainViewModel.watchRecents(onEach: (List<Station>) -> Unit) = recents.watch(onEach)
 fun MainViewModel.watchNearby(onEach: (NearbyState) -> Unit) = nearby.watch(onEach)
 fun MainViewModel.watchWalkToFrom(onEach: (Int?) -> Unit) = walkToFrom.watch(onEach)
+fun MainViewModel.watchDismissedNotices(onEach: (Map<String, LocalDateTime>) -> Unit) = dismissedNotices.watch(onEach)
 fun MainViewModel.watchHere(onEach: (HereState) -> Unit) = here.watch(onEach)
 fun MainViewModel.watchReminders(onEach: (Set<String>) -> Unit) = reminders.watch(onEach)
 fun MainViewModel.watchDataStatus(onEach: (TimetableStore.Status) -> Unit) = dataStatus.watch(onEach)

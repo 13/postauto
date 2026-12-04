@@ -131,6 +131,26 @@ object Strike {
         return bands
     }
 
+    /**
+     * Where [text] names the guaranteed hours ("zwischen 6 und 9 Uhr"), as index ranges into it, for highlighting:
+     * the band phrases on lines that speak of the guarantee; none when [bands] cannot read the text.
+     */
+    fun guaranteeRanges(text: String): List<IntRange> {
+        if (bands(text) == null) return emptyList()
+        val out = ArrayList<IntRange>()
+        var offset = 0
+        for (line in text.split('\n')) {
+            if (guaranteeWords.containsMatchIn(line)) {
+                for (p in bandPatterns) for (m in p.findAll(line)) out += (offset + m.range.first)..(offset + m.range.last)
+            }
+            offset += line.length + 1
+        }
+        // Overlapping matches (one phrase read by two patterns): the first one wins.
+        val kept = ArrayList<IntRange>()
+        for (r in out.sortedBy { it.first }) if (kept.lastOrNull()?.let { r.first <= it.last } != true) kept += r
+        return kept
+    }
+
     /** The strike's hours ("von 00:00 bis 24:00 Uhr"), when the strike sentences name exactly one plausible span. */
     fun period(text: String): StrikeBand? {
         val found = sentences(text)

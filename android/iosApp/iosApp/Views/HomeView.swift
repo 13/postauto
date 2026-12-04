@@ -5,6 +5,12 @@ struct HomeView: View {
     @Environment(AppModel.self) private var model
     @State private var lastDetails: Details?
     @State private var showTime = false
+    /// The notices of a tapped ⚠ or strike chip.
+    @State private var noticeSheet: NoticeList?
+    /// Notices just swiped away: "Notices hidden · Undo" shows for a few seconds.
+    @State private var hiddenNotices: [Notice]?
+    /// Counts hides, so an older hide's timer does not take down a newer Undo.
+    @State private var hideCount = 0
 
     var body: some View {
         let s = model.state
@@ -51,6 +57,24 @@ struct HomeView: View {
             }
         }
         .sheet(isPresented: $showTime) { TimePickerSheet() }
+        .sheet(item: $noticeSheet) { NoticesSheet(notices: $0.notices) }
+        .safeAreaInset(edge: .bottom) {
+            if let hidden = hiddenNotices {
+                HStack {
+                    Text(L("notices_hidden"))
+                    Spacer()
+                    Button(L("undo")) {
+                        model.vm.undismissNotices(notices: hidden)
+                        withAnimation { hiddenNotices = nil }
+                    }
+                    .bold()
+                }
+                .padding()
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                .padding(.horizontal)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
         .onChange(of: model.details) { _, d in if let d { lastDetails = d } }
         .sheet(isPresented: Binding(get: { model.details != nil }, set: { if !$0 { model.vm.hideDetails() } })) {
             if let d = model.details ?? lastDetails { DetailsSheet(d: d) } // last one stays while the sheet slides away
@@ -187,7 +211,8 @@ struct HomeView: View {
 
     @ViewBuilder private func resultsSection(_ s: UiState) -> some View {
         let validTo = (model.dataStatus as? TimetableStoreStatusReady)?.validTo
-        let notices = s.shownNotices
+        // Swiped-away notices stay hidden until they change or expire; the rows keep their ⚠ and chips.
+        let notices = Bridge.shared.bannerNotices(s: s, dismissed: model.dismissedNotices)
         Section {
             if let p = s.problem {
                 problem(p)
@@ -201,6 +226,9 @@ struct HomeView: View {
                         }
                     }
                 }
+                .swipeActions(edge: .trailing) { hideNoticesButton(notices) }
+                .swipeActions(edge: .leading) { hideNoticesButton(notices) }
+                .accessibilityAction(named: L("hide_notices")) { hideNotices(notices) }
             }
             if s.loading && s.departures.isEmpty && s.connections.isEmpty {
                 HStack { Spacer(); ProgressView(); Spacer() }.padding()
@@ -220,10 +248,14 @@ struct HomeView: View {
             if s.to == nil {
                 let shown = s.shownDepartures
                 ForEach(Array(shown.enumerated()), id: \.offset) { _, d in
-                    Button { model.vm.showDetails(d: d) } label: {
-                        DepartureRow(d: d, now: model.now, live: model.live, timeChosen: s.time != nil, notice: s.departureNotice(d: d))
-                    }
-                    .foregroundStyle(.primary)
+                    // Not a Button: the ⚠/strike button inside the row must get its own taps.
+                    DepartureRow(
+                        d: d, now: model.now, live: model.live, timeChosen: s.time != nil, notice: s.departureNotice(d: d),
+                        onNotices: { showNotices(Bridge.shared.departureNotices(s: s, d: d)) }
+                    )
+                    .onTapGesture { model.vm.showDetails(d: d) }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { model.vm.showDetails(d: d) }
                 }
                 if !s.departures.isEmpty && shown.isEmpty {
                     // Rows are loaded, just none of the chosen lines: "Later" below fetches more.
@@ -231,10 +263,13 @@ struct HomeView: View {
                 }
             } else {
                 ForEach(Array(s.shownConnections.enumerated()), id: \.offset) { _, c in
-                    Button { model.vm.showDetails(c: c) } label: {
-                        ConnectionRow(c: c, now: model.now, live: model.live, timeChosen: s.time != nil, notice: s.connectionNotice(c: c))
-                    }
-                    .foregroundStyle(.primary)
+                    ConnectionRow(
+                        c: c, now: model.now, live: model.live, timeChosen: s.time != nil, notice: s.connectionNotice(c: c),
+                        onNotices: { showNotices(Bridge.shared.connectionNotices(s: s, c: c)) }
+                    )
+                    .onTapGesture { model.vm.showDetails(c: c) }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { model.vm.showDetails(c: c) }
                 }
             }
             let empty = s.departures.isEmpty && s.connections.isEmpty
@@ -260,6 +295,27 @@ struct HomeView: View {
                     .textCase(nil)
                 }
             }
+        }
+    }
+
+    private func showNotices(_ notices: [Notice]) {
+        if !notices.isEmpty { noticeSheet = NoticeList(notices: notices) }
+    }
+
+    private func hideNoticesButton(_ notices: [Notice]) -> some View {
+        Button(L("hide_notices"), systemImage: "eye.slash") { hideNotices(notices) }.tint(.gray)
+    }
+
+    /// Hides [notices] until they change or expire, and offers Undo for a few seconds.
+    private func hideNotices(_ notices: [Notice]) {
+        model.vm.dismissNotices(notices: notices)
+        hideCount += 1
+        let count = hideCount
+        withAnimation { hiddenNotices = notices }
+        UIAccessibility.post(notification: .announcement, argument: L("notices_hidden"))
+        Task {
+            try? await Task.sleep(for: .seconds(6))
+            withAnimation { if hideCount == count { hiddenNotices = nil } }
         }
     }
 

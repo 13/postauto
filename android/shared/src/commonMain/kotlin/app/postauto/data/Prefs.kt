@@ -106,6 +106,26 @@ class Prefs(private val sp: Settings) {
             else sp.putString("notified_alerts", JsonObject(v.mapValues { JsonPrimitive(it.value.toString()) }).toString())
         }
 
+    private val _dismissedNotices = MutableStateFlow(readTimes("dismissed_notices"))
+    /** Service notices swiped away on the board: notice key → when that may be forgotten (see `NoticeDismissals`). */
+    val dismissedNotices: StateFlow<Map<String, LocalDateTime>> = _dismissedNotices.asStateFlow()
+
+    fun setDismissedNotices(v: Map<String, LocalDateTime>) {
+        _dismissedNotices.value = v
+        writeTimes("dismissed_notices", v)
+    }
+
+    private fun readTimes(key: String): Map<String, LocalDateTime> = runCatching {
+        Json.parseToJsonElement(sp.getString(key, "{}")).jsonObject.mapNotNull { (id, v) ->
+            (v as? JsonPrimitive)?.contentOrNull?.let { t -> runCatching { id to LocalDateTime.parse(t) }.getOrNull() }
+        }.toMap()
+    }.getOrDefault(emptyMap())
+
+    private fun writeTimes(key: String, v: Map<String, LocalDateTime>) {
+        if (v.isEmpty()) sp.remove(key)
+        else sp.putString(key, JsonObject(v.mapValues { JsonPrimitive(it.value.toString()) }).toString())
+    }
+
     /**
      * The current location is never stored: restored later it would be somewhere else. A location destination is
      * dropped (the board of From is kept); a location start drops the whole search.

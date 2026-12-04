@@ -181,6 +181,9 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     val reminderLead = prefs.reminderLead
     val disruptionAlerts = prefs.disruptionAlerts
 
+    /** Notices swiped away on the board (see [dismissNotices]); the banner shows [undismissed] ones only. */
+    val dismissedNotices = prefs.dismissedNotices
+
     private var loadJob: Job? = null
     private var loadGeneration = 0
     private var loadMoreJob: Job? = null
@@ -203,6 +206,8 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
 
     init {
         prefs.lastSearch?.let { _state.value = UiState(from = it.from, to = it.to, lines = it.lines) }
+        // Dismissed notices that have expired are forgotten.
+        prefs.dismissedNotices.value.let { d -> pruneDismissed(d, nowLocal()).let { if (it != d) prefs.setDismissedNotices(it) } }
         viewModelScope.launch {
             while (isActive) {
                 _now.value = nowLocal()
@@ -461,6 +466,14 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         }
         load()
     }
+
+    /** Hides [notices] from the board's banner until they change or expire; the rows keep their marks. */
+    fun dismissNotices(notices: List<Notice>) {
+        if (notices.isNotEmpty()) prefs.setDismissedNotices(app.postauto.presentation.dismissNotices(prefs.dismissedNotices.value, notices, nowLocal()))
+    }
+
+    /** Undo of [dismissNotices]. */
+    fun undismissNotices(notices: List<Notice>) = prefs.setDismissedNotices(app.postauto.presentation.undismissNotices(prefs.dismissedNotices.value, notices))
 
     /** Stops for the picker; the user's favourite and recent stops go first among equally good matches. */
     suspend fun search(q: String): List<Station> {
