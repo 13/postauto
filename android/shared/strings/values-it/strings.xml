@@ -276,4 +276,35 @@
     <string name="undo">Annulla</string>
     <string name="hide_notices">Nascondi avvisi</string>
     <string name="show_notice">Mostra avviso</string>
+
+    <!-- Offline map (Android only: Settings → Data) -->
+    <string name="offline_map">Mappa offline</string>
+    <string name="offline_map_body">L’Alto Adige per la mappa del viaggio senza internet, circa %1$d MB.</string>
+    <string name="offline_map_downloaded_label">Scaricata</string>
+    <string name="offline_map_megabytes">%1$d MB</string>
+    <string name="offline_map_download">Scarica</string>
+    <string name="offline_map_pause">Pausa</string>
+    <string name="offline_map_resume">Riprendi</string>
+    <string name="offline_map_update">Aggiorna</string>
+    <string name="offline_map_delete">Elimina</string>
+    <string name="offline_map_delete_title">Eliminare la mappa offline?</string>
+    <string name="offline_map_delete_body">La mappa del viaggio avrà di nuovo bisogno di internet.</string>
+    <string name="offline_map_download_title">Scaricare la mappa offline?</string>
+    <string name="offline_map_update_title">Aggiornare la mappa offline?</string>
+    <string name="offline_map_download_body">Alto Adige, circa %1$d MB. La mappa del viaggio funziona poi anche senza internet. Dati della mappa da OpenFreeMap © OpenMapTiles © contributori di OpenStreetMap; una nuova versione esce circa ogni settimana.</string>
+    <string name="offline_map_metered_wait">Sei su rete mobile. Il download inizia quando sei su Wi-Fi.</string>
+    <string name="offline_map_metered_now">Sei su rete mobile: usa circa %1$d MB di dati mobili.</string>
+    <string name="offline_map_wifi_only">Solo Wi-Fi</string>
+    <string name="offline_map_downloading">Download della mappa…</string>
+    <string name="offline_map_updating">Aggiornamento della mappa…</string>
+    <string name="offline_map_waiting_wifi">In attesa del Wi-Fi…</string>
+    <string name="offline_map_waiting_network">In attesa di una rete…</string>
+    <string name="offline_map_paused">In pausa</string>
+    <string name="offline_map_error_connection">Nessuna connessione al server della mappa.</string>
+    <string name="offline_map_error_server">Il server della mappa non risponde correttamente.</string>
+    <string name="offline_map_error_storage">Spazio libero insufficiente.</string>
+    <string name="offline_map_error_other">Il download non è riuscito.</string>
+    <string name="offline_map_error_retrying">%1$s Nuovo tentativo…</string>
+    <string name="offline_map_channel">Download della mappa offline</string>
+    <string name="offline_map_notification">Download della mappa offline…</string>
 </resources>

@@ -75,6 +75,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.postauto.R
+import app.postauto.core.MAP_STYLE_URL
+import app.postauto.map.OfflineMaps
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import app.postauto.presentation.MapStopKind
 import app.postauto.presentation.RideMap
 import org.maplibre.android.MapLibre
@@ -94,8 +98,12 @@ import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
 
-/** OpenFreeMap's vector style: no key; its sources carry the OpenStreetMap attribution MapLibre shows. */
-private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
+/**
+ * OpenFreeMap's vector style ([MAP_STYLE_URL]): no key; its sources carry the OpenStreetMap attribution MapLibre
+ * shows. Without network and with the offline map installed, the same style pinned to the downloaded tiles
+ * ([OfflineMaps.offlineStyle]).
+ */
+private const val STYLE_URL = MAP_STYLE_URL
 
 /**
  * Full-screen map of the ride: [map] is recomputed from the details every second while it is open (ages tick, the
@@ -295,6 +303,7 @@ private fun RideMapView(
         }
     }
     LaunchedEffect(mapView) {
+        val offlineStyle = withContext(Dispatchers.IO) { OfflineMaps.offlineStyle(context) }
         mapView.getMapAsync { m ->
             m.uiSettings.isRotateGesturesEnabled = false
             m.uiSettings.isTiltGesturesEnabled = false
@@ -318,7 +327,8 @@ private fun RideMapView(
                 tap(chooseHit(hits, r))
                 true
             }
-            m.setStyle(Style.Builder().fromUri(STYLE_URL)) { s ->
+            val builder = offlineStyle?.let { Style.Builder().fromJson(it) } ?: Style.Builder().fromUri(STYLE_URL)
+            m.setStyle(builder) { s ->
                 addLayers(s)
                 style = s
             }

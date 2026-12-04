@@ -279,4 +279,35 @@
     <string name="undo">Undo</string>
     <string name="hide_notices">Hide notices</string>
     <string name="show_notice">Show notice</string>
+
+    <!-- Offline map (Android only: Settings → Data) -->
+    <string name="offline_map">Offline map</string>
+    <string name="offline_map_body">South Tyrol for the ride map without internet, about %1$d MB.</string>
+    <string name="offline_map_downloaded_label">Downloaded</string>
+    <string name="offline_map_megabytes">%1$d MB</string>
+    <string name="offline_map_download">Download</string>
+    <string name="offline_map_pause">Pause</string>
+    <string name="offline_map_resume">Resume</string>
+    <string name="offline_map_update">Update</string>
+    <string name="offline_map_delete">Delete</string>
+    <string name="offline_map_delete_title">Delete the offline map?</string>
+    <string name="offline_map_delete_body">The ride map then needs internet again.</string>
+    <string name="offline_map_download_title">Download the offline map?</string>
+    <string name="offline_map_update_title">Update the offline map?</string>
+    <string name="offline_map_download_body">South Tyrol, about %1$d MB. The ride map then works without internet too. Map data from OpenFreeMap © OpenMapTiles © OpenStreetMap contributors; a new version comes out about every week.</string>
+    <string name="offline_map_metered_wait">You are on mobile data. The download starts when you are on Wi-Fi.</string>
+    <string name="offline_map_metered_now">You are on mobile data: this uses about %1$d MB of it.</string>
+    <string name="offline_map_wifi_only">Wi-Fi only</string>
+    <string name="offline_map_downloading">Downloading map…</string>
+    <string name="offline_map_updating">Updating map…</string>
+    <string name="offline_map_waiting_wifi">Waiting for Wi-Fi…</string>
+    <string name="offline_map_waiting_network">Waiting for a network…</string>
+    <string name="offline_map_paused">Paused</string>
+    <string name="offline_map_error_connection">No connection to the map server.</string>
+    <string name="offline_map_error_server">The map server is not answering properly.</string>
+    <string name="offline_map_error_storage">Not enough free storage.</string>
+    <string name="offline_map_error_other">The download failed.</string>
+    <string name="offline_map_error_retrying">%1$s Trying again…</string>
+    <string name="offline_map_channel">Offline map download</string>
+    <string name="offline_map_notification">Downloading offline map…</string>
 </resources>

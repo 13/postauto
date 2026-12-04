@@ -162,7 +162,7 @@ fun SettingsScreen(vm: MainViewModel) {
                 }
             }
 
-            // Data kept on the phone: the offline timetable and recent searches.
+            // Data kept on the phone: the offline timetable, the offline map and recent searches.
             Section(stringResource(R.string.data)) {
                 Spacer(Modifier.height(4.dp))
                 Text(stringResource(R.string.offline_timetable), style = MaterialTheme.typography.titleSmall)
@@ -213,6 +213,8 @@ fun SettingsScreen(vm: MainViewModel) {
                         Switch(checked = wifiOnly, onCheckedChange = vm::setWifiOnly)
                     }
                 }
+                HorizontalDivider(Modifier.padding(vertical = 12.dp))
+                OfflineMapCard()
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
                 TextButton(
                     onClick = {
