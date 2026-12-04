@@ -13,12 +13,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.clickable
@@ -92,18 +103,32 @@ fun DetailsSheet(
     val noCalendar = stringResource(R.string.no_calendar_app)
     var denied by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf<Reminder?>(null) }
+    val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val setFor = stringResource(R.string.reminder_set_for, "%s")
+    val removed = stringResource(R.string.reminder_removed)
+    // "Reminder set for 16:12" / "Reminder removed" after each change.
+    val announce = { r: Reminder, set: Boolean ->
+        scope.launch {
+            snackbar.currentSnackbarData?.dismiss()
+            snackbar.showSnackbar(if (set) setFor.replace("%s", reminderTime(r).hm()) else removed)
+        }
+        Unit
+    }
     val ask = rememberNotificationPermission { granted ->
         denied = !granted
-        if (granted) asking?.let(onToggleReminder)
+        if (granted) asking?.let { onToggleReminder(it); announce(it, true) }
         asking = null
     }
     // Setting a reminder asks for notifications first (Android 13+); removing one never does.
-    val toggle = { r: Reminder ->
-        if (r.key !in activeReminders && ask != null) {
+    val toggle: (Reminder) -> Unit = { r: Reminder ->
+        val set = r.key !in activeReminders
+        if (set && ask != null) {
             asking = r
             ask()
         } else {
             onToggleReminder(r)
+            announce(r, set)
         }
     }
     // Positions come with the stops; the button appears once two of them are known.
@@ -131,51 +156,31 @@ fun DetailsSheet(
     // loading), opened fully expanded, then dropped to half when the stop list arrived and outgrew half the screen.
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+      Box {
         LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
-            item(key = "actions") {
-                Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { shareText(context, shareText(d, words), shareTitle) }, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Default.Share, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(shareTitle, maxLines = 1)
-                    }
-                    val event = calendarEvent(d, words)
-                    OutlinedButton(
-                        onClick = { if (event != null && !addToCalendar(context, event)) Toast.makeText(context, noCalendar, Toast.LENGTH_SHORT).show() },
-                        enabled = event != null,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Default.DateRange, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.add_to_calendar), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+            // The header with its actions: line and destination of a departure, or the connection's summary.
+            item(key = "header") {
+                val summary = rideSummary(d)
+                val actions: @Composable () -> Unit = {
+                    HeaderActions(
+                        hasMap = map != null,
+                        onMap = { showMap = true; onMapOpened() },
+                        reminder = reminder,
+                        reminderSet = reminder != null && reminder.key in activeReminders,
+                        onReminder = { reminder?.let(toggle) },
+                        onShare = { shareText(context, shareText(d, words), shareTitle) },
+                        onCalendar = calendarEvent(d, words)?.let { e ->
+                            { if (!addToCalendar(context, e)) Toast.makeText(context, noCalendar, Toast.LENGTH_SHORT).show() }
+                        },
+                        destination = destinationReminder,
+                        destinationSet = destinationReminder != null && destinationReminder.key in activeReminders,
+                        onDestination = { destinationReminder?.let(toggle) },
+                    )
                 }
-            }
-            if (map != null) {
-                item(key = "map") {
-                    OutlinedButton(onClick = { showMap = true; onMapOpened() }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                        Icon(Icons.Default.Place, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.map))
-                    }
-                }
-            }
-            if (reminder != null) {
-                val active = reminder.key in activeReminders
-                item(key = "reminder") {
-                    ReminderButton(
-                        if (active) stringResource(R.string.reminder_set) else stringResource(R.string.remind_me, reminder.leadMinutes),
-                        active,
-                    ) { toggle(reminder) }
-                }
-            }
-            if (destinationReminder != null) {
-                val active = destinationReminder.key in activeReminders
-                item(key = "getoff") {
-                    ReminderButton(
-                        stringResource(if (active) R.string.get_off_alarm_set else R.string.get_off_alarm, destinationReminder.stationName),
-                        active,
-                    ) { toggle(destinationReminder) }
+                if (summary != null) {
+                    SummaryHeader(summary, live, actions)
+                } else {
+                    (d.legs.firstOrNull()?.first ?: d.title)?.let { DepartureHeader(it, actions) }
                 }
             }
             if (denied) {
@@ -214,7 +219,7 @@ fun DetailsSheet(
                         }
                     }
                 }
-                item(key = "h$li") { LegHeader(leg) }
+                if (d.departure == null || li > 0) item(key = "h$li") { LegHeader(leg) }
                 if (leg.mode == Mode.WALK) return@forEachIndexed
                 val shown = stops.ifEmpty { listOf(leg.from, leg.to).filter { it.planned != null } }
                 val color = lineColor(leg.line, leg.mode)
@@ -270,27 +275,150 @@ fun DetailsSheet(
                 }
             }
         }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
+      }
     }
 }
 
+/**
+ * The actions of the sheet's header, right-aligned: the map (when there is one), the reminder bell (outlined when off,
+ * filled and tinted when set) and ⋮ with Share, Add to calendar and the get-off alert for where a connection ends.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReminderButton(label: String, active: Boolean, onClick: () -> Unit) {
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
-        if (active) {
-            FilledTonalButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Default.Notifications, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(label)
+private fun HeaderActions(
+    hasMap: Boolean,
+    onMap: () -> Unit,
+    reminder: Reminder?,
+    reminderSet: Boolean,
+    onReminder: () -> Unit,
+    onShare: () -> Unit,
+    onCalendar: (() -> Unit)?,
+    destination: Reminder?,
+    destinationSet: Boolean,
+    onDestination: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (hasMap) {
+            Tip(stringResource(R.string.map)) {
+                IconButton(onClick = onMap) { Icon(AppIcons.Map, stringResource(R.string.map)) }
             }
-        } else {
-            OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Default.Notifications, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(label)
+        }
+        if (reminder != null) {
+            val label = if (reminderSet) stringResource(R.string.reminder_set) else stringResource(R.string.remind_me, reminder.leadMinutes)
+            Tip(label) {
+                IconButton(onClick = onReminder) {
+                    if (reminderSet) {
+                        Icon(Icons.Filled.Notifications, label, tint = MaterialTheme.colorScheme.primary)
+                    } else {
+                        Icon(Icons.Outlined.Notifications, label)
+                    }
+                }
+            }
+        }
+        var menu by remember { mutableStateOf(false) }
+        Box {
+            val more = stringResource(R.string.more_options)
+            Tip(more) {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, more) }
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.share)) },
+                    leadingIcon = { Icon(Icons.Default.Share, null) },
+                    onClick = { menu = false; onShare() },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.add_to_calendar)) },
+                    leadingIcon = { Icon(Icons.Default.DateRange, null) },
+                    enabled = onCalendar != null,
+                    onClick = { menu = false; onCalendar?.invoke() },
+                )
+                if (destination != null) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(if (destinationSet) R.string.get_off_remove else R.string.get_off_alarm, destination.stationName)) },
+                        leadingIcon = {
+                            Icon(
+                                if (destinationSet) Icons.Filled.Notifications else Icons.Outlined.Notifications, null,
+                                tint = if (destinationSet) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                            )
+                        },
+                        onClick = { menu = false; onDestination() },
+                    )
+                }
             }
         }
     }
 }
+
+/** An icon button with its label as a tooltip on long press. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Tip(label: String, content: @Composable () -> Unit) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) { content() }
+}
+
+/** A departure's header: line, destination (up to two lines), strike, then the actions. */
+@Composable
+private fun DepartureHeader(leg: Leg, actions: @Composable () -> Unit) {
+    Row(Modifier.padding(start = 24.dp, end = 8.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        LineBadge(leg.line, leg.mode)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                leg.direction,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() },
+            )
+            if (leg.strike != null || leg.cancelled || leg.wheelchair == true || leg.bikes == true) {
+                Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    leg.strike?.let { StrikeChip(it) }
+                    if (leg.cancelled) Text(stringResource(R.string.cancelled), color = StatusColors.late(), style = MaterialTheme.typography.labelLarge)
+                    AccessMarks(leg.wheelchair, leg.bikes, size = 18.dp)
+                }
+            }
+        }
+        actions()
+    }
+}
+
+/** A connection's header: "07:05 → 08:05", where from and to, duration and changes, then the actions. */
+@Composable
+private fun SummaryHeader(s: RideSummary, live: Boolean, actions: @Composable () -> Unit) {
+    Row(Modifier.padding(start = 24.dp, end = 8.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                s.departs?.let { TimeWithDelay(it, if (live) s.departsLive else null, cancelled = false, big = true) }
+                Text(" → ", style = MaterialTheme.typography.titleLarge)
+                s.arrives?.let { TimeWithDelay(it, if (live) s.arrivesLive else null, cancelled = false, big = true) }
+            }
+            Text(
+                s.from + " → " + s.to,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val parts = listOfNotNull(
+                s.duration?.let { durationText(it) },
+                if (s.changes == 0) stringResource(R.string.direct) else pluralStringResource(R.plurals.transfers, s.changes, s.changes),
+            )
+            Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        actions()
+    }
+}
+
+@Composable
+private fun durationText(p: DurationParts): String =
+    if (p.hours == 0L) stringResource(R.string.minutes_short, p.minutes.toInt())
+    else stringResource(R.string.hours_minutes, p.hours.toInt(), p.minutes.toString().padStart(2, '0'))
 
 @Composable
 private fun LegHeader(leg: Leg) {

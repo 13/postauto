@@ -115,7 +115,7 @@
     <string name="reminder_text">Departs at %1$s from %2$s</string>
     <string name="reminder_cancelled">The %1$s from %2$s is cancelled</string>
     <string name="remind_me">Remind me %1$d min before</string>
-    <string name="reminder_set">Reminder set – tap to remove</string>
+    <string name="reminder_set">Reminder set, tap to remove</string>
     <string name="reminder_no_permission">Notifications are turned off for postauto.</string>
     <string name="widget_config_title">What should the widget show?</string>
     <string name="widget_auto">Automatic</string>
@@ -185,12 +185,14 @@
     <string name="language_it" translatable="false">Italiano</string>
     <string name="language_en" translatable="false">English</string>
     <string name="get_off_alarm">Alert me before %1$s</string>
-    <string name="get_off_alarm_set">Alert before %1$s set – tap to remove</string>
     <string name="get_off_remove">Remove alert before %1$s</string>
     <string name="get_off_hint">Tap a stop to be alerted before you get off.</string>
     <string name="reminder_arrival_text">Arriving at %2$s at %1$s – get ready to get off</string>
     <string name="share">Share</string>
     <string name="add_to_calendar">Add to calendar</string>
+    <string name="more_options">More options</string>
+    <string name="reminder_set_for">Reminder set for %1$s</string>
+    <string name="reminder_removed">Reminder removed</string>
     <string name="no_calendar_app">No calendar app found.</string>
     <!-- iOS calendar permission prompt (Info.plist) -->
     <string name="calendar_reason" tools:ignore="UnusedResources">Adds your rides to your calendar.</string>

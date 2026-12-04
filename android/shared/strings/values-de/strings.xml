@@ -114,7 +114,7 @@
     <string name="reminder_text">Abfahrt um %1$s ab %2$s</string>
     <string name="reminder_cancelled">Die Fahrt um %1$s ab %2$s fällt aus</string>
     <string name="remind_me">%1$d Min. vorher erinnern</string>
-    <string name="reminder_set">Erinnerung aktiv – tippen zum Entfernen</string>
+    <string name="reminder_set">Erinnerung aktiv, tippen zum Entfernen</string>
     <string name="reminder_no_permission">Benachrichtigungen sind für postauto ausgeschaltet.</string>
     <string name="widget_config_title">Was soll das Widget zeigen?</string>
     <string name="widget_auto">Automatisch</string>
@@ -180,12 +180,14 @@
     <string name="licence_label">Lizenz</string>
     <string name="copied">Kopiert</string>
     <string name="get_off_alarm">Vor %1$s erinnern</string>
-    <string name="get_off_alarm_set">Erinnerung vor %1$s gesetzt – tippen zum Entfernen</string>
     <string name="get_off_remove">Erinnerung vor %1$s entfernen</string>
     <string name="get_off_hint">Tippe auf eine Haltestelle, um vor dem Aussteigen erinnert zu werden.</string>
     <string name="reminder_arrival_text">Ankunft in %2$s um %1$s – bereit machen zum Aussteigen</string>
     <string name="share">Teilen</string>
     <string name="add_to_calendar">Zum Kalender hinzufügen</string>
+    <string name="more_options">Weitere Optionen</string>
+    <string name="reminder_set_for">Erinnerung um %1$s gestellt</string>
+    <string name="reminder_removed">Erinnerung entfernt</string>
     <string name="no_calendar_app">Keine Kalender-App gefunden.</string>
     <string name="calendar_reason">Trägt deine Fahrten in deinen Kalender ein.</string>
     <string name="map">Karte</string>

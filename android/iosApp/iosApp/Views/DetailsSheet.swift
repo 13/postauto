@@ -14,6 +14,8 @@ struct DetailsSheet: View {
     /// The calendar entry being edited in the system's event editor.
     @State private var editing: CalendarEvent?
     @State private var showMap = false
+    /// "Reminder set for 16:12" / "Reminder removed", shown for a moment after the bell is tapped.
+    @State private var toast: String?
 
     private static let eventStore = EKEventStore()
 
@@ -26,12 +28,17 @@ struct DetailsSheet: View {
         let rideMap = Bridge.shared.rideMap(d: d)
         NavigationStack {
             List {
+                // The header with its actions: line and destination of a departure, or the connection's summary.
+                Section {
+                    header(shown: shown, words: words, event: event, hasMap: rideMap != nil)
+                }
                 if model.vm.remindersAvailable {
                     reminderSection()
                 }
                 ForEach(Array(shown.enumerated()), id: \.offset) { i, ls in
                     Section {
-                        legHeader(ls.leg)
+                        // A departure's only ride is the header.
+                        if d.departure == nil || i > 0 { legHeader(ls.leg) }
                         if ls.leg.mode != Mode.walk {
                             let stops = ls.stops.isEmpty ? [ls.leg.from, ls.leg.to].filter { $0.planned != nil } : ls.stops
                             let color = Color(argb: Bridge.shared.lineColor(line: ls.leg.line, mode: ls.leg.mode))
@@ -71,27 +78,19 @@ struct DetailsSheet: View {
             .listStyle(.insetGrouped)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItemGroup(placement: .topBarLeading) {
-                    ShareLink(item: Bridge.shared.shareText(d: d, words: words)) {
-                        Label(L("share"), systemImage: "square.and.arrow.up")
-                    }
-                    Button {
-                        if let event { Task { await addToCalendar(event) } }
-                    } label: {
-                        Label(L("add_to_calendar"), systemImage: "calendar.badge.plus")
-                    }
-                    .disabled(event == nil)
-                    if rideMap != nil {
-                        Button {
-                            showMap = true
-                            // A departure's way along the streets is fetched now (shared view model).
-                            model.vm.mapOpened()
-                        } label: {
-                            Label(L("map"), systemImage: "map")
-                        }
-                    }
-                }
                 ToolbarItem(placement: .confirmationAction) { Button(L("ok")) { model.vm.hideDetails() } }
+            }
+            .overlay(alignment: .bottom) {
+                if let toast {
+                    Text(toast)
+                        .font(.subheadline)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(.regularMaterial, in: Capsule())
+                        .padding(.bottom, 24)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
             }
             .confirmationDialog(
                 alarmChoice?.stationName ?? "",
@@ -176,32 +175,109 @@ struct DetailsSheet: View {
         RideWords(platform: L("platform"), track: L("track"), transfer: L("transfer"), walk: L("walk"), cancelled: L("cancelled"))
     }
 
-    /// The departure reminder, the get-off alarm for where a connection ends, and for a departure the hint that
-    /// tapping a stop sets one.
+    /// Under the header: notifications being off, and for a departure the quiet hint that tapping a stop sets a
+    /// get-off alert (the reminder itself is the header's bell).
     @ViewBuilder private func reminderSection() -> some View {
-        let r = model.vm.reminderFor(d: d)
-        let destination = model.vm.destinationReminderFor(d: d)
         let hint = d.departure != nil && !d.loading
-        if r != nil || destination != nil || hint || denied {
-            Section {
-                if let r {
-                    let active = model.reminders.contains(r.key)
-                    Button { toggle(r) } label: {
-                        Label(active ? L("reminder_set") : L("remind_me", Int64(r.leadMinutes)), systemImage: active ? "bell.fill" : "bell")
+        if hint || denied {
+            VStack(alignment: .leading, spacing: 4) {
+                if denied { Text(L("reminder_no_permission")).foregroundStyle(Color.late) }
+                if hint { Text(L("get_off_hint")).foregroundStyle(.secondary) }
+            }
+            .font(.footnote)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+        }
+    }
+
+    /// The header: a departure's line, destination (up to two lines) and strike chip, or a connection's times, ends,
+    /// duration and changes; then Map (when there is one), the reminder bell and ⋮ with Share, Add to calendar and the
+    /// get-off alert for where a connection ends.
+    @ViewBuilder private func header(shown: [LegStops], words: RideWords, event: CalendarEvent?, hasMap: Bool) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            if let summary = Bridge.shared.rideSummary(d: d) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        if let t = summary.departs { TimeColumn(planned: t, estimated: model.live ? summary.departsLive : nil, cancelled: false) }
+                        Text("→").font(.title3)
+                        if let t = summary.arrives { TimeColumn(planned: t, estimated: model.live ? summary.arrivesLive : nil, cancelled: false) }
                     }
+                    Text(summary.from + " → " + summary.to).font(.subheadline).lineLimit(2)
+                    Text(
+                        [summary.duration.map { $0.hours == 0 ? L("minutes_short", $0.minutes) : L("hours_minutes", $0.hours, String(format: "%02lld", $0.minutes)) },
+                         Texts.transfers(Int32(summary.changes))].compactMap { $0 }.joined(separator: " · ")
+                    )
+                    .font(.caption).foregroundStyle(.secondary)
                 }
-                if let destination {
-                    let active = model.reminders.contains(destination.key)
-                    Button { toggle(destination) } label: {
-                        Label(L(active ? "get_off_alarm_set" : "get_off_alarm", destination.stationName), systemImage: active ? "bell.fill" : "bell")
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+            } else if let leg = shown.first?.leg {
+                LineBadge(line: leg.line, mode: leg.mode)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(leg.direction).font(.headline).lineLimit(2).accessibilityAddTraits(.isHeader)
+                    HStack(spacing: 6) {
+                        if let strike = leg.strike { StrikeChip(status: strike) }
+                        if leg.cancelled { Text(L("cancelled")).font(.subheadline.weight(.bold)).foregroundStyle(Color.late) }
+                        AccessMarks(wheelchair: leg.wheelchair, bikes: leg.bikes, font: .subheadline)
                     }
-                }
-            } footer: {
-                VStack(alignment: .leading, spacing: 4) {
-                    if denied { Text(L("reminder_no_permission")).foregroundStyle(Color.late) }
-                    if hint { Text(L("get_off_hint")) }
                 }
             }
+            Spacer(minLength: 4)
+            if hasMap {
+                Button {
+                    showMap = true
+                    // A departure's way along the streets is fetched now (shared view model).
+                    model.vm.mapOpened()
+                } label: {
+                    Image(systemName: "map").frame(width: 44, height: 44)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(L("map"))
+                .help(L("map"))
+            }
+            if model.vm.remindersAvailable, let r = model.vm.reminderFor(d: d) {
+                let active = model.reminders.contains(r.key)
+                let label = active ? L("reminder_set") : L("remind_me", Int64(r.leadMinutes))
+                Button { toggle(r) } label: {
+                    Image(systemName: active ? "bell.fill" : "bell")
+                        .foregroundStyle(active ? Color.accentColor : Color.primary)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(label)
+                .help(label)
+            }
+            Menu {
+                ShareLink(item: Bridge.shared.shareText(d: d, words: words)) {
+                    Label(L("share"), systemImage: "square.and.arrow.up")
+                }
+                Button {
+                    if let event { Task { await addToCalendar(event) } }
+                } label: {
+                    Label(L("add_to_calendar"), systemImage: "calendar.badge.plus")
+                }
+                .disabled(event == nil)
+                if model.vm.remindersAvailable, let destination = model.vm.destinationReminderFor(d: d) {
+                    let active = model.reminders.contains(destination.key)
+                    Button { toggle(destination) } label: {
+                        Label(L(active ? "get_off_remove" : "get_off_alarm", destination.stationName), systemImage: active ? "bell.fill" : "bell")
+                    }
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle").frame(width: 44, height: 44)
+            }
+            .accessibilityLabel(L("more_options"))
+        }
+    }
+
+    /// "Reminder set for 16:12" / "Reminder removed" for two seconds.
+    private func announce(_ r: Reminder, set: Bool) {
+        let text = set ? L("reminder_set_for", Bridge.shared.reminderTime(r: r)) : L("reminder_removed")
+        withAnimation { toast = text }
+        UIAccessibility.post(notification: .announcement, argument: text)
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            withAnimation { if toast == text { toast = nil } }
         }
     }
 
@@ -209,6 +285,7 @@ struct DetailsSheet: View {
     private func toggle(_ r: Reminder) {
         if model.reminders.contains(r.key) {
             model.vm.toggleReminder(r: r)
+            announce(r, set: false)
         } else {
             Task { await askThenSet(r) }
         }
@@ -224,7 +301,10 @@ struct DetailsSheet: View {
         let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
         IosApp.shared.notificationPermissionChanged()
         denied = !granted
-        if granted { model.vm.toggleReminder(r: r) }
+        if granted {
+            model.vm.toggleReminder(r: r)
+            announce(r, set: true)
+        }
     }
 }
 

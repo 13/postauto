@@ -144,4 +144,24 @@ class RideTextTest {
         assertNull(arrivalReminder(d, 1, walk.to, now = t(7, 0)))
         assertNull(arrivalReminder(d, 5, bus.to, now = t(7, 0)))
     }
+
+    @Test fun summaryOfAConnection() {
+        val s = assertNotNull(rideSummary(details(Connection(listOf(train, walk, bus)))))
+        assertEquals("Bozen, Bahnhof" to "Meran, Bahnhof", s.from to s.to)
+        assertEquals(t(7, 5) to t(7, 7), s.departs to s.departsLive)
+        assertEquals(t(8, 5), s.arrives)
+        assertNull(s.arrivesLive)
+        assertEquals(DurationParts(1, 0), s.duration)
+        assertEquals(1, s.changes, "the walk is no change")
+        assertEquals(0, rideSummary(details(Connection(listOf(bus))))!!.changes)
+        // A departure has none: its header is the line.
+        val dep = Departure(t(7, 47), null, "211", Mode.BUS, "Meran, Bahnhof", stationId = "it:1:3")
+        assertNull(rideSummary(Details(bus, dep, listOf(bus to emptyList()), loading = false)))
+    }
+
+    @Test fun reminderRingsLeadMinutesBeforeTheLiveTime() {
+        val r = Reminder("it:1:3", "Lana, Post", "211", Mode.BUS, "Meran", t(7, 47), leadMinutes = 5)
+        assertEquals(t(7, 42), reminderTime(r))
+        assertEquals(t(7, 45), reminderTime(r.copy(estimate = t(7, 50))))
+    }
 }

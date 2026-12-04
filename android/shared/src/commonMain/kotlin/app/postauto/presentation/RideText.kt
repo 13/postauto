@@ -35,6 +35,45 @@ data class CalendarEvent(
 fun Details.shownLegs(): List<Pair<Leg, List<StopTime>>> =
     legs.ifEmpty { listOfNotNull(title?.let { it to emptyList() }) }
 
+/**
+ * The head of a connection's details sheet: where it starts ([from], at [departs], live [departsLive]) and ends
+ * ([to], [arrives], [arrivesLive]), how long it takes ([duration], timetable times) and how often one changes.
+ */
+data class RideSummary(
+    val from: String,
+    val to: String,
+    val departs: LocalDateTime?,
+    val departsLive: LocalDateTime?,
+    val arrives: LocalDateTime?,
+    val arrivesLive: LocalDateTime?,
+    val duration: DurationParts?,
+    val changes: Int,
+)
+
+/** The summary of a connection's sheet; null for a departure (its header is the line and destination). */
+fun rideSummary(d: Details): RideSummary? {
+    if (d.departure != null) return null
+    val rides = d.rides().ifEmpty { return null }
+    val first = rides.first()
+    val last = rides.last()
+    val arr = last.to
+    val departs = first.from.depPlanned ?: first.from.arrPlanned
+    val arrives = arr?.let { it.arrPlanned ?: it.depPlanned }
+    return RideSummary(
+        first.from.name,
+        arr?.name ?: last.leg.direction,
+        departs,
+        first.from.depEstimated ?: first.from.arrEstimated,
+        arrives,
+        arr?.let { it.arrEstimated ?: it.depEstimated },
+        if (departs != null && arrives != null) between(departs, arrives).parts() else null,
+        (rides.count { it.leg.mode != Mode.WALK } - 1).coerceAtLeast(0),
+    )
+}
+
+/** When the reminder [r] will ring: [Reminder.leadMinutes] before the departure (its last live time, else planned). */
+fun reminderTime(r: Reminder): LocalDateTime = (r.estimate ?: r.planned).plusMinutes(-r.leadMinutes.toLong())
+
 /** Where a ride starts and ends: the leg's own ends, else the ends of its stop list (a departure's final stop). */
 private class Ride(val leg: Leg, val from: StopTime, val to: StopTime?)
 

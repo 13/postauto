@@ -116,7 +116,7 @@
     <string name="reminder_text">Parte alle %1$s da %2$s</string>
     <string name="reminder_cancelled">La corsa delle %1$s da %2$s è soppressa</string>
     <string name="remind_me">Avvisami %1$d min prima</string>
-    <string name="reminder_set">Promemoria attivo – tocca per rimuoverlo</string>
+    <string name="reminder_set">Promemoria attivo, tocca per rimuoverlo</string>
     <string name="reminder_no_permission">Le notifiche di postauto sono disattivate.</string>
     <string name="widget_config_title">Cosa deve mostrare il widget?</string>
     <string name="widget_auto">Automatico</string>
@@ -183,12 +183,14 @@
     <string name="licence_label">Licenza</string>
     <string name="copied">Copiato</string>
     <string name="get_off_alarm">Avvisami prima di %1$s</string>
-    <string name="get_off_alarm_set">Avviso prima di %1$s attivo – tocca per rimuovere</string>
     <string name="get_off_remove">Rimuovi avviso prima di %1$s</string>
     <string name="get_off_hint">Tocca una fermata per essere avvisato prima di scendere.</string>
     <string name="reminder_arrival_text">Arrivo a %2$s alle %1$s – preparati a scendere</string>
     <string name="share">Condividi</string>
     <string name="add_to_calendar">Aggiungi al calendario</string>
+    <string name="more_options">Altre opzioni</string>
+    <string name="reminder_set_for">Promemoria impostato per le %1$s</string>
+    <string name="reminder_removed">Promemoria rimosso</string>
     <string name="no_calendar_app">Nessuna app calendario trovata.</string>
     <string name="calendar_reason">Aggiunge i tuoi viaggi al calendario.</string>
     <string name="map">Mappa</string>

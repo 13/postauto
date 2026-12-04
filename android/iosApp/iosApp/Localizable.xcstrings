@@ -1255,29 +1255,6 @@
         }
       }
     },
-    "get_off_alarm_set" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erinnerung vor %1$@ gesetzt – tippen zum Entfernen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alert before %1$@ set – tap to remove"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Avviso prima di %1$@ attivo – tocca per rimuovere"
-          }
-        }
-      }
-    },
     "get_off_hint" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2161,6 +2138,29 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$lld min"
+          }
+        }
+      }
+    },
+    "more_options" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weitere Optionen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More options"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Altre opzioni"
           }
         }
       }
@@ -3426,25 +3426,71 @@
         }
       }
     },
+    "reminder_removed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erinnerung entfernt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reminder removed"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Promemoria rimosso"
+          }
+        }
+      }
+    },
     "reminder_set" : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Erinnerung aktiv – tippen zum Entfernen"
+            "value" : "Erinnerung aktiv, tippen zum Entfernen"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reminder set – tap to remove"
+            "value" : "Reminder set, tap to remove"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Promemoria attivo – tocca per rimuoverlo"
+            "value" : "Promemoria attivo, tocca per rimuoverlo"
+          }
+        }
+      }
+    },
+    "reminder_set_for" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erinnerung um %1$@ gestellt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reminder set for %1$@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Promemoria impostato per le %1$@"
           }
         }
       }

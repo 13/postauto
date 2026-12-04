@@ -93,6 +93,12 @@ object Bridge {
     fun mapCard(d: Details, map: RideMap, hidden: Set<String>, selection: MapSelection?, notices: List<Notice>): MapCard? =
         app.postauto.presentation.mapCard(d, map.copy(others = map.othersShown(hidden)), selection, notices)
 
+    /** A connection's summary for the sheet's header; nil for a departure. */
+    fun rideSummary(d: Details): RideSummary? = app.postauto.presentation.rideSummary(d)
+
+    /** "16:12": when reminder [r] rings ("Reminder set for 16:12"). */
+    fun reminderTime(r: app.postauto.data.Reminder): String = app.postauto.presentation.reminderTime(r).hm()
+
     fun stopSelection(key: String): MapSelection = MapSelection.Stop(key)
 
     fun vehicleSelection(key: String): MapSelection = MapSelection.Vehicle(key)
