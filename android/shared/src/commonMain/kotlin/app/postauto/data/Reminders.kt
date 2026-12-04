@@ -97,6 +97,20 @@ class Reminders(private val sp: Settings, private val repo: Repository, val alar
 
     fun find(key: String): Reminder? = load().firstOrNull { it.key == key }
 
+    fun all(): List<Reminder> = load()
+
+    /**
+     * The app saw a newer live time for reminder [key] (iOS: on the board on screen, for its Live Activity). Only the
+     * stored [Reminder.estimate] changes; the alarm is not moved. True if it changed.
+     */
+    fun noteEstimate(key: String, at: LocalDateTime): Boolean {
+        val list = load()
+        val r = list.firstOrNull { it.key == key } ?: return false
+        if (r.estimate == at) return false
+        save(list.map { if (it.key == key) it.copy(estimate = at) else it })
+        return true
+    }
+
     fun add(r: Reminder) {
         save(load().filter { it.key != r.key } + r)
         // Decide right away (planned or last known live time; the first check fetches live data).

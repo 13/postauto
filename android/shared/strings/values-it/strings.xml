@@ -207,4 +207,7 @@
     <string name="data">Dati</string>
     <string name="send_debug_log">Invia log di debug</string>
     <string name="send_debug_log_body">Gli ultimi eventi dell’app per una segnalazione: versioni ed errori, mai le tue fermate, i preferiti o la tua posizione.</string>
+    <!-- iOS widget and Live Activity -->
+    <string name="ios_widget_open_app">Apri postauto per aggiornare</string>
+    <string name="ride_departed">Partito</string>
 </resources>

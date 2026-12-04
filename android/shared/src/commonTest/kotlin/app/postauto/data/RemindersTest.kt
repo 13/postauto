@@ -57,6 +57,18 @@ class RemindersTest {
     private val dep = nowLocal().truncatedToMinutes().plusMinutes(60)
     private val r = Reminder("it:1:10", "Dorf Tirol, Busbahnhof", "221", Mode.BUS, "Meran", dep)
 
+    @Test fun noteEstimateStoresTheLiveTimeWithoutMovingTheAlarm() {
+        val list = reminders()
+        list.add(r)
+        val alarm = alarms.scheduled[r.key]
+        assertTrue(list.noteEstimate(r.key, dep.plusMinutes(4)))
+        assertFalse(list.noteEstimate(r.key, dep.plusMinutes(4)), "same time again: no change")
+        assertFalse(list.noteEstimate("other", dep), "unknown key")
+        assertEquals(dep.plusMinutes(4), list.find(r.key)?.estimate)
+        assertEquals(listOf(r.key), list.all().map { it.key })
+        assertEquals(alarm, alarms.scheduled[r.key])
+    }
+
     @Test fun addSchedulesCheckTenMinutesBeforeReminderTime() {
         reminders().add(r)
         assertEquals(dep.plusMinutes(-15), alarms.scheduled[r.key])

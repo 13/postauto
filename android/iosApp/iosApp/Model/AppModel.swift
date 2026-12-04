@@ -38,13 +38,15 @@ final class AppModel {
             vm.watchState { [weak self] v in self?.onMain { $0.state = v } },
             vm.watchScreen { [weak self] v in self?.onMain { $0.screen = v } },
             vm.watchDetails { [weak self] v in self?.onMain { $0.details = v } },
-            vm.watchNow { [weak self] v in self?.onMain { $0.now = v } },
+            // The tick also ends the Live Activity of a ride whose bus has left.
+            vm.watchNow { [weak self] v in self?.onMain { $0.now = v; RideActivities.sync() } },
             // Quick actions follow the favourites (the first value comes at once, so also at launch).
             vm.watchFavorites { [weak self] v in self?.onMain { $0.favorites = v; QuickActions.update(v) } },
             vm.watchRecents { [weak self] v in self?.onMain { $0.recents = v } },
             vm.watchNearby { [weak self] v in self?.onMain { $0.nearby = v } },
             vm.watchHere { [weak self] v in self?.onMain { $0.here = v } },
-            vm.watchReminders { [weak self] v in self?.onMain { $0.reminders = v } },
+            // A reminder set or removed starts or ends its ride's Live Activity.
+            vm.watchReminders { [weak self] v in self?.onMain { $0.reminders = v; RideActivities.sync() } },
             vm.watchDataStatus { [weak self] v in self?.onMain { $0.dataStatus = v } },
             vm.watchDataProgress { [weak self] v in self?.onMain { $0.dataProgress = v } },
             vm.watchDataError { [weak self] v in self?.onMain { $0.dataError = v } },

@@ -11,6 +11,9 @@ struct PostautoApp: App {
 
     init() {
         UNUserNotificationCenter.current().delegate = Self.notifications
+        // Kotlin calls these on the main thread: the widget's data changed; a ride's live time changed.
+        IosApp.shared.widgetSink = { json in WidgetData.write(json) }
+        IosApp.shared.ridesChanged = { _ = Task { @MainActor in RideActivities.sync() } }
         IosApp.shared.start()
         // Background tasks must be registered before launch finishes.
         DisruptionRefresh.register()

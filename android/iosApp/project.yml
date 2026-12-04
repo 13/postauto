@@ -8,14 +8,22 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
+    # Shared by the app and its widget extension (an extension's versions must match the app's).
+    MARKETING_VERSION: "0.4.0"
+    CURRENT_PROJECT_VERSION: "4"
 targets:
   postauto:
     type: application
     platform: iOS
     sources:
       - path: iosApp # Swift sources and Localizable.xcstrings (generated from ../shared/strings)
+      - path: Common # App Group constants and the Live Activity attributes, also in the widget extension
       - path: ../shared/bundled/stations.tsv # stop names, shared with Android
         buildPhase: resources
+    dependencies:
+      - target: PostautoWidgets # embedded in the app (PlugIns)
+    entitlements:
+      path: Entitlements/postauto.entitlements # App Group shared with the widget
     info:
       path: iosApp/Info.plist
       properties:
@@ -29,11 +37,10 @@ targets:
         CADisableMinimumFrameDurationOnPhone: true
         UIBackgroundModes: [fetch] # background app refresh: disruption alerts (DisruptionRefresh.swift)
         BGTaskSchedulerPermittedIdentifiers: [app.postauto.disruptions]
+        NSSupportsLiveActivities: true # rides with a reminder (RideActivities.swift)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.postauto
-        MARKETING_VERSION: "0.4.0"
-        CURRENT_PROJECT_VERSION: "4"
         TARGETED_DEVICE_FAMILY: "1"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         FRAMEWORK_SEARCH_PATHS: $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
@@ -56,3 +63,27 @@ targets:
             k=${kv%%:*}; v=${kv#*:}
             /usr/libexec/PlistBuddy -c "Set :$k $v" "$plist" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :$k string $v" "$plist"
           done
+  # Home-screen widget and the Live Activity views. Does not link the Kotlin framework: it reads the JSON the app
+  # writes into the App Group container (Widgets/Snapshot.swift).
+  PostautoWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+      - path: Common
+      - path: iosApp/Localizable.xcstrings # the app's catalog (one text source); the widget uses a few of its keys
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: postauto
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, de, it]
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Entitlements/PostautoWidgets.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.postauto.widgets
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES

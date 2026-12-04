@@ -210,4 +210,7 @@
     <string name="data">Data</string>
     <string name="send_debug_log">Send debug log</string>
     <string name="send_debug_log_body">Recent app events for a bug report: versions and errors, never your stops, favorites or location.</string>
+    <!-- iOS widget and Live Activity -->
+    <string name="ios_widget_open_app" tools:ignore="UnusedResources">Open postauto to update</string>
+    <string name="ride_departed" tools:ignore="UnusedResources">Departed</string>
 </resources>

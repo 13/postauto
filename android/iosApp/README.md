@@ -14,6 +14,10 @@ journey planner, favourites and reminder planning all live there. Swift only dra
 | `iosApp/Model/Locator.swift` | One CoreLocation fix → `vm.locate(lat:lon:pickFor:)` |
 | `iosApp/Model/Texts.swift` | Words for the shared values (countdown, durations, day names) via `L("key")` |
 | `iosApp/Views/*` | Home, stop picker, details sheet, settings, time picker, rows |
+| `iosApp/Model/HomeWidgets.swift` | Writes the widget's JSON (built in Kotlin) to the App Group; starts/updates/ends Live Activities |
+| `Widgets/*` | Widget extension (does **not** link the Kotlin framework): departures widget, Live Activity views |
+| `Common/*` | In both targets: App Group id, `RideAttributes` (the Live Activity's data) |
+| `Entitlements/*` | App Group `group.app.postauto` for the app and the widget extension |
 | `iosApp/Localizable.xcstrings`, `InfoPlist.xcstrings` | **Generated** from `../shared/strings` by `./gradlew :shared:generateIosStrings` — edit the XML there (a buildSrc test fails when they are out of date) |
 | `project.yml` | XcodeGen project (the `.xcodeproj` is generated, not committed) |
 
@@ -58,4 +62,44 @@ journey planner, favourites and reminder planning all live there. Swift only dra
   after the app was swiped away or with Background App Refresh off). Android checks hourly with WorkManager.
   Debug a run in Xcode: pause, then `e -l objc -- (void)[[BGTaskScheduler sharedScheduler]
   _simulateLaunchForTaskWithIdentifier:@"app.postauto.disruptions"]`.
-- No home-screen widget.
+- **Home-screen widget**: shows the first favourite (or the last search), like Android's automatic choice, but is
+  not configurable and does not fetch by itself: the app writes its data (launch, return to the foreground,
+  favourites change, and whenever the board on screen is that favourite). Between, it counts down from what it has
+  and asks to open the app when the rows ran out or the data is over 6 hours old.
+- **Live Activity** (iOS only): a ride with a departure reminder shows on the lock screen and in the Dynamic Island.
+  Its time follows live data only while the app is open (no push server).
+
+## First build checklist: widget and Live Activity
+
+Written on Linux and never compiled (like the rest of the Swift). On the Mac:
+
+1. `xcodegen` again: the project now has a second target, **PostautoWidgets** (app extension, embedded in the app).
+2. *Signing & Capabilities*: set your team for **both** targets (`postauto` and `PostautoWidgets`).
+3. App Group: register `group.app.postauto` in the developer account and enable *App Groups* with it on **both**
+   App IDs (`app.postauto` and `app.postauto.widgets`); automatic signing usually does this from
+   `Entitlements/*.entitlements`. With a different bundle id prefix, change the group in both entitlements files
+   and in `Common/AppGroup.swift`.
+4. Push Notifications are **not** needed: Live Activities are started and updated by the app only.
+5. Widget: run the app once (it writes the snapshot), set a favourite, then add the *postauto* widget (small and
+   medium) on the home screen. Check: rows drop off as buses leave, minutes count down, the footer says
+   "Live · hh:mm" or "Offline timetable", and with no favourite it says to search a stop. Debug the extension with
+   the *PostautoWidgets* scheme (Xcode asks which app hosts it: choose the home screen).
+6. Live Activity: open a departure at least 6 minutes away, tap "Remind me" → the activity appears on the lock
+   screen and in the Dynamic Island (iPhone 14 Pro or later, or the simulator). Pull to refresh the board with a
+   delayed bus → the countdown and "+n" follow. Removing the reminder ends it; a minute after departure it says
+   "Departed" and goes away the next time the app is opened. Settings → postauto → Live Activities off: nothing
+   starts.
+7. German and Italian: the widget uses the app's `Localizable.xcstrings` (in both targets), so it follows the
+   phone's language too.
+
+Not verified (most likely to need a fix on the first build):
+- `Kotlin` names as Swift sees them: `IosApp.shared.widgetSink` / `ridesChanged` (Kotlin function-type
+  properties → Swift closures), `IosApp.shared.rideActivities()` → `[RideActivity]`, `RideActivity.color`
+  (`Int64`) and `delayMinutes` (`Int32`).
+- `Localizable.xcstrings` in two targets: if Xcode complains, keep it in the app and add it to the extension's
+  *Copy Bundle Resources* by hand.
+- Live Activity layout in the Dynamic Island (the width of the `Text(timerInterval:)` countdown in the compact
+  trailing region) and the widget's row heights in the small family.
+- `Activity.activities` may still list an ended activity; `RideActivities.sync()` only updates/ends what it finds,
+  and remembers which reminders got one so a swiped-away activity is not started again.
+
