@@ -182,8 +182,10 @@ class RealtimeViewModelTest {
 
     private fun epoch(t: LocalDateTime) = t.toInstant(ZONE).epochSeconds
 
+    /** t1's bus at [stopId], a minute after t1's time there (A 10:00, B 10:10 …): a position that fits the trip. */
     private fun positions(stopId: String): String {
-        val now = epoch(nowLocal())
+        val n = stopId.split(':')[2].toInt()
+        val now = epoch(LocalDateTime(today, LocalTime(10, (n - 1) * 10 + 1)))
         return """
             {"header":{"gtfs_realtime_version":"2.0","timestamp":$now},"entity":[
               {"id":"v1","vehicle":{"trip":{"trip_id":"t1","route_id":"r","start_date":"$ymd"},

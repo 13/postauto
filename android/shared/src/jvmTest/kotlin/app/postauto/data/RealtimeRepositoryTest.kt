@@ -87,24 +87,27 @@ class RealtimeRepositoryTest {
 
     /**
      * Trip t1 (route r, line 221) runs daily A 10:00 → B 10:10 → C 10:20 → D 10:30; route r2 serves E → F;
-     * route r3 serves G → H (see [lateStart]).
+     * route r3 serves G → H (see [lateStart]); route r4 (line 500) runs I → J at 09:00 (t4a) and 10:00 (t4b).
      */
     private val gtfs: ByteArray = run {
         val ymdOf = { d: LocalDate -> d.basicIso() }
         val files = mapOf(
             "stops.txt" to "stop_id,stop_name,stop_lat,stop_lon\n" +
                 "it:1:1:0:1,A,46.1,11.1\nit:1:2:0:1,B,46.2,11.2\nit:1:3:0:1,C,46.3,11.3\nit:1:4:0:1,D,46.4,11.4\n" +
-                "it:1:5:0:1,E,46.5,11.5\nit:1:6:0:1,F,46.6,11.6\nit:1:7:0:1,G,46.7,11.7\nit:1:8:0:1,H,46.8,11.8",
-            "routes.txt" to "route_id,route_short_name,route_type\nr,221,3\nr2,300,3\nr3,400,3",
+                "it:1:5:0:1,E,46.5,11.5\nit:1:6:0:1,F,46.6,11.6\nit:1:7:0:1,G,46.7,11.7\nit:1:8:0:1,H,46.8,11.8" +
+                "\nit:1:9:0:1,I,46.9,11.9\nit:1:10:0:1,J,47.0,12.0",
+            "routes.txt" to "route_id,route_short_name,route_type\nr,221,3\nr2,300,3\nr3,400,3\nr4,500,3",
             "calendar.txt" to "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
                 "D,1,1,1,1,1,1,1,${ymdOf(today.minusDays(1))},${ymdOf(LocalDate(today.year + 1, today.month, 1))}",
-            "trips.txt" to "route_id,service_id,trip_id,trip_headsign,wheelchair_accessible,bikes_allowed\nr,D,t1,D,1,1\nr2,D,t2,F,2,\nr3,D,t3,H,,",
+            "trips.txt" to "route_id,service_id,trip_id,trip_headsign,wheelchair_accessible,bikes_allowed\nr,D,t1,D,1,1\nr2,D,t2,F,2,\nr3,D,t3,H,,\nr4,D,t4a,J,,\nr4,D,t4b,J,,",
             "stop_times.txt" to "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
                 "t1,10:00:00,10:00:00,it:1:1:0:1,1\nt1,10:10:00,10:10:00,it:1:2:0:1,2\n" +
                 "t1,10:20:00,10:20:00,it:1:3:0:1,3\nt1,10:30:00,10:30:00,it:1:4:0:1,4\n" +
                 "t2,11:00:00,11:00:00,it:1:5:0:1,1\nt2,11:30:00,11:30:00,it:1:6:0:1,2\n" +
                 "t3,${gtfsTime(lateMinute)},${gtfsTime(lateMinute)},it:1:7:0:1,1\n" +
-                "t3,${gtfsTime(lateMinute + 30)},${gtfsTime(lateMinute + 30)},it:1:8:0:1,2",
+                "t3,${gtfsTime(lateMinute + 30)},${gtfsTime(lateMinute + 30)},it:1:8:0:1,2\n" +
+                "t4a,09:00:00,09:00:00,it:1:9:0:1,1\nt4a,09:30:00,09:30:00,it:1:10:0:1,2\n" +
+                "t4b,10:00:00,10:00:00,it:1:9:0:1,1\nt4b,10:30:00,10:30:00,it:1:10:0:1,2",
         )
         ByteArrayOutputStream().also { bo ->
             ZipOutputStream(bo).use { z -> files.forEach { (n, b) -> z.putNextEntry(ZipEntry(n)); z.write((b + "\n").toByteArray()); z.closeEntry() } }
@@ -411,7 +414,8 @@ class RealtimeRepositoryTest {
     }
 
     @Test fun vehicleForDeparture() = runBlocking {
-        val now = epoch(nowLocal())
+        // A minute after t1 left A: the position fits t1's times.
+        val now = epoch(LocalDateTime(today, kotlinx.datetime.LocalTime(10, 1)))
         bodies["vehicle-positions"] = """
             {"header":{"gtfs_realtime_version":"2.0","timestamp":$now},"entity":[
               {"id":"v1","vehicle":{"trip":{"trip_id":"t1","route_id":"r","start_date":"$ymd"},
@@ -431,6 +435,34 @@ class RealtimeRepositoryTest {
         assertEquals(2, repo.vehicleFor(leg)?.stopsAway)
         // One download serves all three (20 s cache).
         assertEquals(1, requests["vehicle-positions"]!!.get())
+    }
+
+    // Regression (2026-12-04): some operators' vehicles carry the trip_id of the run one hour earlier. The bus of the
+    // 10:00 run (t4b) came as "t4a" (09:00), so the sheet showed no vehicle for a live departure.
+    @Test fun vehicleLabelledWithEarlierTripFoundForLiveDeparture() = runBlocking {
+        val now = epoch(LocalDateTime(today, kotlinx.datetime.LocalTime(10, 2)))
+        bodies["vehicle-positions"] = """
+            {"header":{"gtfs_realtime_version":"2.0","timestamp":$now},"entity":[
+              {"id":"488","vehicle":{"trip":{"trip_id":"t4a","route_id":"r4","direction_id":0,"start_date":"$ymd","schedule_relationship":"SCHEDULED"},
+                "vehicle":{"id":"488","label":"500"},"position":{"latitude":46.95,"longitude":11.95},
+                "stop_id":"it:1:10:0:1","current_status":"IN_TRANSIT_TO","timestamp":${now - 60}}}]}
+        """
+        val tenAtI = LocalDateTime(today, kotlinx.datetime.LocalTime(10, 0))
+        // A live departure (EFA, no timetable ref) of line 500 at I, 10:00.
+        val live = Departure(tenAtI, tenAtI.plusMinutes(1), "500", Mode.BUS, "J", stationId = "it:1:9", tracked = true)
+        val v = assertNotNull(repo.vehicleFor(live))
+        assertEquals("it:1:10", v.state.stationGid)
+        assertEquals(46.95, v.state.lat)
+        assertTrue(v.stopsAway <= 0) // already past I, heading for J
+        // At 09:00 the same label is t4a's own bus (correct feeds): not taken for t4b, whose times it does not fit.
+        repo.expireVehicleCache()
+        val nine = epoch(LocalDateTime(today, kotlinx.datetime.LocalTime(9, 2)))
+        bodies["vehicle-positions"] = """
+            {"header":{"gtfs_realtime_version":"2.0","timestamp":$nine},"entity":[
+              {"id":"488","vehicle":{"trip":{"trip_id":"t4a","route_id":"r4","start_date":"$ymd"},
+                "stop_id":"it:1:10:0:1","current_status":"IN_TRANSIT_TO","timestamp":$nine}}]}
+        """
+        assertNull(repo.vehicleFor(live))
     }
 
     @Test fun vehicleFailureCached() = runBlocking {

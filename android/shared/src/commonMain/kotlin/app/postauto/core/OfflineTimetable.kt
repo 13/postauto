@@ -248,6 +248,25 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
         if (!hasRealtimeIds) null
         else sql.query("SELECT short FROM route WHERE gid = ?", listOf(gid)) { it.str(0) }.firstOrNull()
 
+    /**
+     * GTFS trip_ids of the trips of the same route that leave the ride's boarding stop ([OfflineTripRef.fromSeq])
+     * exactly [shiftSeconds] earlier on the same service day: the labels a vehicle on this trip may wrongly carry in
+     * the vehicle feed (see [vehicleOn]). Empty in databases without ids.
+     */
+    fun shiftedTripGids(ref: OfflineTripRef, shiftSeconds: Int): List<String> {
+        if (!hasRealtimeIds) return emptyList()
+        val (station, dep, route) = sql.query(
+            "SELECT st.station, st.dep, t.route FROM st JOIN trip t ON t.id = st.trip WHERE st.trip = ${ref.trip} AND st.seq = ${ref.fromSeq}",
+        ) { r -> r.intOrNull(1)?.let { Triple(r.int(0), it, r.int(2)) } }.firstOrNull() ?: return emptyList()
+        val svc = calendar.active(ref.serviceDay)
+        if (svc.isEmpty()) return emptyList()
+        return sql.query(
+            """SELECT t.gid FROM st JOIN trip t ON t.id = st.trip
+               WHERE st.station = $station AND st.dep = ${dep - shiftSeconds} AND t.route = $route AND t.id != ${ref.trip}
+                 AND t.service IN (${inList(svc)})""",
+        ) { it.str(0) }.filterNotNull()
+    }
+
     /** Planned start of the trip at its first stop (departure, else arrival); null when the trip has no stops. */
     fun tripStart(ref: OfflineTripRef): LocalDateTime? =
         sql.query("SELECT dep, arr FROM st WHERE trip = ${ref.trip} ORDER BY seq LIMIT 1") { r -> r.intOrNull(0) ?: r.intOrNull(1) }

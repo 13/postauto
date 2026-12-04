@@ -85,6 +85,43 @@ class RealtimeTest {
         assertEquals(4, s?.seq)
     }
 
+    // Real shape (vehicle feed 2026-12-04 16:12, SASA line 1 in Meran): the bus driving trip 197.T0 (Bahnhof 16:17) came
+    // labelled "205.T0", the trip of the same route one hour earlier; nothing in the feed carried "197.T0".
+    @Test fun vehicleLabelledWithTripOneHourEarlierIsFound() {
+        val k = TripKey("197.T0.1-M01-26a-1.4.R", "1-M01-26a-1", day)
+        val sts = listOf(st(5, "it:22021:2259", 16, 8), st(7, "it:22021:2258", 16, 10), st(14, "it:22021:210", 16, 17))
+        val shiftedVp = VehiclePosition(
+            "205.T0.1-M01-26a-1.4.R", "1-M01-26a-1", day, "it:22021:2259:0:804", VehicleStatus.IN_TRANSIT_TO, t(16, 11), 46.67, 11.17,
+        )
+        val f = Feed(t(16, 12), listOf(shiftedVp))
+        // Strict trip_id matching alone finds nothing (the bug).
+        assertNull(vehicleOn(k, sts, f))
+        val s = assertNotNull(vehicleOn(k, sts, f, shifted = setOf("205.T0.1-M01-26a-1.4.R")))
+        assertEquals(5, s.seq)
+        assertEquals(46.67, s.lat)
+        assertEquals(3, stopsAway(14, s, sts)) // 5, 7 and 14 of the stations listed here
+    }
+
+    @Test fun vehicleMustFitTheTripsTimes() {
+        // On time at C (10:10): found; 45 min late or 35 min early at C: not this run.
+        assertNotNull(vehicleOn(key, stations, Feed(t(10, 12), listOf(vp(at = t(10, 10))))))
+        assertNull(vehicleOn(key, stations, Feed(t(10, 56), listOf(vp(at = t(10, 55))))))
+        assertNull(vehicleOn(key, stations, Feed(t(9, 36), listOf(vp(at = t(9, 35))))))
+    }
+
+    @Test fun bestFittingLabelWins() {
+        // Both labels in the feed: a bus waiting at A wears this trip's label (12 min after its 10:00), the bus at C
+        // wears the earlier trip's (2 min after this trip's 10:10). The one that fits this trip's times best wins.
+        val f = Feed(
+            t(10, 13),
+            listOf(vp(stop = "it:1:1:0:1", at = t(10, 12)), vp(trip = "T0", stop = "it:1:3:0:1", at = t(10, 12))),
+        )
+        assertEquals(3, vehicleOn(key, stations, f, shifted = setOf("T0"))?.seq)
+        // Correctly labelled feeds: the earlier trip's own bus (an hour ahead of this one's times) is not taken.
+        val g = Feed(t(9, 21), listOf(vp(trip = "T0", stop = "it:1:5:0:1", at = t(9, 20))))
+        assertNull(vehicleOn(key, stations, g, shifted = setOf("T0")))
+    }
+
     @Test fun stopsAwayCounts() {
         fun v(seq: Int, status: VehicleStatus) = VehicleState("g", seq, "n", status, t(10, 0), t(10, 0))
         assertEquals(3, stopsAway(5, v(2, VehicleStatus.STOPPED_AT), stations))

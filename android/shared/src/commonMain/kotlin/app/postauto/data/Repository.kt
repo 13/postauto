@@ -29,6 +29,8 @@ import io.ktor.client.HttpClient
 import okio.FileSystem
 import okio.IOException
 import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.offsetAt
+import kotlinx.datetime.toInstant
 import kotlin.jvm.JvmName
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -455,6 +457,12 @@ class Repository(
     /** A timetable trip run with its GTFS identity. */
     private class Resolved(val ref: OfflineTripRef, val key: TripKey)
 
+    /** The trip ids a vehicle on this trip may carry instead of its own, one hour (or the UTC offset) earlier (see [vehicleOn]). */
+    private fun OfflineTimetable.shiftedLabels(r: Resolved, planned: LocalDateTime?): Set<String> {
+        val offset = planned?.let { ZONE.offsetAt(it.toInstant(ZONE)).totalSeconds } ?: 3600
+        return setOf(3600, offset).filter { it > 0 }.flatMap { shiftedTripGids(r.ref, it) }.toSet()
+    }
+
     /** The ride's timetable trip ([ref], else strictly looked up by station, line and time) and its GTFS ids; null without ids. */
     private fun OfflineTimetable.resolve(ref: OfflineTripRef?, stationId: String?, line: String?, mode: Mode, planned: LocalDateTime?): Resolved? {
         if (!hasRealtimeIds || mode == Mode.WALK) return null
@@ -504,14 +512,14 @@ class Repository(
     suspend fun vehicleFor(leg: Leg): VehicleView? =
         vehicleFor(leg.offlineRef, leg.from.stationId, leg.line, leg.mode, leg.from.depPlanned)
 
-    /** Where the vehicle of this ride is: exact trip + route + service day match only. Null on any failure. */
+    /** Where the vehicle of this ride is: its trip (or the shifted label, see [vehicleOn]) + route + service day. Null on any failure. */
     private suspend fun vehicleFor(ref: OfflineTripRef?, stationId: String?, line: String?, mode: Mode, planned: LocalDateTime?): VehicleView? {
         try {
-            val (r, stations) = withContext(IO) {
-                store.read { tt -> tt.resolve(ref, stationId, line, mode, planned)?.let { it to tt.tripStations(it.ref) } }
+            val (r, stations, shifted) = withContext(IO) {
+                store.read { tt -> tt.resolve(ref, stationId, line, mode, planned)?.let { Triple(it, tt.tripStations(it.ref), tt.shiftedLabels(it, planned)) } }
             } ?: return null
             val feed = vehicles() ?: return null
-            val v = vehicleOn(r.key, stations, feed) ?: return null
+            val v = vehicleOn(r.key, stations, feed, shifted) ?: return null
             return VehicleView(v, stopsAway(r.ref.fromSeq, v, stations))
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e

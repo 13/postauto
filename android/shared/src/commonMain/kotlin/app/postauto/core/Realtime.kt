@@ -3,6 +3,7 @@ package app.postauto.core
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlin.math.abs
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 
 /** Identity of one trip run: GTFS trip, route and the service day it started on. */
@@ -23,16 +24,52 @@ data class VehicleState(
 
 private val MAX_VEHICLE_AGE = 5.minutes
 
-/** The freshest position of this trip, resolved to one of its stations; null when stale or off the trip. */
-fun vehicleOn(key: TripKey, stations: List<TripStation>, feed: Feed<VehiclePosition>): VehicleState? {
-    val v = feed.items
-        .filter { it.tripId == key.tripId && it.routeId == key.routeId && it.startDate == key.serviceDay }
-        .maxByOrNull { it.at } ?: return null
-    if (between(v.at, feed.at) > MAX_VEHICLE_AGE) return null
-    val gid = v.stopId?.let(::stationOf) ?: return null
-    val s = stations.filter { it.stationGid == gid }
-        .minByOrNull { abs(between(it.planned, v.at).inWholeSeconds) } ?: return null
-    return VehicleState(gid, s.seq, s.name, v.status, v.at, feed.at, v.lat, v.lon)
+/**
+ * How far a vehicle may be ahead of ([EARLIEST_VEHICLE]) or behind ([LATEST_VEHICLE]) the trip's timetable at the stop
+ * it reports and still be taken for this trip. Narrower than an hour, so a vehicle labelled with a trip one hour off
+ * (see [vehicleOn]) never passes for the wrong run.
+ */
+private val EARLIEST_VEHICLE = 30.minutes
+private val LATEST_VEHICLE = 40.minutes
+
+/**
+ * The freshest position of this trip, resolved to one of its stations; null when stale, off the trip, or too far
+ * from the trip's timetable.
+ *
+ * Some operators' vehicles come labelled with the trip that runs exactly one hour (the UTC offset) earlier than the
+ * one they drive (seen on 2026-12-04 for SASA and others: the label's timetable lies 60 min + delay behind the
+ * vehicle). Such a vehicle is found through [shifted], the trip ids of the same route one hour earlier (see
+ * `OfflineTimetable.shiftedTripGids`); for both labels the vehicle must fit this trip's own times ([EARLIEST_VEHICLE],
+ * [LATEST_VEHICLE]), which also keeps out the bus an hour later that wears this trip's label.
+ */
+fun vehicleOn(key: TripKey, stations: List<TripStation>, feed: Feed<VehiclePosition>, shifted: Set<String> = emptySet()): VehicleState? {
+    return feed.items
+        .filter { (it.tripId == key.tripId || it.tripId in shifted) && it.routeId == key.routeId && it.startDate == key.serviceDay }
+        .groupBy { it.tripId }
+        .values
+        .mapNotNull { sameLabel ->
+            // Duplicates of one label: the newest report.
+            val v = sameLabel.maxBy { it.at }
+            if (between(v.at, feed.at) > MAX_VEHICLE_AGE) return@mapNotNull null
+            val gid = v.stopId?.let(::stationOf) ?: return@mapNotNull null
+            val s = stations.filter { it.stationGid == gid }
+                .minByOrNull { abs(between(it.planned, v.at).inWholeSeconds) } ?: return@mapNotNull null
+            val late = lateness(v, s, stations)
+            if (late < -EARLIEST_VEHICLE || late > LATEST_VEHICLE) return@mapNotNull null
+            late.absoluteValue to VehicleState(gid, s.seq, s.name, v.status, v.at, feed.at, v.lat, v.lon)
+        }
+        .minByOrNull { it.first }?.second
+}
+
+/**
+ * How far the vehicle is behind (positive) or ahead of (negative) the timetable: at its stop, against the stop's time;
+ * on the way to it, against the window from the previous stop's time to the stop's.
+ */
+private fun lateness(v: VehiclePosition, s: TripStation, stations: List<TripStation>): Duration {
+    val toStop = between(s.planned, v.at)
+    if (v.status == VehicleStatus.STOPPED_AT || toStop >= Duration.ZERO) return toStop
+    val prev = stations.filter { it.seq < s.seq }.maxByOrNull { it.seq } ?: return toStop
+    return between(prev.planned, v.at).coerceAtMost(Duration.ZERO)
 }
 
 /** Stations from the vehicle to the boarding stop; 0 or less means at or past it. */
