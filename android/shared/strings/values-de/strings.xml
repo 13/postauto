@@ -267,4 +267,35 @@
     <string name="update_failed_signature">Der Download ist nicht mit dem Schlüssel von postauto signiert und wurde gelöscht.</string>
     <string name="update_failed_permission">postauto darf keine Updates installieren.</string>
     <string name="update_failed_install">Android konnte das Update nicht installieren.</string>
+
+    <!-- Offline map (Android only: Settings → Data) -->
+    <string name="offline_map">Offline-Karte</string>
+    <string name="offline_map_body">Südtirol für die Fahrtkarte ohne Internet, etwa %1$d MB.</string>
+    <string name="offline_map_downloaded_label">Heruntergeladen</string>
+    <string name="offline_map_megabytes">%1$d MB</string>
+    <string name="offline_map_download">Herunterladen</string>
+    <string name="offline_map_pause">Pausieren</string>
+    <string name="offline_map_resume">Fortsetzen</string>
+    <string name="offline_map_update">Aktualisieren</string>
+    <string name="offline_map_delete">Löschen</string>
+    <string name="offline_map_delete_title">Offline-Karte löschen?</string>
+    <string name="offline_map_delete_body">Die Fahrtkarte braucht dann wieder Internet.</string>
+    <string name="offline_map_download_title">Offline-Karte herunterladen?</string>
+    <string name="offline_map_update_title">Offline-Karte aktualisieren?</string>
+    <string name="offline_map_download_body">Südtirol, etwa %1$d MB. Die Fahrtkarte funktioniert dann auch ohne Internet. Kartendaten von OpenFreeMap © OpenMapTiles © OpenStreetMap-Mitwirkende; etwa jede Woche gibt es eine neue Version.</string>
+    <string name="offline_map_metered_wait">Du bist im Mobilfunknetz. Der Download startet, sobald du im WLAN bist.</string>
+    <string name="offline_map_metered_now">Du bist im Mobilfunknetz: Das verbraucht etwa %1$d MB mobile Daten.</string>
+    <string name="offline_map_wifi_only">Nur über WLAN</string>
+    <string name="offline_map_downloading">Karte wird geladen…</string>
+    <string name="offline_map_updating">Karte wird aktualisiert…</string>
+    <string name="offline_map_waiting_wifi">Wartet auf WLAN…</string>
+    <string name="offline_map_waiting_network">Wartet auf ein Netz…</string>
+    <string name="offline_map_paused">Pausiert</string>
+    <string name="offline_map_error_connection">Keine Verbindung zum Kartenserver.</string>
+    <string name="offline_map_error_server">Der Kartenserver antwortet nicht richtig.</string>
+    <string name="offline_map_error_storage">Nicht genug freier Speicher.</string>
+    <string name="offline_map_error_other">Der Download ist fehlgeschlagen.</string>
+    <string name="offline_map_error_retrying">%1$s Neuer Versuch…</string>
+    <string name="offline_map_channel">Download der Offline-Karte</string>
+    <string name="offline_map_notification">Offline-Karte wird geladen…</string>
 </resources>
