@@ -549,6 +549,49 @@ class Repository(
     }
 
     /**
+     * The lines of the ride legs [rides] (with their shown stops) as GTFS route ids, for the map's "other vehicles of
+     * this line": one entry per line (legs of the same line and mode merged), see [OfflineTimetable.lineRouteGids].
+     * Lines without a route are left out; empty without a timetable with ids. Never throws.
+     */
+    suspend fun lineRoutes(rides: List<Pair<Leg, List<StopTime>>>): List<LineRoutes> = try {
+        withContext(IO) {
+            store.read { tt ->
+                rides.filter { (leg, _) -> leg.mode != Mode.WALK && !leg.line.isNullOrBlank() }
+                    .groupBy { (leg, _) -> leg.line!!.uppercase() to leg.mode }
+                    .mapNotNull { (_, same) ->
+                        val (leg, _) = same.first()
+                        val stations = same.flatMap { (l, stops) -> stops.mapNotNull { it.stationId } + listOfNotNull(l.from.stationId, l.to.stationId) }
+                        tt.lineRouteGids(leg.line!!, leg.mode, stations).takeIf { it.isNotEmpty() }?.let { LineRoutes(leg.line, leg.mode, it) }
+                    }
+            }.orEmpty()
+        }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w("realtime", "line routes failed: ${e::class.simpleName}: ${e.message}")
+        emptyList()
+    }
+
+    /**
+     * Every vehicle now on [lines] (all directions, see [lineVehicles]), from the shared vehicle download ([vehicles]);
+     * [own]: the rider's vehicles found by [vehicleFor], marked as such. Null offline or on any failure.
+     */
+    suspend fun lineVehicles(lines: List<LineRoutes>, own: Collection<VehicleState>): List<LineVehicles>? {
+        if (lines.isEmpty()) return null
+        try {
+            val feed = vehicles() ?: return null
+            val all = lines.flatMap { vehiclesOnRoutes(it.routeIds, feed) }
+            val destinations = withContext(IO) { store.read { tt -> tt.tripDestinations(all.map { it.tripId }) } }.orEmpty()
+            return lines.map { lineVehicles(it, feed, destinations, own) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("realtime", "line vehicles failed: ${e::class.simpleName}: ${e.message}")
+            return null
+        }
+    }
+
+    /**
      * Live arrival for a get-off alarm ([ReminderKind.ARRIVAL]): GTFS-RT's delay at the stop where the rider gets
      * off (exact trip match), else the delay EFA reports at the boarding stop, carried to the arrival (only
      * while EFA still lists the departure). Null when neither knows; throws on EFA failures.

@@ -79,6 +79,8 @@ fun DetailsSheet(
     arrivalReminderFor: ((Int, StopTime) -> Reminder?)? = null,
     /** The map was opened: a departure's way along the streets is fetched then. */
     onMapOpened: () -> Unit = {},
+    /** The map was closed: the line's other vehicles are no longer fetched. */
+    onMapClosed: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val words = rideWords()
@@ -104,7 +106,7 @@ fun DetailsSheet(
     val map = remember(d) { rideMap(d) }
     var showMap by remember { mutableStateOf(false) }
     if (showMap && map != null) {
-        RideMapDialog(map, stringResource(R.string.map)) { showMap = false }
+        RideMapDialog(map, stringResource(R.string.map)) { showMap = false; onMapClosed() }
     }
     // Always fully expanded: with a half-height stop the sheet sized itself to the first, short content (stops still
     // loading), opened fully expanded, then dropped to half when the stop list arrived and outgrew half the screen.

@@ -30,7 +30,7 @@ class RealtimeTest {
 
     @Test fun vehicleExactMatch() {
         val s = vehicleOn(key, stations, feed(vp()))
-        assertEquals(VehicleState("it:1:3", 3, "it:1:3", VehicleStatus.STOPPED_AT, t(10, 8), t(10, 9)), s)
+        assertEquals(VehicleState("it:1:3", 3, "it:1:3", VehicleStatus.STOPPED_AT, t(10, 8), t(10, 9), tripLabel = "T1"), s)
     }
 
     @Test fun vehicleFreshnessUsesFeedTime() {
@@ -174,5 +174,49 @@ class RealtimeTest {
         val byRoute = alert(routes = setOf("R1"))
         assertEquals(1, alertsFor(listOf(byRoute), null, setOf("R1"), t(10, 0)).size)
         assertTrue(alertsFor(listOf(byRoute), null, setOf("R2"), t(10, 0)).isEmpty())
+    }
+
+    // ---------------------------------------------------------------- every vehicle of a line (map)
+
+    private fun gps(
+        trip: String, route: String, at: LocalDateTime, id: String? = null, lat: Double? = 46.6, lon: Double? = 11.1,
+    ) = VehiclePosition(trip, route, day, "it:1:3:0:1", VehicleStatus.IN_TRANSIT_TO, at, lat, lon, id)
+
+    @Test fun vehiclesOnRoutesKeepsFreshPositionsOfTheLine() {
+        val f = Feed(
+            t(10, 10),
+            listOf(
+                gps("a", "R1", t(10, 9), id = "1"),
+                gps("b", "R1b", t(10, 5), id = "2"), // another variant of the line, exactly 5 min old: kept
+                gps("c", "R1", t(10, 4), id = "3"), // 6 min old: dropped
+                gps("d", "R9", t(10, 9), id = "4"), // another line
+                gps("e", "R1", t(10, 9), id = "5", lat = null, lon = null), // no GPS: cannot be drawn
+                gps("f", "R1", t(10, 7), id = "1"), // an older report of vehicle 1
+            ),
+        )
+        val v = vehiclesOnRoutes(setOf("R1", "R1b"), f)
+        assertEquals(listOf("a", "b"), v.map { it.tripId })
+        assertEquals(listOf("v:1", "v:2"), v.map { it.vehicleKey })
+        // Without a vehicle id, each trip label is one vehicle.
+        assertEquals("t:x", gps("x", "R1", t(10, 9)).vehicleKey)
+    }
+
+    @Test fun ownVehicleIsMarkedByIdElseLabel() {
+        val f = Feed(t(10, 10), listOf(gps("T0", "R1", t(10, 9), id = "7"), gps("T2", "R1", t(10, 9), id = "8"), gps("T3", "R1", t(10, 9))))
+        // The rider's bus came labelled with the trip an hour earlier (T0); it is vehicle 7.
+        val own = assertNotNull(vehicleOn(key, stations, Feed(t(10, 10), listOf(gps("T0", "R1", t(10, 9), id = "7").copy(startDate = day))), setOf("T0")))
+        assertEquals("T0", own.tripLabel)
+        assertEquals("7", own.vehicleId)
+        val line = lineVehicles(LineRoutes("1", Mode.BUS, setOf("R1")), f, mapOf("T0" to "Maria Himmelfahrt", "T2" to "Bahnhof"), listOf(own))
+        // Ordered by key: T3 (no id), vehicle 7, vehicle 8.
+        assertEquals(listOf("t:T3", "v:7", "v:8"), line.vehicles.map { it.key })
+        assertEquals(listOf(false, true, false), line.vehicles.map { it.own })
+        // Destination from the label's trip; unknown trips have none.
+        assertEquals(listOf(null, "Maria Himmelfahrt", "Bahnhof"), line.vehicles.map { it.destination })
+        assertEquals(t(10, 10), line.vehicles.first().feedAt)
+        // Without ids the trip label decides.
+        val noId = own.copy(vehicleId = null, tripLabel = "T3")
+        assertEquals(listOf(true, false, false), lineVehicles(LineRoutes("1", Mode.BUS, setOf("R1")), f, emptyMap(), listOf(noId)).vehicles.map { it.own })
+        assertTrue(lineVehicles(LineRoutes("1", Mode.BUS, setOf("R1")), f, emptyMap(), emptyList()).vehicles.none { it.own })
     }
 }

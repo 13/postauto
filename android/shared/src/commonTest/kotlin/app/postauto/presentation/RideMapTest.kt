@@ -2,11 +2,14 @@ package app.postauto.presentation
 
 import app.postauto.core.Departure
 import app.postauto.core.Leg
+import app.postauto.core.LineVehicle
+import app.postauto.core.LineVehicles
 import app.postauto.core.Mode
 import app.postauto.core.StopTime
 import app.postauto.core.VehicleState
 import app.postauto.core.VehicleStatus
 import app.postauto.data.VehicleView
+import app.postauto.core.plusSeconds
 import kotlinx.datetime.LocalDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -124,5 +127,38 @@ class RideMapTest {
         val elsewhere = listOf(47.0 to 12.0, 47.1 to 12.1)
         val m = assertNotNull(rideMap(connection(ride.copy(path = elsewhere) to listOf(a, c, d))))
         assertEquals(listOf(GeoPoint(46.50, 11.30), GeoPoint(46.52, 11.34), GeoPoint(46.54, 11.36)), m.lines.single().points)
+    }
+
+    // ---------------------------------------------------------------- the other vehicles of the line
+
+    private fun lv(key: String, lat: Double, dest: String?, ageS: Int, own: Boolean = false) =
+        LineVehicle(key, lat, 11.2, dest, t(7, 6).plusSeconds(-ageS.toLong()), t(7, 6), own)
+
+    @Test fun otherVehiclesOfTheLineWithoutTheOwnAndOutsideTheBounds() {
+        val lines = listOf(
+            LineVehicles("201", Mode.BUS, listOf(lv("v:1", 46.51, "D", 20, own = true), lv("v:2", 46.90, "A", 20), lv("v:3", 46.10, null, 150))),
+            LineVehicles("10A", Mode.BUS, emptyList()),
+        )
+        val plain = assertNotNull(rideMap(connection(ride to listOf(a, c, d))))
+        val m = assertNotNull(rideMap(connection(ride to listOf(a, c, d)).copy(lineVehicles = lines)))
+        // Far away vehicles do not widen the view: it still fits the ride.
+        assertEquals(plain.bounds, m.bounds)
+        assertEquals(listOf("v:2", "v:3"), m.others.map { it.key })
+        val far = m.others.first()
+        assertEquals(GeoPoint(46.90, 11.2), far.point)
+        assertEquals("201", far.line)
+        assertEquals("A", far.destination)
+        assertEquals(lineColorArgb("201", Mode.BUS), far.colorArgb)
+        assertEquals(20, far.ageSeconds)
+        assertFalse(far.ageInMinutes)
+        assertEquals(20, far.ageValue)
+        assertTrue(m.others[1].ageInMinutes)
+        assertEquals(2, m.others[1].ageValue)
+        assertNull(m.others[1].destination)
+        // The count includes the rider's own bus; a line with none says so.
+        assertEquals(listOf("201" to 3, "10A" to 0), m.lineCounts.map { it.line to it.count })
+        // Map closed or offline: nothing extra.
+        assertTrue(plain.others.isEmpty())
+        assertTrue(plain.lineCounts.isEmpty())
     }
 }

@@ -1,6 +1,7 @@
 package app.postauto.data
 
 import app.postauto.core.Leg
+import app.postauto.core.LineRoutes
 import app.postauto.core.Mode
 import app.postauto.core.StopTime
 import app.postauto.core.Departure
@@ -88,6 +89,8 @@ class RealtimeRepositoryTest {
     /**
      * Trip t1 (route r, line 221) runs daily A 10:00 → B 10:10 → C 10:20 → D 10:30; route r2 serves E → F;
      * route r3 serves G → H (see [lateStart]); route r4 (line 500) runs I → J at 09:00 (t4a) and 10:00 (t4b).
+     * Never running (service N), only for the line's routes: r5, line 221 too, D → A (t5) and the loop A → B → A
+     * (t7, headsign "Rundfahrt"); r6, another town's line 221, E → F (t6).
      */
     private val gtfs: ByteArray = run {
         val ymdOf = { d: LocalDate -> d.basicIso() }
@@ -96,10 +99,12 @@ class RealtimeRepositoryTest {
                 "it:1:1:0:1,A,46.1,11.1\nit:1:2:0:1,B,46.2,11.2\nit:1:3:0:1,C,46.3,11.3\nit:1:4:0:1,D,46.4,11.4\n" +
                 "it:1:5:0:1,E,46.5,11.5\nit:1:6:0:1,F,46.6,11.6\nit:1:7:0:1,G,46.7,11.7\nit:1:8:0:1,H,46.8,11.8" +
                 "\nit:1:9:0:1,I,46.9,11.9\nit:1:10:0:1,J,47.0,12.0",
-            "routes.txt" to "route_id,route_short_name,route_type\nr,221,3\nr2,300,3\nr3,400,3\nr4,500,3",
+            "routes.txt" to "route_id,route_short_name,route_type\nr,221,3\nr2,300,3\nr3,400,3\nr4,500,3\nr5,221,3\nr6,221,3",
             "calendar.txt" to "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
-                "D,1,1,1,1,1,1,1,${ymdOf(today.minusDays(1))},${ymdOf(LocalDate(today.year + 1, today.month, 1))}",
-            "trips.txt" to "route_id,service_id,trip_id,trip_headsign,wheelchair_accessible,bikes_allowed\nr,D,t1,D,1,1\nr2,D,t2,F,2,\nr3,D,t3,H,,\nr4,D,t4a,J,,\nr4,D,t4b,J,,",
+                "D,1,1,1,1,1,1,1,${ymdOf(today.minusDays(1))},${ymdOf(LocalDate(today.year + 1, today.month, 1))}\n" +
+                "N,0,0,0,0,0,0,0,${ymdOf(today.minusDays(1))},${ymdOf(LocalDate(today.year + 1, today.month, 1))}",
+            "trips.txt" to "route_id,service_id,trip_id,trip_headsign,wheelchair_accessible,bikes_allowed\nr,D,t1,D,1,1\nr2,D,t2,F,2,\nr3,D,t3,H,,\nr4,D,t4a,J,,\nr4,D,t4b,J,," +
+                "\nr5,N,t5,A,,\nr5,N,t7,Rundfahrt,,\nr6,N,t6,F,,",
             "stop_times.txt" to "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
                 "t1,10:00:00,10:00:00,it:1:1:0:1,1\nt1,10:10:00,10:10:00,it:1:2:0:1,2\n" +
                 "t1,10:20:00,10:20:00,it:1:3:0:1,3\nt1,10:30:00,10:30:00,it:1:4:0:1,4\n" +
@@ -107,7 +112,10 @@ class RealtimeRepositoryTest {
                 "t3,${gtfsTime(lateMinute)},${gtfsTime(lateMinute)},it:1:7:0:1,1\n" +
                 "t3,${gtfsTime(lateMinute + 30)},${gtfsTime(lateMinute + 30)},it:1:8:0:1,2\n" +
                 "t4a,09:00:00,09:00:00,it:1:9:0:1,1\nt4a,09:30:00,09:30:00,it:1:10:0:1,2\n" +
-                "t4b,10:00:00,10:00:00,it:1:9:0:1,1\nt4b,10:30:00,10:30:00,it:1:10:0:1,2",
+                "t4b,10:00:00,10:00:00,it:1:9:0:1,1\nt4b,10:30:00,10:30:00,it:1:10:0:1,2\n" +
+                "t5,12:00:00,12:00:00,it:1:4:0:1,1\nt5,12:30:00,12:30:00,it:1:1:0:1,2\n" +
+                "t7,13:00:00,13:00:00,it:1:1:0:1,1\nt7,13:10:00,13:10:00,it:1:2:0:1,2\nt7,13:20:00,13:20:00,it:1:1:0:1,3\n" +
+                "t6,12:00:00,12:00:00,it:1:5:0:1,1\nt6,12:30:00,12:30:00,it:1:6:0:1,2",
         )
         ByteArrayOutputStream().also { bo ->
             ZipOutputStream(bo).use { z -> files.forEach { (n, b) -> z.putNextEntry(ZipEntry(n)); z.write((b + "\n").toByteArray()); z.closeEntry() } }
@@ -606,5 +614,50 @@ class RealtimeRepositoryTest {
         val plain = repo.offlineDepartures("it:1:3", at)
         assertEquals(plain, repo.withBackupDelays(plain))
         assertNull(requests["trip-updates"])
+    }
+
+    // ---------------------------------------------------------------- every vehicle of the ride's lines (map)
+
+    private fun stop(id: String, name: String) = StopTime(id, name, null, null, at, null)
+
+    @Test fun lineRoutesAreTheLinesRoutesAroundTheRide() = runBlocking {
+        val ab = Leg("221", Mode.BUS, "D", stop("it:1:1", "A"), stop("it:1:2", "B"))
+        // Both directions and the loop variant of 221 serve A or B; the other town's 221 (r6, E → F) does not.
+        assertEquals(listOf(LineRoutes("221", Mode.BUS, setOf("r", "r5"))), repo.lineRoutes(listOf(ab to emptyList())))
+        // Over there, it is that town's line only.
+        val ef = Leg("221", Mode.BUS, "F", stop("it:1:5", "E"), stop("it:1:6", "F"))
+        assertEquals(setOf("r6"), repo.lineRoutes(listOf(ef to emptyList())).single().routeIds)
+        // A connection: one entry per line, legs of the same line merged; the stop list counts too; walks are skipped.
+        val walk = Leg(null, Mode.WALK, "", stop("it:1:2", "B"), stop("it:1:5", "E"))
+        val e300 = Leg("300", Mode.BUS, "F", stop("it:1:5", "E"), stop("it:1:6", "F"))
+        val c = repo.lineRoutes(listOf(ab to listOf(stop("it:1:4", "D")), walk to emptyList(), e300 to emptyList(), ab.copy(line = "221") to emptyList()))
+        assertEquals(listOf("221" to setOf("r", "r5"), "300" to setOf("r2")), c.map { it.line to it.routeIds })
+        // Unknown line name, or a train named 221 (no such route of that mode: the bus routes still count).
+        assertTrue(repo.lineRoutes(listOf(ab.copy(line = "999") to emptyList())).isEmpty())
+        assertEquals(setOf("r", "r5"), repo.lineRoutes(listOf(ab.copy(mode = Mode.TRAIN) to emptyList())).single().routeIds)
+    }
+
+    @Test fun lineVehiclesOfTheRide() = runBlocking {
+        val now = epoch(nowLocal())
+        fun v(id: String, trip: String, route: String, at: Long, lat: Double = 46.5) = """
+            {"id":"$id","vehicle":{"trip":{"trip_id":"$trip","route_id":"$route","start_date":"$ymd"},"vehicle":{"id":"$id","label":"x"},
+              "position":{"latitude":$lat,"longitude":11.5},"stop_id":"it:1:2:0:1","current_status":"IN_TRANSIT_TO","timestamp":$at}}"""
+        bodies["vehicle-positions"] = """{"header":{"gtfs_realtime_version":"2.0","timestamp":$now},"entity":[
+            ${v("11", "t1", "r", now - 20)}, ${v("12", "t5", "r5", now - 90)}, ${v("16", "t7", "r5", now)},
+            ${v("13", "t6", "r6", now)}, ${v("14", "t2", "r2", now)}, ${v("15", "t1", "r", now - 600)}, ${v("17", "zz", "r", now)}]}"""
+        val lines = listOf(LineRoutes("221", Mode.BUS, setOf("r", "r5")))
+        val own = app.postauto.core.VehicleState("it:1:2", 2, "B", app.postauto.core.VehicleStatus.IN_TRANSIT_TO, nowLocal(), nowLocal(), vehicleId = "11")
+        val l = assertNotNull(repo.lineVehicles(lines, listOf(own))).single()
+        // Fresh positions on the line's routes only (not 10 min old, not the other town's 221, not line 300).
+        assertEquals(listOf("v:11", "v:12", "v:16", "v:17"), l.vehicles.map { it.key })
+        assertEquals(listOf(true, false, false, false), l.vehicles.map { it.own })
+        // Where they go: the last stop's name, the headsign for the loop, nothing for a trip the timetable lacks.
+        assertEquals(listOf("D", "A", "Rundfahrt", null), l.vehicles.map { it.destination })
+        assertEquals(1, requests["vehicle-positions"]!!.get())
+        // Offline: no request, nothing.
+        repo.expireVehicleCache()
+        platform.online = false
+        assertNull(repo.lineVehicles(lines, emptyList()))
+        assertEquals(1, requests["vehicle-positions"]!!.get())
     }
 }

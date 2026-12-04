@@ -103,7 +103,8 @@ struct DetailsSheet: View {
                     toggle(r)
                 }
             }
-            .fullScreenCover(isPresented: $showMap) {
+            // Closing the map stops fetching the line's other vehicles.
+            .fullScreenCover(isPresented: $showMap, onDismiss: { model.vm.mapClosed() }) {
                 NavigationStack {
                     Group {
                         // Rebuilt with each vehicle poll while open.

@@ -26,7 +26,7 @@ class GtfsRtParserTest {
             VehiclePosition(
                 tripId = "19.TA.6-250-B-26a-24.8.H", routeId = "6-250-B-26a-24", startDate = LocalDate(2026, 12, 2),
                 stopId = "it:22021:2502:0:99", status = VehicleStatus.IN_TRANSIT_TO, at = at(1796246555),
-                lat = 46.6795, lon = 11.0899,
+                lat = 46.6795, lon = 11.0899, vehicleId = "5339",
             ),
             v,
         )

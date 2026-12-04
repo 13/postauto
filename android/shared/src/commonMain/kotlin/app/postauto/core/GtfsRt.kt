@@ -31,6 +31,8 @@ data class VehiclePosition(
     /** GPS position when the feed has one (WGS84). */
     val lat: Double? = null,
     val lon: Double? = null,
+    /** The vehicle's own id in the feed (`vehicle.vehicle.id`), when it has one. */
+    val vehicleId: String? = null,
 )
 
 data class StopUpdate(
@@ -142,6 +144,7 @@ object GtfsRtParser {
                 at = epoch(v.long("timestamp")) ?: header,
                 lat = position?.first,
                 lon = position?.second,
+                vehicleId = v.obj("vehicle").str("id").present(),
             )
         }
     }

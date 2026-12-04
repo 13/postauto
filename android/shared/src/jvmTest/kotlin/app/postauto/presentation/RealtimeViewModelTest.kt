@@ -235,6 +235,48 @@ class RealtimeViewModelTest {
         assertNull(vm.details.value)
     }
 
+    @Test fun lineVehiclesOnlyWhileTheMapIsOpen() {
+        val now = epoch(LocalDateTime(today, LocalTime(10, 1)))
+        // The rider's bus (t1 at A) and another bus of line 221 out on the line.
+        bodies["vehicle-positions"] = """
+            {"header":{"gtfs_realtime_version":"2.0","timestamp":$now},"entity":[
+              {"id":"1","vehicle":{"trip":{"trip_id":"t1","route_id":"r","start_date":"$ymd"},"vehicle":{"id":"1"},
+                "position":{"latitude":46.1,"longitude":11.1},"stop_id":"it:1:1:0:1","current_status":"STOPPED_AT","timestamp":$now}},
+              {"id":"2","vehicle":{"trip":{"trip_id":"t9","route_id":"r","start_date":"$ymd"},"vehicle":{"id":"2"},
+                "position":{"latitude":46.35,"longitude":11.35},"stop_id":"it:1:4:0:1","current_status":"IN_TRANSIT_TO","timestamp":${now - 30}}}]}
+        """
+        board()
+        val d = vm.state.value.departures.first { it.line == "221" }
+        vm.showDetails(d)
+        settle { vm.details.value?.vehicles?.isNotEmpty() == true && vm.details.value?.loading == false }
+        assertNull(vm.details.value!!.lineVehicles) // map closed: only the rider's bus
+        assertEquals(1, count("vehicle-positions"))
+
+        vm.mapOpened() // polls right away (from the 20 s cache here: no extra download)
+        scheduler.runCurrent()
+        settle { vm.details.value?.lineVehicles != null }
+        assertEquals(1, count("vehicle-positions"))
+        val m = assertNotNull(rideMap(vm.details.value!!))
+        assertEquals(listOf("v:2"), m.others.map { it.key })
+        assertEquals(30, m.others.single().ageSeconds)
+        assertEquals(listOf("221" to 2), m.lineCounts.map { it.line to it.count })
+        assertEquals(1, m.vehicles.size) // the rider's own, highlighted as before
+
+        expireVehicles()
+        scheduler.advanceTimeBy(30_000) // with the regular poll
+        settle { count("vehicle-positions") == 2 }
+        idle() // that poll finishes (and waits for the next) before the map closes
+        assertNotNull(vm.details.value!!.lineVehicles)
+
+        vm.mapClosed()
+        assertNull(vm.details.value!!.lineVehicles)
+        expireVehicles()
+        scheduler.advanceTimeBy(30_000)
+        settle { count("vehicle-positions") == 3 && vm.details.value?.vehicles?.isNotEmpty() == true }
+        idle()
+        assertNull(vm.details.value!!.lineVehicles)
+    }
+
     @Test fun noPollingWhileNotVisible() {
         bodies["vehicle-positions"] = positions("it:1:1:0:1")
         board()

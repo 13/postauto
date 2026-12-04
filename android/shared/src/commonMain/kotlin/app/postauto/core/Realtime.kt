@@ -20,6 +20,10 @@ data class VehicleState(
     /** GPS position, when the feed has one. */
     val lat: Double? = null,
     val lon: Double? = null,
+    /** The trip_id the feed labels this vehicle with (its own, or the shifted one, see [vehicleOn]). */
+    val tripLabel: String? = null,
+    /** The feed's id of the vehicle, when it has one. */
+    val vehicleId: String? = null,
 )
 
 private val MAX_VEHICLE_AGE = 5.minutes
@@ -56,7 +60,7 @@ fun vehicleOn(key: TripKey, stations: List<TripStation>, feed: Feed<VehiclePosit
                 .minByOrNull { abs(between(it.planned, v.at).inWholeSeconds) } ?: return@mapNotNull null
             val late = lateness(v, s, stations)
             if (late < -EARLIEST_VEHICLE || late > LATEST_VEHICLE) return@mapNotNull null
-            late.absoluteValue to VehicleState(gid, s.seq, s.name, v.status, v.at, feed.at, v.lat, v.lon)
+            late.absoluteValue to VehicleState(gid, s.seq, s.name, v.status, v.at, feed.at, v.lat, v.lon, v.tripId, v.vehicleId)
         }
         .minByOrNull { it.first }?.second
 }
@@ -105,3 +109,62 @@ fun alertsFor(alerts: List<Alert>, stationGid: String?, routeIds: Set<String>, a
                 a.routeIds.any { it in routeIds }
             )
     }
+
+/** One vehicle of the feed: its feed id, else its trip label (vehicles without an id carry one trip each). */
+val VehiclePosition.vehicleKey: String get() = vehicleId?.let { "v:$it" } ?: "t:$tripId"
+
+/**
+ * The vehicles now on any of [routeIds] (the routes of a line, all directions): with a GPS position no older than
+ * [MAX_VEHICLE_AGE] by the feed's clock, one per vehicle ([vehicleKey], its newest report), in a stable order.
+ */
+fun vehiclesOnRoutes(routeIds: Set<String>, feed: Feed<VehiclePosition>): List<VehiclePosition> =
+    feed.items
+        .filter { it.routeId in routeIds && it.lat != null && it.lon != null && between(it.at, feed.at) <= MAX_VEHICLE_AGE }
+        .groupBy { it.vehicleKey }
+        .values.map { same -> same.maxBy { it.at } }
+        .sortedBy { it.vehicleKey }
+
+/** Whether [p] is the vehicle found for the rider's own ride ([own], see [vehicleOn]): same feed id, else same trip label. */
+fun isSameVehicle(p: VehiclePosition, own: VehicleState): Boolean =
+    if (p.vehicleId != null && own.vehicleId != null) p.vehicleId == own.vehicleId else p.tripId == own.tripLabel
+
+/**
+ * A line of a ride ([line] as shown, [mode]) and the GTFS route ids it runs as around the ride (see
+ * `OfflineTimetable.lineRouteGids`): the routes whose vehicles count as "this line".
+ */
+data class LineRoutes(val line: String, val mode: Mode, val routeIds: Set<String>)
+
+/**
+ * A vehicle of a line on the map. [destination]: where its trip goes, from the timetable via the trip label (which
+ * may be the run an hour earlier on the same route, see [vehicleOn]: route and direction are still right; its times
+ * are never shown). [own]: the vehicle of the rider's ride. [at]: time of the position, by the feed's clock ([feedAt]).
+ */
+data class LineVehicle(
+    val key: String,
+    val lat: Double,
+    val lon: Double,
+    val destination: String?,
+    val at: LocalDateTime,
+    val feedAt: LocalDateTime,
+    val own: Boolean,
+)
+
+/** The vehicles now on one line of the ride, the rider's own included ([LineVehicle.own]). */
+data class LineVehicles(val line: String, val mode: Mode, val vehicles: List<LineVehicle>)
+
+/**
+ * The vehicles of [line] in [feed] ([vehiclesOnRoutes]), with the destination of their trip label from
+ * [destinations] (trip_id → name) and marked [LineVehicle.own] when they are one of [own] (the rider's found vehicles).
+ */
+fun lineVehicles(
+    line: LineRoutes,
+    feed: Feed<VehiclePosition>,
+    destinations: Map<String, String>,
+    own: Collection<VehicleState>,
+): LineVehicles = LineVehicles(
+    line.line,
+    line.mode,
+    vehiclesOnRoutes(line.routeIds, feed).map { p ->
+        LineVehicle(p.vehicleKey, p.lat!!, p.lon!!, destinations[p.tripId], p.at, feed.at, own.any { isSameVehicle(p, it) })
+    },
+)

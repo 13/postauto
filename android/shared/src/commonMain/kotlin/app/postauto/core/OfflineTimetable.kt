@@ -249,6 +249,52 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
         else sql.query("SELECT short FROM route WHERE gid = ?", listOf(gid)) { it.str(0) }.firstOrNull()
 
     /**
+     * GTFS route_ids that count as line [line] of a ride through [stationGids] (its stops), all directions and
+     * variants: routes with that short name (case-insensitive, as [findTrip]) with trips serving at least one of
+     * those stations. The station rule keeps out another town's line of the same name (Meran's "1" vs Bozen's "1")
+     * and needs no agency, which the timetable does not keep. Routes of [mode] only, unless no route of that name
+     * is of that mode (EFA and GTFS may class a line differently). Empty in databases without ids.
+     */
+    fun lineRouteGids(line: String, mode: Mode, stationGids: Collection<String>): Set<String> {
+        if (!hasRealtimeIds || line.isBlank()) return emptySet()
+        val ids = stationGids.mapNotNull { stationIds[it] }.distinct()
+        if (ids.isEmpty()) return emptySet()
+        val routes = sql.query(
+            """SELECT DISTINCT r.gid, r.type FROM st JOIN trip t ON t.id = st.trip JOIN route r ON r.id = t.route
+               WHERE st.station IN (${ids.joinToString(",")}) AND r.short = ? COLLATE NOCASE""",
+            listOf(line),
+        ) { r -> r.str(0)?.let { it to modeOfRouteType(r.int(1)) } }.filterNotNull()
+        val sameMode = routes.filter { it.second == mode }
+        return sameMode.ifEmpty { routes }.map { it.first }.toSet()
+    }
+
+    /**
+     * Where the trips [tripGids] (GTFS trip_ids) go, by trip_id: the name of the last stop, as on the departure
+     * boards, or the headsign for a loop (last stop = first stop). Trips the timetable does not know are left out.
+     */
+    fun tripDestinations(tripGids: Collection<String>): Map<String, String> {
+        if (!hasRealtimeIds || tripGids.isEmpty()) return emptyMap()
+        val wanted = tripGids.distinct()
+        return wanted.chunked(500).flatMap { chunk ->
+            sql.query(
+                """SELECT t.gid, t.headsign, t.dest, (SELECT st.station FROM st WHERE st.trip = t.id ORDER BY st.seq LIMIT 1)
+                   FROM trip t WHERE t.gid IN (${chunk.joinToString(",") { "?" }})""",
+                chunk,
+            ) { r ->
+                val gid = r.str(0) ?: return@query null
+                val dest = r.intOrNull(2)
+                val headsign = r.str(1).orEmpty()
+                val name = when {
+                    dest == null -> headsign
+                    dest == r.intOrNull(3) -> headsign.ifBlank { nameOf(dest) }
+                    else -> nameOf(dest)
+                }
+                name.takeIf { it.isNotBlank() }?.let { gid to it }
+            }.filterNotNull()
+        }.toMap()
+    }
+
+    /**
      * GTFS trip_ids of the trips of the same route that leave the ride's boarding stop ([OfflineTripRef.fromSeq])
      * exactly [shiftSeconds] earlier on the same service day: the labels a vehicle on this trip may wrongly carry in
      * the vehicle feed (see [vehicleOn]). Empty in databases without ids.

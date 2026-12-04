@@ -1,6 +1,8 @@
 package app.postauto.presentation
 
+import app.postauto.core.LineVehicles
 import app.postauto.core.Mode
+import app.postauto.core.between
 import app.postauto.core.StopTime
 import app.postauto.core.VehicleStatus
 import app.postauto.core.wgs84
@@ -25,7 +27,40 @@ data class MapBounds(val south: Double, val west: Double, val north: Double, val
     val center: GeoPoint get() = GeoPoint((south + north) / 2, (west + east) / 2)
 }
 
-data class RideMap(val lines: List<MapLine>, val stops: List<MapStop>, val vehicles: List<MapVehicle>, val bounds: MapBounds)
+/**
+ * Another vehicle on one of the ride's lines (all directions): [line] towards [destination] (null when the timetable
+ * does not know its trip), its position [ageSeconds] old. No heading: the feed has no bearing. [key] identifies it
+ * across polls (for the tapped marker).
+ */
+data class MapOtherVehicle(
+    val key: String,
+    val point: GeoPoint,
+    val line: String,
+    val mode: Mode,
+    val colorArgb: Long,
+    val destination: String?,
+    val ageSeconds: Long,
+) {
+    /** The age is shown in minutes ("3 min ago") from a minute on, else in seconds ("20 s ago"): [ageValue] in that unit. */
+    val ageInMinutes: Boolean get() = ageSeconds >= 60
+    val ageValue: Long get() = if (ageInMinutes) ageSeconds / 60 else ageSeconds
+}
+
+/** How many vehicles are on [line] now, the rider's own included: the map's legend ("4 buses on line 1 now"). */
+data class MapLineCount(val line: String, val mode: Mode, val colorArgb: Long, val count: Int)
+
+/**
+ * [others] and [lineCounts]: the other vehicles of the ride's lines, only while the map is open and online (empty
+ * otherwise; [lineCounts] empty means unknown, not none). [bounds] fit the ride and its own vehicle, never the others.
+ */
+data class RideMap(
+    val lines: List<MapLine>,
+    val stops: List<MapStop>,
+    val vehicles: List<MapVehicle>,
+    val bounds: MapBounds,
+    val others: List<MapOtherVehicle> = emptyList(),
+    val lineCounts: List<MapLineCount> = emptyList(),
+)
 
 /** Grey of a walk's dashed line. */
 const val WALK_LINE_ARGB = 0xFF8A8A8A
@@ -84,8 +119,25 @@ fun rideMap(d: Details): RideMap? {
     }
     val all = stops.map { it.point } + lines.flatMap { it.points }
     if (all.distinct().size < 2) return null
-    return RideMap(lines, stops, vehicles, bounds(all + vehicles.map { it.point }))
+    val lv = d.lineVehicles.orEmpty()
+    return RideMap(lines, stops, vehicles, bounds(all + vehicles.map { it.point }), otherVehicles(lv), lineCounts(lv))
 }
+
+/** The vehicles of the ride's lines other than the rider's own (that one is [RideMap.vehicles]). */
+fun otherVehicles(lines: List<LineVehicles>): List<MapOtherVehicle> =
+    lines.flatMap { l ->
+        val color = lineColorArgb(l.line, l.mode)
+        l.vehicles.filter { !it.own }.map { v ->
+            MapOtherVehicle(
+                v.key, GeoPoint(v.lat, v.lon), l.line, l.mode, color, v.destination,
+                between(v.at, v.feedAt).inWholeSeconds.coerceAtLeast(0),
+            )
+        }
+    }.distinctBy { it.key }
+
+/** Per line: how many vehicles run on it now, the rider's own included. */
+fun lineCounts(lines: List<LineVehicles>): List<MapLineCount> =
+    lines.map { MapLineCount(it.line, it.mode, lineColorArgb(it.line, it.mode), it.vehicles.size) }
 
 /** Whether the details have a map to show (the Map button). */
 fun hasMap(d: Details): Boolean = rideMap(d) != null

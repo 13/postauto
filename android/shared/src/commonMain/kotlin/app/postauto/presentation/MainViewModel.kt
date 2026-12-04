@@ -27,6 +27,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
@@ -99,6 +100,7 @@ data class UiState(
 /**
  * What the details sheet shows. [vehicles]: where the vehicle of a ride leg is now, by index into [legs]. [paths]: a
  * ride leg's way along the streets fetched for the map ([MainViewModel.mapOpened]), by the same index.
+ * [lineVehicles]: every vehicle now on the ride's lines, only while the map is open and online (else null).
  */
 data class Details(
     val title: Leg?,
@@ -107,6 +109,7 @@ data class Details(
     val loading: Boolean,
     val vehicles: Map<Int, VehicleView> = emptyMap(),
     val paths: Map<Int, List<Pair<Double, Double>>> = emptyMap(),
+    val lineVehicles: List<LineVehicles>? = null,
 )
 
 class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewModel() {
@@ -159,6 +162,9 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
 
     /** See [setVisible]; true until the UI says otherwise. */
     private val visible = MutableStateFlow(true)
+
+    /** The map of the open details is on screen ([mapOpened], [mapClosed]): the poll then also fetches the line's vehicles. */
+    private val mapOpen = MutableStateFlow(false)
 
     init {
         prefs.lastSearch?.let { _state.value = UiState(from = it.from, to = it.to, lines = it.lines) }
@@ -699,7 +705,9 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
      * Shows [initial], then its stops. While the sheet stays open and the device is online, the vehicle of each ride
      * leg ([rides], by leg index) is looked up now and every [VEHICLE_POLL_MS]; only for rides planned today, since
      * the feed has no position for another day. Paused while the app is not visible ([setVisible]). A new details
-     * request or [hideDetails] ends it.
+     * request or [hideDetails] ends it. While the map is open ([mapOpen]) each poll also finds every vehicle on the
+     * ride's lines ([Details.lineVehicles]; the same vehicle download, so no extra request), and opening the map polls
+     * right away.
      */
     private fun openDetails(
         initial: Details,
@@ -709,6 +717,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     ) {
         detailsJob?.cancel()
         pathJob?.cancel()
+        mapOpen.value = false
         _details.value = initial
         val today = nowLocal().date
         val poll = rides.values.any { it.from.depPlanned?.date == today || it.to.arrPlanned?.date == today }
@@ -719,15 +728,38 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
                 _details.update { if (legs == null) it?.copy(loading = false) else it?.copy(legs = legs, loading = false) }
             }
             if (!poll) return@launch
+            // The ride's lines as GTFS routes, looked up the first time the map is open (stops loaded by then).
+            var lines: List<LineRoutes>? = null
             while (isActive) {
                 visible.first { it } // in the background: wait, then poll right away
+                val withLines = mapOpen.value
                 // Offline: no request, and a position that can no longer be refreshed is not kept.
-                val vehicles = if (repo.isOnline()) rides.keys.mapNotNull { i -> vehicle(i)?.let { i to it } }.toMap() else emptyMap()
-                _details.update { it?.copy(vehicles = if (visible.value) vehicles else emptyMap()) }
-                // The next poll, or earlier when the app leaves the screen.
-                withTimeoutOrNull(VEHICLE_POLL_MS) { visible.first { !it } }
+                val online = repo.isOnline()
+                val vehicles = if (online) rides.keys.mapNotNull { i -> vehicle(i)?.let { i to it } }.toMap() else emptyMap()
+                val others = if (online && withLines) {
+                    val l = lines ?: repo.lineRoutes(rideStops(rides)).also { if (_details.value?.loading == false) lines = it }
+                    repo.lineVehicles(l, vehicles.values.map { it.state })
+                } else {
+                    null
+                }
+                _details.update {
+                    it?.copy(
+                        vehicles = if (visible.value) vehicles else emptyMap(),
+                        lineVehicles = others.takeIf { visible.value && mapOpen.value },
+                    )
+                }
+                // The next poll, or earlier when the app leaves the screen or the map opens.
+                withTimeoutOrNull(VEHICLE_POLL_MS) {
+                    combine(visible, mapOpen) { v, m -> !v || (m && !withLines) }.first { it }
+                }
             }
         }
+    }
+
+    /** The ride legs [rides] with their stops as loaded in the open details (the leg's own ends until then). */
+    private fun rideStops(rides: Map<Int, Leg>): List<Pair<Leg, List<StopTime>>> {
+        val legs = _details.value?.legs.orEmpty()
+        return rides.map { (i, leg) -> leg to legs.getOrNull(i)?.second.orEmpty() }
     }
 
     /** What a reminder for the opened details would be (first ride of a journey), if it is far enough away. */
@@ -771,7 +803,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
      */
     fun setVisible(visible: Boolean) {
         this.visible.value = visible
-        if (!visible) _details.update { it?.copy(vehicles = emptyMap()) }
+        if (!visible) _details.update { it?.copy(vehicles = emptyMap(), lineVehicles = null) }
     }
 
     /**
@@ -780,6 +812,8 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
      */
     fun mapOpened() {
         val d = _details.value ?: return
+        // The vehicle poll now also fetches every vehicle of the ride's lines (and polls right away).
+        mapOpen.value = true
         val dep = d.departure ?: return
         if (0 in d.paths || pathJob?.isActive == true) return
         pathJob = viewModelScope.launch {
@@ -788,7 +822,14 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         }
     }
 
+    /** The map was closed: the other vehicles of the line are no longer fetched, and dropped. */
+    fun mapClosed() {
+        mapOpen.value = false
+        _details.update { it?.copy(lineVehicles = null) }
+    }
+
     fun hideDetails() {
+        mapOpen.value = false
         pathJob?.cancel()
         pathJob = null
         detailsJob?.cancel()
