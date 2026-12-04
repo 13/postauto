@@ -35,6 +35,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalDateTime
+import kotlin.time.Duration.Companion.seconds
+import app.postauto.data.MAP_VEHICLE_CACHE
 
 /** NEEDS_INTERNET: an address, POI or the current location is From or To, and live data could not be had. */
 enum class Problem { NO_DATA_OFFLINE, OUT_OF_RANGE, FAILED, NEEDS_INTERNET }
@@ -137,6 +139,10 @@ data class Details(
     val vehicles: Map<Int, VehicleView> = emptyMap(),
     val paths: Map<Int, List<Pair<Double, Double>>> = emptyMap(),
     val lineVehicles: List<LineVehicles>? = null,
+    /** When the last vehicle poll answered (device clock): the map's ages tick on from it. */
+    val polledAt: LocalDateTime? = null,
+    /** Heading of each vehicle's last move between polls, by vehicle key (see [HeadingTracker]). */
+    val moved: Map<String, Double> = emptyMap(),
 )
 
 class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewModel() {
@@ -763,7 +769,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
             Details(leg, d, emptyList(), loading = true),
             stops = { listOf(leg to repo.stopsOf(d)) },
             rides = mapOf(0 to leg),
-            vehicle = { repo.vehicleFor(d) },
+            vehicle = { _, maxAge -> repo.vehicleFor(d, maxAge) },
         )
     }
 
@@ -772,7 +778,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
             Details(null, null, c.legs.map { it to it.stops }, loading = true),
             stops = { c.legs.map { it to repo.stopsOf(it) } },
             rides = c.legs.withIndex().filter { it.value.mode != Mode.WALK }.associate { it.index to it.value },
-            vehicle = { i -> repo.vehicleFor(c.legs[i]) },
+            vehicle = { i, maxAge -> repo.vehicleFor(c.legs[i], maxAge) },
         )
     }
 
@@ -788,7 +794,8 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
 
     /**
      * Shows [initial], then its stops. While the sheet stays open and the device is online, the vehicle of each ride
-     * leg ([rides], by leg index) is looked up now and every [VEHICLE_POLL_MS]; only for rides planned today, since
+     * leg ([rides], by leg index) is looked up now and every [VEHICLE_POLL_MS] ([MAP_POLL_MS] while the map is open,
+     * from downloads at most [MAP_VEHICLE_CACHE] old, so a new feed shows within about 10 s); only for rides planned today, since
      * the feed has no position for another day. Paused while the app is not visible ([setVisible]). A new details
      * request or [hideDetails] ends it. While the map is open ([mapOpen]) each poll also finds every vehicle on the
      * ride's lines ([Details.lineVehicles]; the same vehicle download, so no extra request), and opening the map polls
@@ -798,7 +805,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         initial: Details,
         stops: suspend () -> List<Pair<Leg, List<StopTime>>>,
         rides: Map<Int, Leg>,
-        vehicle: suspend (Int) -> VehicleView?,
+        vehicle: suspend (Int, kotlin.time.Duration) -> VehicleView?,
     ) {
         detailsJob?.cancel()
         pathJob?.cancel()
@@ -815,26 +822,35 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
             if (!poll) return@launch
             // The ride's lines as GTFS routes, looked up the first time the map is open (stops loaded by then).
             var lines: List<LineRoutes>? = null
+            val tracker = HeadingTracker()
             while (isActive) {
                 visible.first { it } // in the background: wait, then poll right away
                 val withLines = mapOpen.value
+                val maxAge = if (withLines) MAP_VEHICLE_CACHE else 20.seconds
                 // Offline: no request, and a position that can no longer be refreshed is not kept.
                 val online = repo.isOnline()
-                val vehicles = if (online) rides.keys.mapNotNull { i -> vehicle(i)?.let { i to it } }.toMap() else emptyMap()
+                val vehicles = if (online) rides.keys.mapNotNull { i -> vehicle(i, maxAge)?.let { i to it } }.toMap() else emptyMap()
                 val others = if (online && withLines) {
                     val l = lines ?: repo.lineRoutes(rideStops(rides)).also { if (_details.value?.loading == false) lines = it }
-                    repo.lineVehicles(l, vehicles.values.map { it.state })
+                    repo.lineVehicles(l, vehicles.values.map { it.state }, maxAge)
                 } else {
                     null
                 }
+                // Where each vehicle went since the last poll: the heading of those whose feed gives no better one.
+                val positions = HashMap<String, GeoPoint>()
+                others?.forEach { l -> l.vehicles.forEach { positions[it.key] = GeoPoint(it.lat, it.lon) } }
+                vehicles.values.forEach { v -> wgs84(v.state.lat, v.state.lon)?.let { (la, lo) -> positions[v.state.vehicleKey] = GeoPoint(la, lo) } }
+                val moved = tracker.update(positions)
                 _details.update {
                     it?.copy(
                         vehicles = if (visible.value) vehicles else emptyMap(),
                         lineVehicles = others.takeIf { visible.value && mapOpen.value },
+                        polledAt = nowLocal(),
+                        moved = moved,
                     )
                 }
                 // The next poll, or earlier when the app leaves the screen or the map opens.
-                withTimeoutOrNull(VEHICLE_POLL_MS) {
+                withTimeoutOrNull(if (withLines) MAP_POLL_MS else VEHICLE_POLL_MS) {
                     combine(visible, mapOpen) { v, m -> !v || (m && !withLines) }.first { it }
                 }
             }
@@ -964,6 +980,8 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
 
     private companion object {
         const val VEHICLE_POLL_MS = 30_000L
+        /** While the map is open; see [MAP_VEHICLE_CACHE]. */
+        const val MAP_POLL_MS = 10_000L
         /** Rows per departures request (the repository's default board size). */
         const val DEPARTURE_PAGE = 40
         /** Pages one "Earlier"/"Later" tap fetches at most to find [STEP_ROWS] rows (a filtered line that runs rarely). */

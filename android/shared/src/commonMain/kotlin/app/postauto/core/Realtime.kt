@@ -147,24 +147,38 @@ data class LineVehicle(
     val at: LocalDateTime,
     val feedAt: LocalDateTime,
     val own: Boolean,
+    /** Driving to or standing at [stop] (the station of the feed's stop_id), when the timetable knows it. */
+    val status: VehicleStatus = VehicleStatus.IN_TRANSIT_TO,
+    val stop: StopPlace? = null,
 )
+
+/** A station by name and position (for the map: where a vehicle is driving to). */
+data class StopPlace(val gid: String, val name: String, val lat: Double?, val lon: Double?)
+
+/** The key of the rider's own vehicle, as [vehicleKey] gives it for the same vehicle in the feed. */
+val VehicleState.vehicleKey: String get() = vehicleId?.let { "v:$it" } ?: "t:$tripLabel"
 
 /** The vehicles now on one line of the ride, the rider's own included ([LineVehicle.own]). */
 data class LineVehicles(val line: String, val mode: Mode, val vehicles: List<LineVehicle>)
 
 /**
  * The vehicles of [line] in [feed] ([vehiclesOnRoutes]), with the destination of their trip label from
- * [destinations] (trip_id → name) and marked [LineVehicle.own] when they are one of [own] (the rider's found vehicles).
+ * [destinations] (trip_id → name) and marked [LineVehicle.own] when they are one of [own] (the rider's found vehicles);
+ * [stops]: the stations their stop_ids name, by station gid.
  */
 fun lineVehicles(
     line: LineRoutes,
     feed: Feed<VehiclePosition>,
     destinations: Map<String, String>,
     own: Collection<VehicleState>,
+    stops: Map<String, StopPlace> = emptyMap(),
 ): LineVehicles = LineVehicles(
     line.line,
     line.mode,
     vehiclesOnRoutes(line.routeIds, feed).map { p ->
-        LineVehicle(p.vehicleKey, p.lat!!, p.lon!!, destinations[p.tripId], p.at, feed.at, own.any { isSameVehicle(p, it) })
+        LineVehicle(
+            p.vehicleKey, p.lat!!, p.lon!!, destinations[p.tripId], p.at, feed.at, own.any { isSameVehicle(p, it) },
+            p.status, p.stopId?.let { stops[stationOf(it)] },
+        )
     },
 )

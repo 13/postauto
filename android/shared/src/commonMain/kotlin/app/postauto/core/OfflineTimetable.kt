@@ -76,6 +76,9 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
     }
 
     /** WGS84 position of a station, or null when unknown. */
+    /** The display name of station [gid], null when the timetable does not know it. */
+    fun stationName(gid: String): String? = stationIds[gid]?.let(::nameOf)
+
     fun coordOf(gid: String): Pair<Double, Double>? {
         val id = stationIds[gid] ?: return null
         val (la, lo) = coords

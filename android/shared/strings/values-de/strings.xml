@@ -189,18 +189,15 @@
     <string name="no_calendar_app">Keine Kalender-App gefunden.</string>
     <string name="calendar_reason">Trägt deine Fahrten in deinen Kalender ein.</string>
     <string name="map">Karte</string>
-    <string name="map_vehicle">Live-Position</string>
-    <plurals name="map_line_buses">
-        <item quantity="one">Jetzt %1$d Bus auf Linie %2$s</item>
-        <item quantity="other">Jetzt %1$d Busse auf Linie %2$s</item>
-    </plurals>
-    <plurals name="map_line_vehicles">
-        <item quantity="one">Jetzt %1$d Fahrzeug auf Linie %2$s</item>
-        <item quantity="other">Jetzt %1$d Fahrzeuge auf Linie %2$s</item>
-    </plurals>
-    <string name="map_show_others">Alle auf der Karte zeigen</string>
     <string name="age_seconds">vor %1$d s</string>
     <string name="age_minutes">vor %1$d min</string>
+    <string name="map_all_line">Alle Busse der Linie %1$s</string>
+    <string name="map_all_line_vehicles">Alle Fahrzeuge der Linie %1$s</string>
+    <string name="map_your_bus">Dein Bus</string>
+    <string name="map_your_vehicle">Deine Fahrt</string>
+    <string name="map_estimated">geschätzt</string>
+    <string name="map_updated_seconds">Aktualisiert vor %1$d s</string>
+    <string name="map_updated_minutes">Aktualisiert vor %1$d min</string>
     <string name="disruption_alerts">Störungsmeldungen für Favoriten</string>
     <string name="disruption_alerts_body">Etwa stündlich geprüft: neue Störungen an deinen Favoriten-Haltestellen und auf den Linien, nach denen du sie gefiltert hast.</string>
     <string name="disruption_channel">Störungen</string>

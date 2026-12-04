@@ -103,8 +103,15 @@ fun DetailsSheet(
         }
     }
     // Positions come with the stops; the button appears once two of them are known.
-    val map = remember(d) { rideMap(d) }
     var showMap by remember { mutableStateOf(false) }
+    // While the map is open it is redrawn every second: the ages tick and the rider's bus moves on between reports.
+    val tick by androidx.compose.runtime.produceState(nowLocal(), showMap) {
+        while (showMap) {
+            kotlinx.coroutines.delay(1000)
+            value = nowLocal()
+        }
+    }
+    val map = remember(d, tick) { rideMap(d, tick) }
     if (showMap && map != null) {
         RideMapDialog(map, stringResource(R.string.map)) { showMap = false; onMapClosed() }
     }

@@ -2,64 +2,74 @@ import SwiftUI
 import MapKit
 import Shared
 
-/// The ride on a map: each ride as a line in its colour (walks dashed), its stops, and the live vehicle. [map] is
-/// recomputed from the details on every vehicle poll, so the vehicle moves without a poller of its own. While the
-/// map is open the poll also brings every other vehicle of the ride's lines (`map.others`, smaller dots): a tap on
-/// one shows its line, destination and the age of its position; a switch hides them.
+/// The ride on a map: each ride as a line in its colour (walks dashed), its stops, and the live vehicles as badges in
+/// the line's colour with the line number (the rider's own larger, with a ring and "Your bus"; the line's others
+/// smaller and see-through; positions older than two minutes faded), each with a chevron for its heading. [map] is
+/// recomputed every second while open (ages tick, the rider's bus moves on between reports) and on every vehicle
+/// poll; markers glide to their new place. A chip per line switches the line's other vehicles; a tap on one shows
+/// its line, destination and the age of its position.
 struct RideMapView: View {
     let map: RideMap
     /// Set once from the ride's bounds; the user's panning is kept when the vehicle moves.
     @State private var position: MapCameraPosition
-    @State private var showOthers = true
+    /// What is drawn: [map], taken over with an animation so the markers glide.
+    @State private var shown: RideMap
+    /// Lines whose other vehicles are switched off.
+    @State private var hidden: Set<String> = []
     /// Key of the tapped other vehicle.
     @State private var selected: String?
+    /// The map's rotation, so the heading chevrons point the right way on a turned map.
+    @State private var heading: Double = 0
 
     init(map: RideMap) {
         self.map = map
         _position = State(initialValue: .region(Self.region(map.bounds)))
+        _shown = State(initialValue: map)
     }
 
     var body: some View {
+        let others = shown.othersShown(hidden: hidden)
         Map(position: $position) {
-            ForEach(Array(map.lines.enumerated()), id: \.offset) { _, line in
+            ForEach(Array(shown.lines.enumerated()), id: \.offset) { _, line in
                 MapPolyline(coordinates: line.points.map(Self.coordinate))
                     .stroke(
                         Color(argb: line.colorArgb),
                         style: StrokeStyle(lineWidth: line.walk ? 4 : 5, lineCap: .round, lineJoin: .round, dash: line.walk ? [4, 6] : [])
                     )
             }
-            ForEach(Array(map.stops.enumerated()), id: \.offset) { _, st in
+            ForEach(Array(shown.stops.enumerated()), id: \.offset) { _, st in
                 let end = st.kind != MapStopKind.stop
                 // Names only where the rider gets on and off; the other stops are dots on the line.
                 Annotation(end ? st.name : "", coordinate: Self.coordinate(st.point)) {
                     StopDot(color: Color(argb: st.colorArgb), end: end)
                 }
             }
-            if showOthers {
-                ForEach(map.others, id: \.key) { v in
-                    Annotation("", coordinate: Self.coordinate(v.point)) {
-                        Button {
-                            selected = v.key
-                        } label: {
-                            let size: CGFloat = selected == v.key ? 18 : 14
-                            // A white ring and centre, so it does not pass for a stop on the line.
-                            Circle().fill(Color(argb: v.colorArgb)).frame(width: size, height: size)
-                                .overlay(Circle().stroke(.white, lineWidth: 2))
-                                .overlay(Circle().fill(.white).frame(width: 4, height: 4))
-                                .shadow(radius: 1)
-                                .padding(8) // a finger-sized target
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(Self.otherText(v))
+            ForEach(others, id: \.key) { v in
+                Annotation("", coordinate: Self.coordinate(v.point)) {
+                    Button {
+                        selected = v.key
+                    } label: {
+                        VehicleBadge(
+                            mode: v.mode, line: v.line, color: Color(argb: v.colorArgb), own: false,
+                            bearing: v.bearing.map { $0.doubleValue - heading }, label: nil
+                        )
+                        .scaleEffect(selected == v.key ? 1.25 : 1)
+                        .opacity(selected == v.key ? 1 : (v.stale ? 0.35 : 0.8))
+                        .padding(6) // a finger-sized target
+                        .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Self.otherText(v))
                 }
             }
-            ForEach(Array(map.vehicles.enumerated()), id: \.offset) { _, v in
-                Annotation(L("map_vehicle"), coordinate: Self.coordinate(v.point)) {
-                    VehicleMark(mode: v.mode, color: Color(argb: v.colorArgb))
-                        .overlay(Circle().stroke(.white, lineWidth: 2))
-                        .shadow(radius: 2)
+            ForEach(shown.vehicles, id: \.key) { v in
+                Annotation("", coordinate: Self.coordinate(v.point)) {
+                    VehicleBadge(
+                        mode: v.mode, line: v.line, color: Color(argb: v.colorArgb), own: true,
+                        bearing: v.bearing.map { $0.doubleValue - heading },
+                        label: L(v.mode == Mode.bus ? "map_your_bus" : "map_your_vehicle") + (v.estimated ? " · " + L("map_estimated") : "")
+                    )
+                    .opacity(v.stale ? 0.5 : 1)
                 }
             }
         }
@@ -68,40 +78,57 @@ struct RideMapView: View {
             MapCompass()
             MapScaleView()
         }
+        .onMapCameraChange(frequency: .continuous) { context in heading = context.camera.heading }
+        .onChange(of: map) { _, new in
+            withAnimation(.easeInOut(duration: 1)) { shown = new }
+        }
         .overlay(alignment: .topLeading) {
-            // What the vehicle marker is; how many vehicles each line has out now, and the switch for their dots.
-            if !map.vehicles.isEmpty || !map.lineCounts.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    if let v = map.vehicles.first {
-                        HStack(spacing: 6) {
-                            Circle().fill(Color(argb: v.colorArgb)).frame(width: 10, height: 10)
-                            Text(L("map_vehicle")).font(.caption)
+            VStack(alignment: .leading, spacing: 6) {
+                // One chip per line of the ride: "All buses of line 201 · 4", on by default.
+                if !shown.lineCounts.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(Array(shown.lineCounts.enumerated()), id: \.offset) { _, c in
+                                let on = !hidden.contains(c.line)
+                                Button {
+                                    if on { hidden.insert(c.line) } else { hidden.remove(c.line) }
+                                } label: {
+                                    HStack(spacing: 6) {
+                                        if on {
+                                            Image(systemName: "checkmark").font(.caption.weight(.semibold))
+                                        } else {
+                                            Circle().fill(Color(argb: c.colorArgb)).frame(width: 9, height: 9)
+                                        }
+                                        Text(Self.chipText(c)).font(.subheadline)
+                                    }
+                                    .padding(.horizontal, 12)
+                                    .frame(minHeight: 36)
+                                    .background(on ? AnyShapeStyle(.thickMaterial) : AnyShapeStyle(.regularMaterial), in: Capsule())
+                                    .overlay(Capsule().stroke(on ? Color.accentColor : Color.secondary.opacity(0.4), lineWidth: 1))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(on ? .isSelected : [])
+                            }
                         }
-                    }
-                    ForEach(Array(map.lineCounts.enumerated()), id: \.offset) { _, c in
-                        HStack(spacing: 6) {
-                            Circle().fill(Color(argb: c.colorArgb)).frame(width: 7, height: 7).frame(width: 10)
-                            Text(Self.countText(c)).font(.caption)
-                        }
-                    }
-                    if !map.others.isEmpty {
-                        Toggle(isOn: $showOthers) {
-                            Text(L("map_show_others")).font(.caption)
-                        }
-                        .toggleStyle(.switch)
-                        .controlSize(.mini)
-                        .fixedSize()
+                        .padding(.horizontal, 12)
                     }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-                .padding(12)
+                // "Updated 4 s ago", ticking.
+                if let secs = shown.updatedSeconds?.int64Value {
+                    Text(secs >= 60 ? L("map_updated_minutes", secs / 60) : L("map_updated_seconds", secs))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
+                        .padding(.horizontal, 12)
+                }
             }
+            .padding(.top, 8)
         }
         .overlay(alignment: .bottom) {
             // The tapped vehicle: "1 → Maria Himmelfahrt · 20 s ago"; a tap closes it.
-            if showOthers, let v = map.others.first(where: { $0.key == selected }) {
+            if let v = others.first(where: { $0.key == selected }) {
                 HStack(spacing: 8) {
                     Circle().fill(Color(argb: v.colorArgb)).frame(width: 10, height: 10)
                     Text(Self.otherText(v)).font(.subheadline)
@@ -115,9 +142,9 @@ struct RideMapView: View {
         }
     }
 
-    /// "4 buses on line 1 now" (other modes: "vehicles").
-    private static func countText(_ c: MapLineCount) -> String {
-        L(c.mode == Mode.bus ? "map_line_buses" : "map_line_vehicles", Int64(c.count), c.line)
+    /// "All buses of line 201 · 4" (other modes: "vehicles").
+    private static func chipText(_ c: MapLineCount) -> String {
+        L(c.mode == Mode.bus ? "map_all_line" : "map_all_line_vehicles", c.line) + " · \(c.count)"
     }
 
     /// "1 → Maria Himmelfahrt · 20 s ago" ("1 · 20 s ago" when its trip is unknown).
@@ -137,6 +164,88 @@ struct RideMapView: View {
             center: coordinate(b.center),
             span: MKCoordinateSpan(latitudeDelta: (b.north - b.south) * 1.3, longitudeDelta: (b.east - b.west) * 1.3)
         )
+    }
+}
+
+/// A vehicle on the map: a rounded badge in the line's colour with the mode's symbol and the line number in white (so
+/// it never passes for a round stop dot), the rider's own larger with a ring and a [label] below; a chevron just
+/// outside it points along [bearing] (degrees clockwise from up on screen; nil: unknown, none).
+struct VehicleBadge: View {
+    let mode: Mode
+    let line: String
+    let color: Color
+    let own: Bool
+    let bearing: Double?
+    let label: String?
+
+    var body: some View {
+        let h: CGFloat = own ? 30 : 22
+        let ring: CGFloat = own ? 4 : 0
+        // About as wide as Android's: symbol, number and padding.
+        let w = max(h, h * 0.56 + h * 0.62 + (line.isEmpty ? 0 : h * 0.12 + CGFloat(line.count) * h * 0.34))
+        ZStack {
+                if let bearing {
+                    Chevron()
+                        .fill(color)
+                        .overlay(Chevron().stroke(.white, style: StrokeStyle(lineWidth: 2, lineJoin: .round)))
+                        .frame(width: 16, height: 16)
+                        .offset(y: -Self.chevronDistance(width: w + 2 * ring, height: h + 2 * ring, bearing: bearing))
+                        .rotationEffect(.degrees(bearing))
+                }
+                HStack(spacing: h * 0.12) {
+                    Image(systemName: mode.symbol).font(.system(size: h * 0.5, weight: .semibold))
+                    if !line.isEmpty { Text(line).font(.system(size: h * 0.55, weight: .bold)).lineLimit(1).fixedSize() }
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, h * 0.28)
+                .frame(minWidth: h, minHeight: h, maxHeight: h)
+                .background(color, in: Capsule())
+                .overlay(Capsule().stroke(.white, lineWidth: own ? 2.5 : 1.5))
+                .padding(ring)
+                .background(own ? color.opacity(0.35) : .clear, in: Capsule())
+                .shadow(color: .black.opacity(0.3), radius: 1.5, y: 1)
+        }
+        // Below the badge without moving it off its place (the annotation is centred on the view).
+        .overlay(alignment: .bottom) {
+            if let label {
+                Text(label).font(.caption.weight(.bold))
+                    .padding(.horizontal, 4)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 4))
+                    .fixedSize()
+                    .offset(y: h / 2 + ring + 14)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label.map { "\($0), \(line)" } ?? line)
+    }
+
+    /// How far from the badge's centre the chevron goes for [bearing]: just outside the pill's edge that way.
+    static func chevronDistance(width: CGFloat, height: CGFloat, bearing: Double) -> CGFloat {
+        let hw = width / 2, hh = height / 2
+        let dx = CGFloat(sin(bearing * .pi / 180)), dy = CGFloat(-cos(bearing * .pi / 180))
+        func inside(_ t: CGFloat) -> Bool {
+            let x = abs(dx * t), y = abs(dy * t), straight = hw - hh
+            return x <= straight ? y <= hh : (x - straight) * (x - straight) + y * y <= hh * hh
+        }
+        var lo: CGFloat = 0, hi = hw + hh
+        for _ in 0..<20 {
+            let mid = (lo + hi) / 2
+            if inside(mid) { lo = mid } else { hi = mid }
+        }
+        return lo + 9
+    }
+}
+
+/// An arrowhead pointing up.
+private struct Chevron: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.midX, y: r.minY + r.height * 0.08))
+        p.addLine(to: CGPoint(x: r.minX + r.width * 0.92, y: r.minY + r.height * 0.86))
+        p.addLine(to: CGPoint(x: r.midX, y: r.minY + r.height * 0.64))
+        p.addLine(to: CGPoint(x: r.minX + r.width * 0.08, y: r.minY + r.height * 0.86))
+        p.closeSubpath()
+        return p
     }
 }
 

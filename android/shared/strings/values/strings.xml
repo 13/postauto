@@ -195,18 +195,15 @@
     <!-- iOS calendar permission prompt (Info.plist) -->
     <string name="calendar_reason" tools:ignore="UnusedResources">Adds your rides to your calendar.</string>
     <string name="map">Map</string>
-    <string name="map_vehicle">Live position</string>
-    <plurals name="map_line_buses">
-        <item quantity="one">%1$d bus on line %2$s now</item>
-        <item quantity="other">%1$d buses on line %2$s now</item>
-    </plurals>
-    <plurals name="map_line_vehicles">
-        <item quantity="one">%1$d vehicle on line %2$s now</item>
-        <item quantity="other">%1$d vehicles on line %2$s now</item>
-    </plurals>
-    <string name="map_show_others">Show all on the map</string>
     <string name="age_seconds">%1$d s ago</string>
     <string name="age_minutes">%1$d min ago</string>
+    <string name="map_all_line">All buses of line %1$s</string>
+    <string name="map_all_line_vehicles">All vehicles of line %1$s</string>
+    <string name="map_your_bus">Your bus</string>
+    <string name="map_your_vehicle">Your ride</string>
+    <string name="map_estimated">estimated</string>
+    <string name="map_updated_seconds">Updated %1$d s ago</string>
+    <string name="map_updated_minutes">Updated %1$d min ago</string>
     <string name="disruption_alerts">Disruption alerts for favourites</string>
     <string name="disruption_alerts_body">Checked about once an hour: new disruptions at your favourite stops and on the lines you filtered them to.</string>
     <string name="disruption_channel">Disruptions</string>

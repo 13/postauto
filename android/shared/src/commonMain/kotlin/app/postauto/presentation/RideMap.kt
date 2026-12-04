@@ -5,7 +5,10 @@ import app.postauto.core.Mode
 import app.postauto.core.between
 import app.postauto.core.StopTime
 import app.postauto.core.VehicleStatus
+import app.postauto.core.nowLocal
+import app.postauto.core.vehicleKey
 import app.postauto.core.wgs84
+import kotlinx.datetime.LocalDateTime
 
 // What the map of the details sheet shows, decided here so both apps only draw it.
 
@@ -15,13 +18,54 @@ data class GeoPoint(val lat: Double, val lon: Double)
 /** BOARD/ALIGHT: where the rider gets on and off (known ends of a ride); PLACE: an address or position a walk starts or ends at. */
 enum class MapStopKind { BOARD, ALIGHT, STOP, PLACE }
 
-data class MapStop(val name: String, val point: GeoPoint, val kind: MapStopKind, val colorArgb: Long)
+/**
+ * A stop on the map: of ride leg [leg] (index into [Details.legs]), [index] in its shown stop list (see [rideStops]);
+ * a [MapStopKind.PLACE] has index -1. [key] identifies it for taps.
+ */
+data class MapStop(
+    val name: String,
+    val point: GeoPoint,
+    val kind: MapStopKind,
+    val colorArgb: Long,
+    val leg: Int = 0,
+    val index: Int = 0,
+) {
+    val key: String get() = "s:$leg:$index:${kind.name}"
+}
 
 /** One leg as a line along its way (street geometry, else straight through its stops): a ride in its line colour, or a walk (dashed). */
 data class MapLine(val points: List<GeoPoint>, val colorArgb: Long, val walk: Boolean)
 
-/** A vehicle: its GPS position ([gps]), else the stop it is standing at. */
-data class MapVehicle(val point: GeoPoint, val mode: Mode, val colorArgb: Long, val gps: Boolean)
+/** Positions older than this are drawn faded: the vehicle may well be elsewhere by now. */
+const val STALE_SECONDS = 120L
+
+/** The rider's bus is moved on along its way from its last report for at most this long ([MapVehicle.estimated]). */
+const val MAX_ESTIMATE_SECONDS = 60L
+
+/**
+ * The rider's own vehicle on ride leg [leg]: its GPS position ([gps]), else the stop it is standing at. [bearing]:
+ * which way it drives (degrees clockwise from north; null = unknown, no arrow). [ageSeconds]: how old the position
+ * is now. [estimated]: [point] is moved on along the way from the last report (see [MAX_ESTIMATE_SECONDS]).
+ * [towards]: the stop it is driving to, or standing at when [atStop]. [key]: as the same vehicle among the others.
+ */
+data class MapVehicle(
+    val point: GeoPoint,
+    val mode: Mode,
+    val colorArgb: Long,
+    val gps: Boolean,
+    val key: String = "own",
+    val line: String = "",
+    val leg: Int = 0,
+    val bearing: Double? = null,
+    val ageSeconds: Long = 0,
+    val estimated: Boolean = false,
+    val towards: String? = null,
+    val atStop: Boolean = false,
+) {
+    val stale: Boolean get() = ageSeconds > STALE_SECONDS
+    val ageInMinutes: Boolean get() = ageSeconds >= 60
+    val ageValue: Long get() = if (ageInMinutes) ageSeconds / 60 else ageSeconds
+}
 
 data class MapBounds(val south: Double, val west: Double, val north: Double, val east: Double) {
     val center: GeoPoint get() = GeoPoint((south + north) / 2, (west + east) / 2)
@@ -29,7 +73,8 @@ data class MapBounds(val south: Double, val west: Double, val north: Double, val
 
 /**
  * Another vehicle on one of the ride's lines (all directions): [line] towards [destination] (null when the timetable
- * does not know its trip), its position [ageSeconds] old. No heading: the feed has no bearing. [key] identifies it
+ * does not know its trip), its position [ageSeconds] old. [bearing]: worked out (see [vehicleHeading]; the feed has
+ * none), null when unknown. [towards]: the stop it drives to (or stands at when [atStop]). [key] identifies it
  * across polls (for the tapped marker).
  */
 data class MapOtherVehicle(
@@ -40,7 +85,12 @@ data class MapOtherVehicle(
     val colorArgb: Long,
     val destination: String?,
     val ageSeconds: Long,
+    val bearing: Double? = null,
+    val towards: String? = null,
+    val atStop: Boolean = false,
 ) {
+    val stale: Boolean get() = ageSeconds > STALE_SECONDS
+
     /** The age is shown in minutes ("3 min ago") from a minute on, else in seconds ("20 s ago"): [ageValue] in that unit. */
     val ageInMinutes: Boolean get() = ageSeconds >= 60
     val ageValue: Long get() = if (ageInMinutes) ageSeconds / 60 else ageSeconds
@@ -60,7 +110,12 @@ data class RideMap(
     val bounds: MapBounds,
     val others: List<MapOtherVehicle> = emptyList(),
     val lineCounts: List<MapLineCount> = emptyList(),
-)
+    /** Seconds since the last vehicle poll answered ("updated 4 s ago"); null before the first. */
+    val updatedSeconds: Long? = null,
+) {
+    /** The vehicles of [line] shown when [hidden] (line names whose others are switched off) is applied. */
+    fun othersShown(hidden: Set<String>): List<MapOtherVehicle> = others.filter { it.line !in hidden }
+}
 
 /** Grey of a walk's dashed line. */
 const val WALK_LINE_ARGB = 0xFF8A8A8A
@@ -77,8 +132,8 @@ private fun List<Pair<Double, Double>>.points(): List<GeoPoint> = map { (la, lo)
  * position (then there is nothing to draw and the Map button is hidden). Stops without a position are skipped.
  * Uses the same stop lists as the sheet: the loaded stops, else the leg's own ends.
  */
-fun rideMap(d: Details): RideMap? {
-    val legs = d.legs.ifEmpty { listOfNotNull(d.title?.let { it to emptyList<StopTime>() }) }
+fun rideMap(d: Details, now: LocalDateTime = nowLocal()): RideMap? {
+    val legs = d.shownLegs()
     val lines = ArrayList<MapLine>()
     val stops = ArrayList<MapStop>()
     val vehicles = ArrayList<MapVehicle>()
@@ -89,11 +144,11 @@ fun rideMap(d: Details): RideMap? {
             val way = leg.path.points().takeIf { it.size >= 2 } ?: listOfNotNull(a, b).takeIf { it.size == 2 }
             if (way != null) lines += MapLine(simplify(way), WALK_LINE_ARGB, walk = true)
             // A walk's outer end (the journey's start or destination) is a place of its own; inner ends are stops of rides.
-            if (li == 0 && a != null) stops += MapStop(leg.from.name, a, MapStopKind.PLACE, WALK_LINE_ARGB)
-            if (li == legs.lastIndex && b != null) stops += MapStop(leg.to.name, b, MapStopKind.PLACE, WALK_LINE_ARGB)
+            if (li == 0 && a != null) stops += MapStop(leg.from.name, a, MapStopKind.PLACE, WALK_LINE_ARGB, li, -1)
+            if (li == legs.lastIndex && b != null) stops += MapStop(leg.to.name, b, MapStopKind.PLACE, WALK_LINE_ARGB, li, -1)
             return@forEachIndexed
         }
-        val shown = loaded.ifEmpty { listOf(leg.from, leg.to).filter { it.planned != null } }
+        val shown = rideStops(leg, loaded)
         val color = lineColorArgb(leg.line, leg.mode)
         val points = shown.map { it.point() }
         val known = points.filterNotNull()
@@ -110,27 +165,97 @@ fun rideMap(d: Details): RideMap? {
                 i == shown.lastIndex && d.departure == null -> MapStopKind.ALIGHT
                 else -> MapStopKind.STOP
             }
-            stops += MapStop(st.name, p, kind, color)
+            stops += MapStop(st.name, p, kind, color, li, i)
         }
         val v = d.vehicles[li] ?: return@forEachIndexed
         val gps = wgs84(v.state.lat, v.state.lon)?.let { (la, lo) -> GeoPoint(la, lo) }
-        val at = if (gps == null && v.state.status == VehicleStatus.STOPPED_AT) vehicleStopIndex(shown, v.state)?.let { points[it] } else null
-        (gps ?: at)?.let { vehicles += MapVehicle(it, leg.mode, color, gps = gps != null) }
+        val stopIndex = vehicleStopIndex(shown, v.state)
+        val at = if (gps == null && v.state.status == VehicleStatus.STOPPED_AT) stopIndex?.let { points[it] } else null
+        val pos = gps ?: at ?: return@forEachIndexed
+        val age = ageSeconds(v.state.at, v.state.feedAt, d.polledAt, now)
+        val measure = line?.takeIf { it.size >= 2 }?.let(::PathMeasure)
+        val inTransit = v.state.status != VehicleStatus.STOPPED_AT
+        // Driving to a stop of the ride, or (still before the rider's stop) towards that first stop.
+        val nextStop = stopIndex?.let { points[it] } ?: points.firstOrNull { it != null }.takeIf { v.stopsAway > 0 }
+        val bearing = vehicleHeading(pos, measure, nextStop.takeIf { inTransit }, d.moved[v.state.vehicleKey])
+        // Between reports: moved on along the way towards the stop it drives to, at the pace the timetable needs.
+        val estimate = if (gps != null && inTransit && measure != null && stopIndex != null) {
+            estimatePosition(measure, gps, points[stopIndex], shown[stopIndex], v.state.at, now)
+        } else {
+            null
+        }
+        vehicles += MapVehicle(
+            estimate ?: pos, leg.mode, color, gps = gps != null, key = v.state.vehicleKey, line = leg.line.orEmpty(), leg = li,
+            bearing = estimate?.let { e -> measure?.let { m -> m.bearingAt(m.project(e).along) } } ?: bearing,
+            ageSeconds = age, estimated = estimate != null, towards = v.state.name, atStop = !inTransit,
+        )
     }
     val all = stops.map { it.point } + lines.flatMap { it.points }
     if (all.distinct().size < 2) return null
     val lv = d.lineVehicles.orEmpty()
-    return RideMap(lines, stops, vehicles, bounds(all + vehicles.map { it.point }), otherVehicles(lv), lineCounts(lv))
+    return RideMap(lines, stops, vehicles, bounds(all + vehicles.map { it.point }), otherVehicles(lv, d.moved, d.polledAt, now), lineCounts(lv),
+        d.polledAt?.let { between(it, now).inWholeSeconds.coerceAtLeast(0) },
+    )
 }
 
-/** The vehicles of the ride's lines other than the rider's own (that one is [RideMap.vehicles]). */
-fun otherVehicles(lines: List<LineVehicles>): List<MapOtherVehicle> =
+/** The stops a ride leg shows (in the sheet and on the map): the loaded ones, else its own ends that have a time. */
+fun rideStops(leg: app.postauto.core.Leg, loaded: List<StopTime>): List<StopTime> =
+    loaded.ifEmpty { listOf(leg.from, leg.to).filter { it.planned != null } }
+
+/**
+ * How old a position reported at [at] is at [now]: its age by the feed's clock ([feedAt]) when it was polled
+ * ([polledAt], device clock), plus the time since. Without [polledAt] just the age by the feed's clock.
+ */
+fun ageSeconds(at: LocalDateTime, feedAt: LocalDateTime, polledAt: LocalDateTime?, now: LocalDateTime): Long {
+    val atPoll = between(at, feedAt).inWholeSeconds.coerceAtLeast(0)
+    val since = polledAt?.let { between(it, now).inWholeSeconds.coerceAtLeast(0) } ?: 0
+    return atPoll + since
+}
+
+/**
+ * The rider's bus moved on from its last report ([reported], at [reportedAt]) along [path] towards the stop it is
+ * driving to ([stopPoint], [stop]), at the pace that brings it there at the stop's expected time (estimate, else
+ * timetable): never past that stop and for at most [MAX_ESTIMATE_SECONDS]. Null when there is nothing sensible to
+ * estimate (off the way, the stop behind it, the expected time already passed, no time, or not moved by 5 m).
+ */
+fun estimatePosition(path: PathMeasure, reported: GeoPoint, stopPoint: GeoPoint?, stop: StopTime, reportedAt: LocalDateTime, now: LocalDateTime): GeoPoint? {
+    stopPoint ?: return null
+    val from = path.project(reported)
+    val to = path.project(stopPoint)
+    if (from.off > ON_PATH_METERS || to.off > ON_PATH_METERS || to.along <= from.along) return null
+    val due = stop.arrEstimated ?: stop.depEstimated ?: stop.arrPlanned ?: stop.depPlanned ?: return null
+    val left = between(reportedAt, due).inWholeSeconds
+    if (left <= 5) return null
+    val elapsed = between(reportedAt, now).inWholeSeconds.coerceIn(0, MAX_ESTIMATE_SECONDS)
+    // A bus does not go faster than about 90 km/h in town and valley; a later time than that is a timetable oddity.
+    val speed = ((to.along - from.along) / left).coerceAtMost(25.0)
+    val along = (from.along + speed * elapsed).coerceAtMost(to.along)
+    if (along - from.along < 5.0) return null
+    return path.pointAt(along)
+}
+
+/**
+ * The vehicles of the ride's lines other than the rider's own (that one is [RideMap.vehicles]), each with its
+ * heading: towards the stop it drives to, else its last move ([moved], by key).
+ */
+fun otherVehicles(
+    lines: List<LineVehicles>,
+    moved: Map<String, Double> = emptyMap(),
+    polledAt: LocalDateTime? = null,
+    now: LocalDateTime = polledAt ?: nowLocal(),
+): List<MapOtherVehicle> =
     lines.flatMap { l ->
         val color = lineColorArgb(l.line, l.mode)
         l.vehicles.filter { !it.own }.map { v ->
+            val p = GeoPoint(v.lat, v.lon)
+            val inTransit = v.status != VehicleStatus.STOPPED_AT
+            val stop = v.stop?.let { s -> wgs84(s.lat, s.lon)?.let { (la, lo) -> GeoPoint(la, lo) } }
             MapOtherVehicle(
-                v.key, GeoPoint(v.lat, v.lon), l.line, l.mode, color, v.destination,
-                between(v.at, v.feedAt).inWholeSeconds.coerceAtLeast(0),
+                v.key, p, l.line, l.mode, color, v.destination,
+                ageSeconds(v.at, v.feedAt, polledAt, now),
+                bearing = vehicleHeading(p, null, stop.takeIf { inTransit }, moved[v.key]),
+                towards = v.stop?.name,
+                atStop = !inTransit,
             )
         }
     }.distinctBy { it.key }

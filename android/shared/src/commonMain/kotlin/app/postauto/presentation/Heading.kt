@@ -1,0 +1,159 @@
+package app.postauto.presentation
+
+import app.postauto.core.toRadians
+import kotlin.math.PI
+import kotlin.math.asin
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/*
+ * Which way a vehicle drives. The GTFS-RT vehicle feed has no bearing or speed (2026-12-04: none of ~250 vehicles),
+ * so the heading is worked out from what is known: the stop a vehicle is driving to, its previous position, or for
+ * the rider's own bus the ride's way at its position.
+ */
+
+private const val EARTH_RADIUS = 6_371_000.0
+
+/** A vehicle must have moved this far since its last known position for that move to give a heading. */
+const val MIN_MOVE_METERS = 15.0
+
+/** Closer to the stop it drives to than this, the direction to that stop says little (it may be beside it). */
+const val MIN_TO_STOP_METERS = 20.0
+
+/** The rider's bus counts as on its way when it is this close to the drawn way. */
+const val ON_PATH_METERS = 40.0
+
+private fun toDegrees(r: Double) = r * 180.0 / PI
+
+/** Great-circle distance in metres. */
+fun distanceMeters(a: GeoPoint, b: GeoPoint): Double {
+    val dLat = toRadians(b.lat - a.lat)
+    val dLon = toRadians(b.lon - a.lon)
+    val h = sin(dLat / 2) * sin(dLat / 2) + cos(toRadians(a.lat)) * cos(toRadians(b.lat)) * sin(dLon / 2) * sin(dLon / 2)
+    return 2 * EARTH_RADIUS * asin(min(1.0, sqrt(h)))
+}
+
+/** Initial bearing from [from] to [to] in degrees clockwise from north, 0 until 360; null for the same point. */
+fun bearingDegrees(from: GeoPoint, to: GeoPoint): Double? {
+    if (from == to) return null
+    val f1 = toRadians(from.lat)
+    val f2 = toRadians(to.lat)
+    val dl = toRadians(to.lon - from.lon)
+    val y = sin(dl) * cos(f2)
+    val x = cos(f1) * sin(f2) - sin(f1) * cos(f2) * cos(dl)
+    return (toDegrees(atan2(y, x)) + 360.0) % 360.0
+}
+
+/**
+ * A polyline measured along its length: where a point falls on it ([project]), the point at a distance along it
+ * ([pointAt]) and its direction there ([bearingAt]). Flat-earth maths around the first point (fine within a ride).
+ */
+class PathMeasure(private val path: List<GeoPoint>) {
+    private val kx: Double
+    private val ky = EARTH_RADIUS * PI / 180
+    /** Distance from the start to each point, in metres. */
+    private val cumulative: DoubleArray
+
+    init {
+        require(path.size >= 2)
+        kx = EARTH_RADIUS * cos(toRadians(path.first().lat)) * PI / 180
+        cumulative = DoubleArray(path.size)
+        for (i in 1 until path.size) cumulative[i] = cumulative[i - 1] + flat(path[i - 1], path[i])
+    }
+
+    val length: Double get() = cumulative.last()
+
+    private fun flat(a: GeoPoint, b: GeoPoint): Double {
+        val dx = (b.lon - a.lon) * kx
+        val dy = (b.lat - a.lat) * ky
+        return sqrt(dx * dx + dy * dy)
+    }
+
+    /** Where [p] falls on the path: metres along it, and how far [p] is from it. */
+    data class Projection(val along: Double, val off: Double)
+
+    fun project(p: GeoPoint): Projection {
+        var best = Projection(0.0, Double.MAX_VALUE)
+        for (i in 0 until path.lastIndex) {
+            val a = path[i]
+            val b = path[i + 1]
+            val dx = (b.lon - a.lon) * kx
+            val dy = (b.lat - a.lat) * ky
+            val px = (p.lon - a.lon) * kx
+            val py = (p.lat - a.lat) * ky
+            val len2 = dx * dx + dy * dy
+            val t = if (len2 == 0.0) 0.0 else ((px * dx + py * dy) / len2).coerceIn(0.0, 1.0)
+            val qx = t * dx - px
+            val qy = t * dy - py
+            val off = sqrt(qx * qx + qy * qy)
+            if (off < best.off) best = Projection(cumulative[i] + t * (cumulative[i + 1] - cumulative[i]), off)
+        }
+        return best
+    }
+
+    private fun segmentAt(along: Double): Int {
+        val s = along.coerceIn(0.0, length)
+        for (i in 0 until path.lastIndex) if (s <= cumulative[i + 1] && cumulative[i + 1] > cumulative[i]) return i
+        return (path.lastIndex - 1).coerceAtLeast(0)
+    }
+
+    fun pointAt(along: Double): GeoPoint {
+        val i = segmentAt(along)
+        val a = path[i]
+        val b = path[i + 1]
+        val seg = cumulative[i + 1] - cumulative[i]
+        val t = if (seg == 0.0) 0.0 else ((along.coerceIn(0.0, length) - cumulative[i]) / seg).coerceIn(0.0, 1.0)
+        return GeoPoint(a.lat + (b.lat - a.lat) * t, a.lon + (b.lon - a.lon) * t)
+    }
+
+    /** The direction of the path [along] metres from its start (the segment there; the last one past the end). */
+    fun bearingAt(along: Double): Double? {
+        val i = segmentAt(along)
+        // A zero-length segment has no direction: the next one that has.
+        for (j in i until path.lastIndex) bearingDegrees(path[j], path[j + 1])?.let { return it }
+        return null
+    }
+}
+
+/**
+ * Where a vehicle drove, kept between polls of one open details sheet: each vehicle's last position and the heading
+ * of its last move of at least [MIN_MOVE_METERS] (a bus standing or creeping keeps the heading it had).
+ */
+class HeadingTracker {
+    private val last = HashMap<String, GeoPoint>()
+    private val headings = HashMap<String, Double>()
+
+    /** Records the positions of one poll ([key] to position); returns the heading of every vehicle that has one. */
+    fun update(positions: Map<String, GeoPoint>): Map<String, Double> {
+        for ((key, p) in positions) {
+            val before = last[key]
+            if (before == null) {
+                last[key] = p
+                continue
+            }
+            if (distanceMeters(before, p) >= MIN_MOVE_METERS) {
+                bearingDegrees(before, p)?.let { headings[key] = it }
+                last[key] = p
+            }
+        }
+        return positions.keys.mapNotNull { k -> headings[k]?.let { k to it } }.toMap()
+    }
+}
+
+/**
+ * The heading of a vehicle at [at] (degrees clockwise from north), from the best source there is: the direction of
+ * the ride's way where the vehicle is on it ([path], the rider's own bus), the direction to the stop it is driving
+ * to ([nextStop], when in transit and not right beside it), else the direction of its last move ([moved]). Null
+ * when none is known: no arrow then.
+ */
+fun vehicleHeading(at: GeoPoint, path: PathMeasure?, nextStop: GeoPoint?, moved: Double?): Double? {
+    if (path != null) {
+        val p = path.project(at)
+        if (p.off <= ON_PATH_METERS && p.along < path.length) path.bearingAt(p.along)?.let { return it }
+    }
+    if (nextStop != null && distanceMeters(at, nextStop) >= MIN_TO_STOP_METERS) bearingDegrees(at, nextStop)?.let { return it }
+    return moved
+}

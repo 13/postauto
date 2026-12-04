@@ -32,7 +32,7 @@ data class CalendarEvent(
 )
 
 /** The legs the details sheet shows (before its stops have loaded: the departure alone). */
-private fun Details.shownLegs(): List<Pair<Leg, List<StopTime>>> =
+fun Details.shownLegs(): List<Pair<Leg, List<StopTime>>> =
     legs.ifEmpty { listOfNotNull(title?.let { it to emptyList() }) }
 
 /** Where a ride starts and ends: the leg's own ends, else the ends of its stop list (a departure's final stop). */

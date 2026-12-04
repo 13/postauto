@@ -192,20 +192,15 @@
     <string name="no_calendar_app">Nessuna app calendario trovata.</string>
     <string name="calendar_reason">Aggiunge i tuoi viaggi al calendario.</string>
     <string name="map">Mappa</string>
-    <string name="map_vehicle">Posizione in tempo reale</string>
-    <plurals name="map_line_buses">
-        <item quantity="one">Ora %1$d autobus sulla linea %2$s</item>
-        <item quantity="many">Ora %1$d autobus sulla linea %2$s</item>
-        <item quantity="other">Ora %1$d autobus sulla linea %2$s</item>
-    </plurals>
-    <plurals name="map_line_vehicles">
-        <item quantity="one">Ora %1$d mezzo sulla linea %2$s</item>
-        <item quantity="many">Ora %1$d mezzi sulla linea %2$s</item>
-        <item quantity="other">Ora %1$d mezzi sulla linea %2$s</item>
-    </plurals>
-    <string name="map_show_others">Mostra tutti sulla mappa</string>
     <string name="age_seconds">%1$d s fa</string>
     <string name="age_minutes">%1$d min fa</string>
+    <string name="map_all_line">Tutti i bus della linea %1$s</string>
+    <string name="map_all_line_vehicles">Tutti i mezzi della linea %1$s</string>
+    <string name="map_your_bus">Il tuo bus</string>
+    <string name="map_your_vehicle">La tua corsa</string>
+    <string name="map_estimated">stimata</string>
+    <string name="map_updated_seconds">Aggiornato %1$d s fa</string>
+    <string name="map_updated_minutes">Aggiornato %1$d min fa</string>
     <string name="disruption_alerts">Avvisi di disservizio per i preferiti</string>
     <string name="disruption_alerts_body">Controllo circa ogni ora: nuovi disservizi alle fermate preferite e sulle linee per cui le hai filtrate.</string>
     <string name="disruption_channel">Disservizi</string>

@@ -107,8 +107,10 @@ struct DetailsSheet: View {
             .fullScreenCover(isPresented: $showMap, onDismiss: { model.vm.mapClosed() }) {
                 NavigationStack {
                     Group {
-                        // Rebuilt with each vehicle poll while open.
-                        if let rideMap { RideMapView(map: rideMap) } else { ProgressView() }
+                        // Rebuilt every second while open (ages tick, the rider's bus moves on) and with each poll.
+                        TimelineView(.periodic(from: .now, by: 1)) { _ in
+                            if let m = Bridge.shared.rideMap(d: d) { RideMapView(map: m) } else { ProgressView() }
+                        }
                     }
                     .ignoresSafeArea(edges: .bottom)
                     .navigationTitle(L("map"))

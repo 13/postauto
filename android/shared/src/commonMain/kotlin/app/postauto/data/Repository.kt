@@ -32,6 +32,7 @@ import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.offsetAt
 import kotlinx.datetime.toInstant
 import kotlin.jvm.JvmName
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -50,6 +51,12 @@ data class Board<T>(
 
 /** Where a ride's vehicle is now; [stopsAway] ≤ 0 means at or past the boarding stop. */
 data class VehicleView(val state: VehicleState, val stopsAway: Int)
+
+/**
+ * How old a vehicle download may be while the map is open: the feed's header changes every 30 s, so the map's poll
+ * every 10 s that may reuse a download up to 8 s old picks a new feed up within about 10 s.
+ */
+val MAP_VEHICLE_CACHE: Duration = 8.seconds
 
 /** Why nothing could be shown. */
 sealed class NoDataException(msg: String) : Exception(msg) {
@@ -525,9 +532,12 @@ class Repository(
     /** Last download attempt; a null feed is a failure, kept for the shorter [VEHICLE_FAILURE_CACHE]. */
     private var vehicleCache: Pair<TimeSource.Monotonic.ValueTimeMark, Feed<VehiclePosition>?>? = null
 
-    /** Vehicle positions, shared for [VEHICLE_CACHE] so the legs of one ride need one download (a failure for [VEHICLE_FAILURE_CACHE]). */
-    private suspend fun vehicles(): Feed<VehiclePosition>? = vehicleMutex.withLock {
-        vehicleCache?.let { (mark, feed) -> if (mark.elapsedNow() < (if (feed != null) VEHICLE_CACHE else VEHICLE_FAILURE_CACHE)) return@withLock feed }
+    /**
+     * Vehicle positions, shared for [maxAge] (default [VEHICLE_CACHE]) so the legs of one ride need one download (a
+     * failure for [VEHICLE_FAILURE_CACHE]). The open map asks for fresher ones ([MAP_VEHICLE_CACHE]).
+     */
+    private suspend fun vehicles(maxAge: Duration = VEHICLE_CACHE): Feed<VehiclePosition>? = vehicleMutex.withLock {
+        vehicleCache?.let { (mark, feed) -> if (mark.elapsedNow() < (if (feed != null) maxAge else VEHICLE_FAILURE_CACHE)) return@withLock feed }
         val feed = fetchRealtime("vehicle positions", LIVE_DEADLINE_MS) { realtime.vehicles() }
         vehicleCache = TimeSource.Monotonic.markNow() to feed
         feed
@@ -536,19 +546,19 @@ class Repository(
     /** Forgets the cached vehicle download or failure, so the next lookup asks again (tests do not wait 20 s). */
     internal suspend fun expireVehicleCache() = vehicleMutex.withLock { vehicleCache = null }
 
-    suspend fun vehicleFor(d: Departure): VehicleView? =
-        vehicleFor(d.offlineRef, d.stationId, d.line, d.mode, d.planned)
+    suspend fun vehicleFor(d: Departure, maxAge: Duration = VEHICLE_CACHE): VehicleView? =
+        vehicleFor(d.offlineRef, d.stationId, d.line, d.mode, d.planned, maxAge)
 
-    suspend fun vehicleFor(leg: Leg): VehicleView? =
-        vehicleFor(leg.offlineRef, leg.from.stationId, leg.line, leg.mode, leg.from.depPlanned)
+    suspend fun vehicleFor(leg: Leg, maxAge: Duration = VEHICLE_CACHE): VehicleView? =
+        vehicleFor(leg.offlineRef, leg.from.stationId, leg.line, leg.mode, leg.from.depPlanned, maxAge)
 
     /** Where the vehicle of this ride is: its trip (or the shifted label, see [vehicleOn]) + route + service day. Null on any failure. */
-    private suspend fun vehicleFor(ref: OfflineTripRef?, stationId: String?, line: String?, mode: Mode, planned: LocalDateTime?): VehicleView? {
+    private suspend fun vehicleFor(ref: OfflineTripRef?, stationId: String?, line: String?, mode: Mode, planned: LocalDateTime?, maxAge: Duration): VehicleView? {
         try {
             val (r, stations, shifted) = withContext(IO) {
                 store.read { tt -> tt.resolve(ref, stationId, line, mode, planned)?.let { Triple(it, tt.tripStations(it.ref), tt.shiftedLabels(it, planned)) } }
             } ?: return null
-            val feed = vehicles() ?: return null
+            val feed = vehicles(maxAge) ?: return null
             val v = vehicleOn(r.key, stations, feed, shifted) ?: return null
             return VehicleView(v, stopsAway(r.ref.fromSeq, v, stations))
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -585,15 +595,23 @@ class Repository(
 
     /**
      * Every vehicle now on [lines] (all directions, see [lineVehicles]), from the shared vehicle download ([vehicles]);
-     * [own]: the rider's vehicles found by [vehicleFor], marked as such. Null offline or on any failure.
+     * [own]: the rider's vehicles found by [vehicleFor], marked as such; [maxAge]: how old a cached download may be.
+     * Null offline or on any failure.
      */
-    suspend fun lineVehicles(lines: List<LineRoutes>, own: Collection<VehicleState>): List<LineVehicles>? {
+    suspend fun lineVehicles(lines: List<LineRoutes>, own: Collection<VehicleState>, maxAge: Duration = VEHICLE_CACHE): List<LineVehicles>? {
         if (lines.isEmpty()) return null
         try {
-            val feed = vehicles() ?: return null
+            val feed = vehicles(maxAge) ?: return null
             val all = lines.flatMap { vehiclesOnRoutes(it.routeIds, feed) }
-            val destinations = withContext(IO) { store.read { tt -> tt.tripDestinations(all.map { it.tripId }) } }.orEmpty()
-            return lines.map { lineVehicles(it, feed, destinations, own) }
+            val (destinations, stops) = withContext(IO) {
+                store.read { tt ->
+                    val stops = all.mapNotNull { it.stopId?.let(::stationOf) }.distinct().mapNotNull { gid ->
+                        tt.stationName(gid)?.let { name -> val c = tt.coordOf(gid); gid to StopPlace(gid, name, c?.first, c?.second) }
+                    }.toMap()
+                    tt.tripDestinations(all.map { it.tripId }) to stops
+                }
+            } ?: (emptyMap<String, String>() to emptyMap())
+            return lines.map { lineVehicles(it, feed, destinations, own, stops) }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

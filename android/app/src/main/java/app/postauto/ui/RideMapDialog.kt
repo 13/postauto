@@ -6,11 +6,17 @@ import android.graphics.RectF
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.Switch
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.runtime.withFrameNanos
+import app.postauto.presentation.GeoPoint
+import app.postauto.presentation.distanceMeters
+import com.google.gson.JsonArray
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.res.pluralStringResource
 import app.postauto.core.Mode
 import app.postauto.presentation.MapLineCount
 import app.postauto.presentation.MapOtherVehicle
@@ -80,17 +86,20 @@ import org.maplibre.geojson.Point
 private const val STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
 
 /**
- * Full-screen map of the ride: [map] is recomputed from the details on every vehicle poll, so the vehicle moves
- * without a poller of its own. MapLibre is set up here, on first open, so nothing loads before. While it is open
- * the poll also brings every other vehicle of the ride's lines ([RideMap.others], smaller dots); a tap on one shows
- * its line, destination and the age of its position, and a switch hides them.
+ * Full-screen map of the ride: [map] is recomputed from the details every second while it is open (ages tick, the
+ * rider's bus is moved on between reports) and on every vehicle poll. MapLibre is set up here, on first open, so
+ * nothing loads before. While it is open the poll also brings every other vehicle of the ride's lines
+ * ([RideMap.others], smaller see-through badges); a chip per line switches them, a tap on one shows its line,
+ * destination and the age of its position.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RideMapDialog(map: RideMap, title: String, onDismiss: () -> Unit) {
-    var showOthers by rememberSaveable { mutableStateOf(true) }
+    // Lines whose other vehicles are switched off.
+    var hidden by remember { mutableStateOf(emptySet<String>()) }
     var selected by remember { mutableStateOf<String?>(null) }
-    val tapped = map.others.firstOrNull { it.key == selected }?.takeIf { showOthers }
+    val others = map.othersShown(hidden)
+    val tapped = others.firstOrNull { it.key == selected }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Scaffold(
             topBar = {
@@ -101,38 +110,47 @@ fun RideMapDialog(map: RideMap, title: String, onDismiss: () -> Unit) {
             },
         ) { padding ->
             Box(Modifier.padding(padding).fillMaxSize()) {
-                RideMapView(map, showOthers, tapped?.key, { selected = it }, Modifier.fillMaxSize())
-                // What the big dot is; how many vehicles each line has out now, and the switch for their dots.
-                val own = map.vehicles.firstOrNull()
-                if (own != null || map.lineCounts.isNotEmpty()) {
-                    Surface(
-                        Modifier.align(Alignment.TopStart).padding(12.dp),
-                        shape = MaterialTheme.shapes.small,
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
-                        shadowElevation = 2.dp,
-                    ) {
-                        Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            own?.let { v ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.size(12.dp).clip(CircleShape).background(Color(v.colorArgb)))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(stringResource(R.string.map_vehicle), style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
+                RideMapView(map, others, tapped?.key, { selected = it }, Modifier.fillMaxSize())
+                Column(Modifier.align(Alignment.TopStart).fillMaxWidth()) {
+                    // One chip per line of the ride: "All buses of line 201 · 4", on by default.
+                    if (map.lineCounts.isNotEmpty()) {
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             map.lineCounts.forEach { c ->
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.padding(horizontal = 2.dp).size(8.dp).clip(CircleShape).background(Color(c.colorArgb)))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(lineCountText(c), style = MaterialTheme.typography.labelMedium)
-                                }
+                                val on = c.line !in hidden
+                                FilterChip(
+                                    selected = on,
+                                    onClick = { hidden = if (on) hidden + c.line else hidden - c.line },
+                                    label = { Text(lineChipText(c)) },
+                                    leadingIcon = {
+                                        if (on) {
+                                            Icon(Icons.Default.Check, null, Modifier.size(FilterChipDefaults.IconSize))
+                                        } else {
+                                            Box(Modifier.size(10.dp).clip(CircleShape).background(Color(c.colorArgb)))
+                                        }
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    elevation = FilterChipDefaults.filterChipElevation(elevation = 2.dp),
+                                )
                             }
-                            if (map.others.isNotEmpty()) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(stringResource(R.string.map_show_others), style = MaterialTheme.typography.labelMedium)
-                                    Spacer(Modifier.width(8.dp))
-                                    Switch(checked = showOthers, onCheckedChange = { showOthers = it }, modifier = Modifier.scale(0.8f))
-                                }
-                            }
+                        }
+                    }
+                    // "Updated 4 s ago", ticking.
+                    map.updatedSeconds?.let { secs ->
+                        Surface(
+                            Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                            shadowElevation = 1.dp,
+                        ) {
+                            Text(
+                                updatedText(secs),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
                         }
                     }
                 }
@@ -156,10 +174,14 @@ fun RideMapDialog(map: RideMap, title: String, onDismiss: () -> Unit) {
     }
 }
 
-/** "4 buses on line 1 now" (other modes: "vehicles"). */
+/** "All buses of line 201 · 4" (other modes: "vehicles"). */
 @Composable
-private fun lineCountText(c: MapLineCount): String =
-    pluralStringResource(if (c.mode == Mode.BUS) R.plurals.map_line_buses else R.plurals.map_line_vehicles, c.count, c.count, c.line)
+private fun lineChipText(c: MapLineCount): String =
+    stringResource(if (c.mode == Mode.BUS) R.string.map_all_line else R.string.map_all_line_vehicles, c.line) + " · " + c.count
+
+@Composable
+private fun updatedText(secs: Long): String =
+    if (secs >= 60) stringResource(R.string.map_updated_minutes, secs / 60) else stringResource(R.string.map_updated_seconds, secs)
 
 /** "1 → Maria Himmelfahrt · 20 s ago" ("1 · 20 s ago" when its trip is unknown). */
 @Composable
@@ -169,17 +191,39 @@ private fun otherVehicleText(v: MapOtherVehicle): String {
     return "$head · $age"
 }
 
+/** A vehicle marker as drawn: where, which badge, which way, how see-through. */
+private data class Marker(
+    val key: String,
+    val point: GeoPoint,
+    val mode: Mode,
+    val line: String,
+    val argb: Long,
+    val own: Boolean,
+    val bearing: Double?,
+    val opacity: Float,
+    val label: String?,
+    val selected: Boolean,
+)
+
+/** Markers glide to their new place over this long (a jump farther than [JUMP_METERS] is not animated). */
+private const val GLIDE_MS = 1000.0
+private const val JUMP_METERS = 2000.0
+
 /**
- * The MapLibre map. [showOthers]: draw [RideMap.others]; [selected]: key of the tapped one (drawn larger);
+ * The MapLibre map. [others]: the other vehicles to draw; [selected]: key of the tapped one (drawn larger);
  * [onTap]: a tap selects the other vehicle under it, or clears the selection (null) elsewhere.
  */
 @Composable
-private fun RideMapView(map: RideMap, showOthers: Boolean, selected: String?, onTap: (String?) -> Unit, modifier: Modifier) {
+private fun RideMapView(map: RideMap, others: List<MapOtherVehicle>, selected: String?, onTap: (String?) -> Unit, modifier: Modifier) {
     val context = LocalContext.current
     val tap by rememberUpdatedState(onTap)
-    val tapRadius = with(LocalDensity.current) { 16.dp.toPx() }
+    val density = LocalDensity.current.density
+    val tapRadius = 24 * density
     val mapView = remember { newMapView(context) }
     var style by remember { mutableStateOf<Style?>(null) }
+    // Badge sizes by image name (for the chevron's distance), and where each marker is drawn now (for gliding).
+    val badges = remember { HashMap<String, BadgeSize>() }
+    val drawn = remember { HashMap<String, GeoPoint>() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, mapView) {
         // Replays the events up to the current state; ON_CREATE was done when the view was made.
@@ -205,11 +249,11 @@ private fun RideMapView(map: RideMap, showOthers: Boolean, selected: String?, on
         mapView.getMapAsync { m ->
             m.uiSettings.isRotateGesturesEnabled = false
             m.uiSettings.isTiltGesturesEnabled = false
-            // Other vehicles: a tap within a finger's width of a dot selects it.
+            // Other vehicles: a tap within a finger's width of a badge selects it.
             m.addOnMapClickListener { ll ->
                 val p = m.projection.toScreenLocation(ll)
                 val r = tapRadius
-                val hit = m.queryRenderedFeatures(RectF(p.x - r, p.y - r, p.x + r, p.y + r), OTHERS)
+                val hit = m.queryRenderedFeatures(RectF(p.x - r, p.y - r, p.x + r, p.y + r), "$OTHERS-badge")
                     .minByOrNull { f -> (f.geometry() as? Point)?.let { distanceSq(m.projection.toScreenLocation(LatLng(it.latitude(), it.longitude())), p) } ?: Float.MAX_VALUE }
                 tap(hit?.getStringProperty(KEY))
                 hit != null
@@ -226,15 +270,66 @@ private fun RideMapView(map: RideMap, showOthers: Boolean, selected: String?, on
             }
         }
     }
-    LaunchedEffect(style, map) {
-        val s = style ?: return@LaunchedEffect
-        s.getSourceAs<GeoJsonSource>(LINES)?.setGeoJson(linesOf(map))
-        s.getSourceAs<GeoJsonSource>(STOPS)?.setGeoJson(stopsOf(map))
-        s.getSourceAs<GeoJsonSource>(VEHICLES)?.setGeoJson(vehiclesOf(map))
+    LaunchedEffect(style, map.lines) {
+        style?.getSourceAs<GeoJsonSource>(LINES)?.setGeoJson(linesOf(map))
     }
-    LaunchedEffect(style, map, showOthers, selected) {
+    LaunchedEffect(style, map.stops) {
+        style?.getSourceAs<GeoJsonSource>(STOPS)?.setGeoJson(stopsOf(map))
+    }
+    val ownLabel = stringResource(R.string.map_your_bus)
+    val ownOther = stringResource(R.string.map_your_vehicle)
+    val estimated = stringResource(R.string.map_estimated)
+    val markers = map.vehicles.map { v ->
+        Marker(
+            v.key, v.point, v.mode, v.line, v.colorArgb, own = true, v.bearing,
+            opacity = if (v.stale) 0.5f else 1f,
+            label = (if (v.mode == Mode.BUS) ownLabel else ownOther) + if (v.estimated) " · $estimated" else "",
+            selected = false,
+        )
+    } + others.map { v ->
+        Marker(
+            v.key, v.point, v.mode, v.line, v.colorArgb, own = false, v.bearing,
+            opacity = when {
+                v.key == selected -> 1f
+                v.stale -> 0.35f
+                else -> 0.8f
+            },
+            label = null, selected = v.key == selected,
+        )
+    }
+    LaunchedEffect(style, markers) {
         val s = style ?: return@LaunchedEffect
-        s.getSourceAs<GeoJsonSource>(OTHERS)?.setGeoJson(othersOf(if (showOthers) map.others else emptyList(), selected))
+        for (mk in markers) {
+            val name = badgeName(mk.mode, mk.line, mk.argb, mk.own)
+            if (name !in badges || s.getImage(name) == null) {
+                val b = drawBadge(density, mk.mode, mk.line, mk.argb, mk.own)
+                s.addImage(name, b.bitmap)
+                badges[name] = b.size
+            }
+            val chevron = chevronName(mk.argb)
+            if (s.getImage(chevron) == null) s.addImage(chevron, drawChevron(density, mk.argb))
+        }
+        // Glide from where each marker is drawn to its new place.
+        val from = HashMap(drawn)
+        val start = withFrameNanos { it }
+        while (true) {
+            val f = withFrameNanos { ((it - start) / 1e6 / GLIDE_MS).coerceIn(0.0, 1.0) }
+            val e = f * (2 - f)
+            val placed = markers.map { mk ->
+                val a = from[mk.key]
+                val p = if (a == null || f >= 1.0 || distanceMeters(a, mk.point) > JUMP_METERS) {
+                    mk.point
+                } else {
+                    GeoPoint(a.lat + (mk.point.lat - a.lat) * e, a.lon + (mk.point.lon - a.lon) * e)
+                }
+                drawn[mk.key] = p
+                mk to p
+            }
+            s.getSourceAs<GeoJsonSource>(VEHICLES)?.setGeoJson(markersOf(placed.filter { it.first.own }, badges))
+            s.getSourceAs<GeoJsonSource>(OTHERS)?.setGeoJson(markersOf(placed.filter { !it.first.own }, badges))
+            if (f >= 1.0) break
+        }
+        drawn.keys.retainAll(markers.map { it.key }.toSet())
     }
     AndroidView(factory = { mapView }, modifier = modifier)
 }
@@ -254,6 +349,12 @@ private const val COLOR = "color"
 private const val KIND = "kind"
 private const val NAME = "name"
 private const val WALK = "walk"
+private const val IMAGE = "image"
+private const val CHEVRON = "chevron"
+private const val BEARING = "bearing"
+private const val OFFSET = "offset"
+private const val OPACITY = "opacity"
+private const val LABEL = "label"
 
 private fun hex(argb: Long) = String.format(java.util.Locale.ROOT, "#%06X", argb and 0xFFFFFF)
 
@@ -262,7 +363,6 @@ private val color: Expression get() = Expression.toColor(Expression.get(COLOR))
 private fun addLayers(s: Style) {
     s.addSource(GeoJsonSource(LINES))
     s.addSource(GeoJsonSource(STOPS))
-    s.addSource(GeoJsonSource(VEHICLES))
     s.addLayer(
         LineLayer("$LINES-ride", LINES).withFilter(Expression.eq(Expression.get(WALK), false)).withProperties(
             PropertyFactory.lineColor(color),
@@ -304,29 +404,43 @@ private fun addLayers(s: Style) {
             PropertyFactory.textOptional(true),
         ),
     )
-    // The line's other vehicles: smaller than the rider's own (drawn above them), with a white ring and centre so
-    // they do not pass for stops on the line.
+    // The vehicles above the stops: badges (rounded, with the line number, unlike the round stop dots), the chevron
+    // of the heading just outside them, the rider's own above the others.
     s.addSource(GeoJsonSource(OTHERS))
+    s.addSource(GeoJsonSource(VEHICLES))
+    addMarkerLayers(s, OTHERS)
+    addMarkerLayers(s, VEHICLES)
+}
+
+private fun addMarkerLayers(s: Style, source: String) {
     s.addLayer(
-        CircleLayer(OTHERS, OTHERS).withProperties(
-            PropertyFactory.circleRadius(Expression.switchCase(Expression.eq(Expression.get(SELECTED), true), Expression.literal(9f), Expression.literal(7f))),
-            PropertyFactory.circleColor(color),
-            PropertyFactory.circleStrokeColor(android.graphics.Color.WHITE),
-            PropertyFactory.circleStrokeWidth(2f),
+        SymbolLayer("$source-chevron", source).withFilter(Expression.has(BEARING)).withProperties(
+            PropertyFactory.iconImage(Expression.get(CHEVRON)),
+            PropertyFactory.iconRotate(Expression.get(BEARING)),
+            PropertyFactory.iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP),
+            PropertyFactory.iconOffset(Expression.get(OFFSET)),
+            // A see-through arrow is lost on the line under it: only a stale one is faded.
+            PropertyFactory.iconOpacity(Expression.min(Expression.literal(1f), Expression.product(Expression.get(OPACITY), Expression.literal(1.25f)))),
+            PropertyFactory.iconAllowOverlap(true),
+            PropertyFactory.iconIgnorePlacement(true),
         ),
     )
     s.addLayer(
-        CircleLayer("$OTHERS-centre", OTHERS).withProperties(
-            PropertyFactory.circleRadius(2.5f),
-            PropertyFactory.circleColor(android.graphics.Color.WHITE),
-        ),
-    )
-    s.addLayer(
-        CircleLayer(VEHICLES, VEHICLES).withProperties(
-            PropertyFactory.circleRadius(10f),
-            PropertyFactory.circleColor(color),
-            PropertyFactory.circleStrokeColor(android.graphics.Color.WHITE),
-            PropertyFactory.circleStrokeWidth(3f),
+        SymbolLayer("$source-badge", source).withProperties(
+            PropertyFactory.iconImage(Expression.get(IMAGE)),
+            PropertyFactory.iconSize(Expression.switchCase(Expression.eq(Expression.get(SELECTED), true), Expression.literal(1.25f), Expression.literal(1f))),
+            PropertyFactory.iconOpacity(Expression.get(OPACITY)),
+            PropertyFactory.iconAllowOverlap(true),
+            PropertyFactory.iconIgnorePlacement(true),
+            PropertyFactory.textField(Expression.coalesce(Expression.get(LABEL), Expression.literal(""))),
+            PropertyFactory.textFont(arrayOf("Noto Sans Bold")),
+            PropertyFactory.textSize(12f),
+            PropertyFactory.textAnchor(Property.TEXT_ANCHOR_TOP),
+            PropertyFactory.textOffset(arrayOf(0f, 1.6f)),
+            PropertyFactory.textHaloColor(android.graphics.Color.WHITE),
+            PropertyFactory.textHaloWidth(1.5f),
+            PropertyFactory.textAllowOverlap(true),
+            PropertyFactory.textOpacity(Expression.get(OPACITY)),
         ),
     )
 }
@@ -352,16 +466,22 @@ private fun stopsOf(map: RideMap) = FeatureCollection.fromFeatures(
     },
 )
 
-private fun vehiclesOf(map: RideMap) = FeatureCollection.fromFeatures(
-    map.vehicles.map { v -> Feature.fromGeometry(point(v.point)).apply { addStringProperty(COLOR, hex(v.colorArgb)) } },
-)
-
-private fun othersOf(others: List<MapOtherVehicle>, selected: String?) = FeatureCollection.fromFeatures(
-    others.map { v ->
-        Feature.fromGeometry(point(v.point)).apply {
-            addStringProperty(COLOR, hex(v.colorArgb))
-            addStringProperty(KEY, v.key)
-            addBooleanProperty(SELECTED, v.key == selected)
+private fun markersOf(placed: List<Pair<Marker, GeoPoint>>, badges: Map<String, BadgeSize>) = FeatureCollection.fromFeatures(
+    placed.map { (mk, p) ->
+        Feature.fromGeometry(point(p)).apply {
+            addStringProperty(KEY, mk.key)
+            val image = badgeName(mk.mode, mk.line, mk.argb, mk.own)
+            addStringProperty(IMAGE, image)
+            addStringProperty(CHEVRON, chevronName(mk.argb))
+            addNumberProperty(OPACITY, mk.opacity)
+            addBooleanProperty(SELECTED, mk.selected)
+            mk.label?.let { addStringProperty(LABEL, it) }
+            val size = badges[image]
+            if (mk.bearing != null && size != null) {
+                addNumberProperty(BEARING, mk.bearing)
+                // The offset is turned with the icon: "up" is the heading, so straight up by the distance to the edge.
+                addProperty(OFFSET, JsonArray().apply { add(0f); add(-chevronDistance(size, mk.bearing)) })
+            }
         }
     },
 )
