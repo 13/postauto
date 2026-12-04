@@ -284,7 +284,7 @@ class Repository(
                 .filter { c -> by == null || c.arrival.planned.let { it != null && it <= by } }
                 .let { cs -> if (by == null) cs else cs.sortedBy { it.departure.planned } }
                 .map(::rename)
-            Board(withTripAccess(items) { tt, c -> Connection(c.legs.map { tt.withAccess(it) }) }, Source.LIVE, now, live.notices).withStrike(at ?: now)
+            Board(withTripAccess(items) { tt, c -> Connection(c.legs.map { tt.withAccess(it) }) }, Source.LIVE, now, validNotices(live.notices, at ?: now)).withStrike(at ?: now)
         }
 
     /**

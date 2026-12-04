@@ -302,6 +302,22 @@ class RealtimeRepositoryTest {
         assertEquals(listOf(app.postauto.core.StrikeStatus.GUARANTEED), b.items.single().legs.map { it.strike })
     }
 
+    /** A connection's notice applies only when its dates say so, as on a departure board (no ⚠ the day after a strike). */
+    @Test fun liveConnectionNoticesGetValidity() = runBlocking {
+        val tenTwenty = LocalDateTime(today, kotlinx.datetime.LocalTime(10, 20))
+        val leg = """{"origin":{"id":"it:1:3:0:1","parent":{"id":"it:1:3"},"departureTimePlanned":"${tenTwenty.toInstant(ZONE)}"},
+            "destination":{"id":"it:1:4:0:1","parent":{"id":"it:1:4"},"arrivalTimePlanned":"${tenTwenty.plusMinutes(10).toInstant(ZONE)}"},
+            "transportation":{"number":"221","product":{"class":5},"destination":{"name":"D"}},
+            "infos":[{"infoLinks":[{"title":"Sciopero","content":"Sciopero venerdì 4 dicembre 2026."}]}]}"""
+        bodies["XML_TRIP_REQUEST2"] = """{"journeys":[{"legs":[$leg]}]}"""
+        val b = repo.liveConnections("it:1:3", "it:1:4", at)
+        val dec4 = kotlinx.datetime.LocalDate(2026, 12, 4)
+        assertEquals(
+            listOf(LocalDateTime(dec4, kotlinx.datetime.LocalTime(0, 0)) to LocalDateTime(kotlinx.datetime.LocalDate(2026, 12, 5), kotlinx.datetime.LocalTime(0, 0))),
+            b.notices.single().validity,
+        )
+    }
+
     @Test fun noStrikeStatusWithoutStrikeNotice() = runBlocking {
         val ten = LocalDateTime(today, kotlinx.datetime.LocalTime(10, 0))
         bodies["XML_DM_REQUEST"] = """{"stopEvents":[${dmEvent("221", ten)}]}"""
