@@ -478,15 +478,25 @@ class RealtimeViewModelTest {
     @Test fun autoRefreshKeepsLoadedMore() {
         val fixture = liveNowBoard()
         bodies["XML_DM_REQUEST"] = fixture.replace("T16:", "T17:")
-        vm.loadMore()
-        scheduler.runCurrent()
-        settle { count("XML_DM_REQUEST") == 2 && !vm.state.value.loadingMore }
+        // "Later" shows the loaded rows three at a time and fetches once they run out.
+        repeat(30) {
+            if (count("XML_DM_REQUEST") < 2) {
+                vm.loadMore()
+                scheduler.runCurrent()
+                settle { !vm.state.value.loadingMore }
+            }
+        }
+        settle { count("XML_DM_REQUEST") >= 2 && !vm.state.value.loadingMore }
+        val requested = count("XML_DM_REQUEST")
         val n = vm.state.value.departures.size
+        val shown = vm.state.value.shownDepartures.size
+        assertTrue(n > 1)
         bodies["XML_DM_REQUEST"] = fixture
         vm.autoRefresh()
         scheduler.runCurrent()
-        settle { count("XML_DM_REQUEST") == 3 && !vm.state.value.loading && !vm.state.value.liveLoading }
+        settle { count("XML_DM_REQUEST") == requested + 1 && !vm.state.value.loading && !vm.state.value.liveLoading }
         assertTrue(vm.state.value.departures.size >= n, "board shrank from $n to ${vm.state.value.departures.size}")
+        assertEquals(shown, vm.state.value.shownDepartures.size, "the refresh kept the rows the user asked for")
         assertEquals(vm.state.value.departures.map { it.planned }.sorted(), vm.state.value.departures.map { it.planned })
     }
 
@@ -666,9 +676,10 @@ class RealtimeViewModelTest {
         )
         vm.loadEarlier()
         scheduler.runCurrent()
-        settle { count("XML_TRIP_REQUEST2") == 2 && !vm.state.value.loadingEarlier }
+        // One new connection is fewer than the three a tap shows: asked again, by its arrival (09:28), nothing more.
+        settle { count("XML_TRIP_REQUEST2") == 3 && !vm.state.value.loadingEarlier }
         assertEquals("arr", tripDepArr)
-        assertEquals("1030", tripTime)
+        assertEquals("0928", tripTime)
         val s = vm.state.value
         assertEquals(listOf(LocalTime(9, 0), LocalTime(10, 0), LocalTime(11, 0)), s.connections.map { it.departure.planned!!.time })
         assertEquals(before, s.connections.drop(1))

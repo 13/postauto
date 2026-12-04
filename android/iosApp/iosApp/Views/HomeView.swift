@@ -216,7 +216,7 @@ struct HomeView: View {
                     Text(L("filter_no_match")).foregroundStyle(.secondary)
                 }
             } else {
-                ForEach(Array(s.connections.enumerated()), id: \.offset) { _, c in
+                ForEach(Array(s.shownConnections.enumerated()), id: \.offset) { _, c in
                     Button { model.vm.showDetails(c: c) } label: {
                         ConnectionRow(c: c, now: model.now, live: model.live, timeChosen: s.time != nil, notice: c.legs.contains { $0.line.map(noticeLines.contains) ?? false })
                     }

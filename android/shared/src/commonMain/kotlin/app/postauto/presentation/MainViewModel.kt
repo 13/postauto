@@ -80,9 +80,17 @@ data class UiState(
      * row, so paging and refreshes work as without a filter. Saved with the favourite when the board is one.
      */
     val lines: Set<String> = emptySet(),
+    /**
+     * Which of the loaded rows are shown ([departures] after the filter, or [connections]): a new board shows
+     * [INITIAL_ROWS], each "Earlier"/"Later" [STEP_ROWS] more. A silent refresh keeps the count.
+     */
+    val window: RowWindow = RowWindow(),
 ) {
-    /** The departure rows to show: [departures] filtered by [lines]. */
-    val shownDepartures: List<Departure> get() = filterDepartures(departures, lines)
+    /** The departure rows to show: [departures] filtered by [lines], within [window]. */
+    val shownDepartures: List<Departure> get() = windowed(filterDepartures(departures, lines), { it.planned }, window)
+
+    /** The connection rows to show: [connections] within [window]. */
+    val shownConnections: List<Connection> get() = windowed(connections, { it.departure.planned }, window)
 
     /** The filter chips of a departure board; none for connections. */
     val lineChips: List<LineChip> get() = if (to == null) app.postauto.presentation.lineChips(departures, lines) else emptyList()
@@ -413,6 +421,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
             it.copy(
                 arriveBy = it.arriveBy && it.time != null && it.to != null, // e.g. the destination was cleared
                 departures = emptyList(), connections = emptyList(), source = null, problem = null, stale = false, notices = emptyList(), delaysAt = null,
+                window = RowWindow(),
             )
         }
         load()
@@ -471,11 +480,28 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         return shown
     }
 
+    /**
+     * The window for a newly published board: a new search or pull-to-refresh starts at [INITIAL_ROWS]; a silent
+     * refresh keeps the user's count, starting at the new board's first row (departed ones dropped off), or where it
+     * was when "Earlier" rows are kept in front.
+     */
+    private fun <T> windowFor(b: Board<T>, silent: Boolean, onScreen: UiState, planned: (T) -> LocalDateTime?): RowWindow {
+        val anchor = anchorOf(b.items, planned)
+        return when {
+            !silent -> RowWindow(anchor)
+            earlierLoaded && onScreen.source == b.source -> onScreen.window
+            else -> onScreen.window.copy(anchor = anchor, before = 0)
+        }
+    }
+
     private fun publishDepartures(b: Board<Departure>, silent: Boolean = false): List<Departure> {
         var shown = b.items
         _state.update {
             shown = keepPaged(b, silent, it, it.departures, { d -> d.planned }, ::departureKey)
-            it.copy(departures = shown, connections = emptyList(), source = b.source, fetchedAt = b.fetchedAt, problem = null, stale = false, notices = b.notices, delaysAt = b.delaysAt)
+            it.copy(
+                departures = shown, connections = emptyList(), source = b.source, fetchedAt = b.fetchedAt, problem = null, stale = false, notices = b.notices, delaysAt = b.delaysAt,
+                window = windowFor(b, silent, it) { d -> d.planned },
+            )
         }
         return shown
     }
@@ -484,9 +510,21 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         var shown = b.items
         _state.update {
             shown = keepPaged(b, silent, it, it.connections, { c -> c.departure.planned }, ::connectionKey)
-            it.copy(connections = shown, departures = emptyList(), source = b.source, fetchedAt = b.fetchedAt, problem = null, stale = false, notices = b.notices, delaysAt = b.delaysAt)
+            it.copy(
+                connections = shown, departures = emptyList(), source = b.source, fetchedAt = b.fetchedAt, problem = null, stale = false, notices = b.notices, delaysAt = b.delaysAt,
+                window = windowFor(b, silent, it) { c -> c.departure.planned },
+            )
         }
         return shown
+    }
+
+    /** The loaded rows the window works on: departures after the line filter, or connections. */
+    private fun windowRows(s: UiState): List<Any> = if (s.to == null) filterDepartures(s.departures, s.lines) else s.connections
+
+    private fun plannedOf(row: Any): LocalDateTime? = when (row) {
+        is Departure -> row.planned
+        is Connection -> row.departure.planned
+        else -> null
     }
 
     /**
@@ -602,13 +640,19 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         }
     }
 
-    /** Appends results after the last shown one. */
+    /**
+     * "Later": shows [STEP_ROWS] more rows. They come from the rows already loaded while there are enough (after the
+     * line filter); otherwise pages after the last loaded one are fetched first, up to [MAX_FETCHES], until there are.
+     */
     fun loadMore() {
         val s = _state.value
         val from = s.from ?: return
         if (s.loadingMore || s.loading) return
-        val last = if (s.to == null) s.departures.lastOrNull()?.planned else s.connections.lastOrNull()?.departure?.planned
-        last ?: return
+        if (s.departures.isEmpty() && s.connections.isEmpty()) return
+        if (hiddenAfter(windowRows(s), ::plannedOf, s.window) >= STEP_ROWS) {
+            _state.update { it.copy(window = revealAfter(windowRows(it), ::plannedOf, it.window)) }
+            return
+        }
         val gen = loadGeneration
         // The page belongs to the board it was requested for; a newer search makes it stale.
         fun current(st: UiState) = gen == loadGeneration && st.from?.id == from.id && st.source == s.source
@@ -616,57 +660,79 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
             _state.update { it.copy(loadingMore = true) }
             try {
                 quietly("load more") {
-                    val after = last.plusMinutes(1)
-                    if (s.to == null) {
-                        val more = (if (s.source == Source.OFFLINE) repo.offlineDepartures(from.id, after) else repo.departures(from.id, after)).items
-                        _state.update { st -> if (!current(st)) st else st.copy(departures = merge(st.departures, more, ::departureKey)) }
-                    } else {
-                        val more = (if (s.source == Source.OFFLINE) repo.offlineConnections(from.id, s.to.id, after) else repo.connections(from.id, s.to.id, after, liveOnly = s.hasPlace)).items
-                        _state.update { st -> if (!current(st)) st else st.copy(connections = merge(st.connections, more, ::connectionKey)) }
+                    repeat(MAX_FETCHES) {
+                        val st = _state.value
+                        if (!current(st) || hiddenAfter(windowRows(st), ::plannedOf, st.window) >= STEP_ROWS) return@quietly
+                        val last = (if (s.to == null) st.departures.maxOfOrNull { it.planned } else st.connections.mapNotNull { it.departure.planned }.maxOrNull()) ?: return@quietly
+                        val after = last.plusMinutes(1)
+                        val added = if (s.to == null) {
+                            val more = (if (s.source == Source.OFFLINE) repo.offlineDepartures(from.id, after) else repo.departures(from.id, after)).items
+                            val before = _state.value.departures.size
+                            _state.updateAndGet { x -> if (!current(x)) x else x.copy(departures = merge(x.departures, more, ::departureKey)) }.departures.size - before
+                        } else {
+                            val more = (if (s.source == Source.OFFLINE) repo.offlineConnections(from.id, s.to.id, after) else repo.connections(from.id, s.to.id, after, liveOnly = s.hasPlace)).items
+                            val before = _state.value.connections.size
+                            _state.updateAndGet { x -> if (!current(x)) x else x.copy(connections = merge(x.connections, more, ::connectionKey)) }.connections.size - before
+                        }
+                        if (added <= 0) return@quietly // the end of the service
                     }
                 }
             } finally {
-                if (gen == loadGeneration) _state.update { it.copy(loadingMore = false) }
+                if (gen == loadGeneration) {
+                    _state.update { st -> if (!current(st)) st.copy(loadingMore = false) else st.copy(loadingMore = false, window = revealAfter(windowRows(st), ::plannedOf, st.window)) }
+                }
             }
         }
     }
 
     /**
-     * Prepends results before the first shown one (counterpart of [loadMore], same source and guards). Departures:
-     * the page before the earliest shown one. Connections, also for arrive-by: the latest ones arriving by the earliest
-     * shown arrival that leave before the earliest shown departure; one leaving earlier and arriving later than a
-     * shown connection would be no use.
+     * "Earlier": shows [STEP_ROWS] more rows before the first shown one (counterpart of [loadMore], same source and
+     * guards), from the loaded ones while there are enough. Otherwise fetched first: departures, the page before the
+     * earliest loaded one; connections, also for arrive-by, the latest ones arriving by the earliest loaded arrival
+     * that leave before the earliest loaded departure (one leaving earlier and arriving later would be no use).
      */
     fun loadEarlier() {
         val s = _state.value
         val from = s.from ?: return
         if (s.loadingEarlier || s.loading) return
+        if (s.departures.isEmpty() && s.connections.isEmpty()) return
+        if (hiddenBefore(windowRows(s), ::plannedOf, s.window) >= STEP_ROWS) {
+            _state.update { it.copy(window = revealBefore(windowRows(it), ::plannedOf, it.window)) }
+            return
+        }
         val offline = s.source == Source.OFFLINE
-        val firstDeparture = s.departures.minOfOrNull { it.planned }
-        val firstConnection = s.connections.mapNotNull { it.departure.planned }.minOrNull()
-        val firstArrival = s.connections.mapNotNull { it.arrival.planned }.minOrNull()
-        if (if (s.to == null) firstDeparture == null else firstConnection == null || firstArrival == null) return
         val gen = loadGeneration
         fun current(st: UiState) = gen == loadGeneration && st.from?.id == from.id && st.source == s.source
         loadEarlierJob = viewModelScope.launch {
             _state.update { it.copy(loadingEarlier = true) }
             try {
                 quietly("load earlier") {
-                    if (s.to == null) {
-                        val more = rowsBefore(firstDeparture!!, DEPARTURE_PAGE, { it.planned }) { t ->
-                            (if (offline) repo.offlineDepartures(from.id, t, DEPARTURE_PAGE) else repo.departures(from.id, t, DEPARTURE_PAGE)).items
+                    repeat(MAX_FETCHES) {
+                        val st = _state.value
+                        if (!current(st) || hiddenBefore(windowRows(st), ::plannedOf, st.window) >= STEP_ROWS) return@quietly
+                        val added = if (s.to == null) {
+                            val first = st.departures.minOfOrNull { it.planned } ?: return@quietly
+                            val more = rowsBefore(first, DEPARTURE_PAGE, { it.planned }) { t ->
+                                (if (offline) repo.offlineDepartures(from.id, t, DEPARTURE_PAGE) else repo.departures(from.id, t, DEPARTURE_PAGE)).items
+                            }
+                            val before = st.departures.size
+                            _state.updateAndGet { x -> if (!current(x)) x else x.copy(departures = prepend(more, x.departures, ::departureKey)) }.departures.size - before
+                        } else {
+                            val first = st.connections.mapNotNull { it.departure.planned }.minOrNull() ?: return@quietly
+                            val by = st.connections.mapNotNull { it.arrival.planned }.minOrNull() ?: return@quietly
+                            val board = if (offline) repo.offlineConnections(from.id, s.to.id, by, arriveBy = true) else repo.connections(from.id, s.to.id, by, arriveBy = true, liveOnly = s.hasPlace)
+                            val more = board.items.filter { c -> c.departure.planned.let { it != null && it < first } }
+                            val before = st.connections.size
+                            _state.updateAndGet { x -> if (!current(x)) x else x.copy(connections = prepend(more, x.connections, ::connectionKey)) }.connections.size - before
                         }
-                        _state.update { st -> if (!current(st)) st else st.copy(departures = prepend(more, st.departures, ::departureKey)) }
-                    } else {
-                        val by = firstArrival!!
-                        val board = if (offline) repo.offlineConnections(from.id, s.to.id, by, arriveBy = true) else repo.connections(from.id, s.to.id, by, arriveBy = true, liveOnly = s.hasPlace)
-                        val more = board.items.filter { c -> c.departure.planned.let { it != null && it < firstConnection!! } }
-                        _state.update { st -> if (!current(st)) st else st.copy(connections = prepend(more, st.connections, ::connectionKey)) }
+                        if (gen == loadGeneration && added > 0) earlierLoaded = true
+                        if (added <= 0) return@quietly // nothing earlier (start of the day's service)
                     }
-                    if (gen == loadGeneration) earlierLoaded = true
                 }
             } finally {
-                if (gen == loadGeneration) _state.update { it.copy(loadingEarlier = false) }
+                if (gen == loadGeneration) {
+                    _state.update { st -> if (!current(st)) st.copy(loadingEarlier = false) else st.copy(loadingEarlier = false, window = revealBefore(windowRows(st), ::plannedOf, st.window)) }
+                }
             }
         }
     }
@@ -881,6 +947,8 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         const val VEHICLE_POLL_MS = 30_000L
         /** Rows per departures request (the repository's default board size). */
         const val DEPARTURE_PAGE = 40
+        /** Pages one "Earlier"/"Later" tap fetches at most to find [STEP_ROWS] rows (a filtered line that runs rarely). */
+        const val MAX_FETCHES = 4
     }
 }
 

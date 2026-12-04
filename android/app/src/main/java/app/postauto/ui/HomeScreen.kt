@@ -268,7 +268,7 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
                         }
                     }
                 } else {
-                    items(s.connections) { c ->
+                    items(s.shownConnections) { c ->
                         ConnectionRow(c, now, live, s.time != null, notice = c.legs.any { it.line in noticeLines }) { vm.showDetails(c) }
                         HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     }
