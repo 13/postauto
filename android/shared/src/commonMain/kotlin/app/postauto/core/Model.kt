@@ -165,8 +165,18 @@ data class Connection(val legs: List<Leg>) {
         }
 }
 
-/** A service notice (diversion, strike, closed stop …) and the lines it was attached to. */
-data class Notice(val title: String, val text: String, val lines: List<String>)
+/**
+ * A service notice (diversion, strike, closed stop …) and the lines it was attached to. [alertIds]: the GTFS-RT
+ * service alerts it is made from (EFA's info id names them). [validity]: when it applies, as periods with open
+ * (null) ends; null = unknown, so it applies at any time (see [withValidity]).
+ */
+data class Notice(
+    val title: String,
+    val text: String,
+    val lines: List<String>,
+    val alertIds: List<String> = emptyList(),
+    val validity: List<Pair<LocalDateTime?, LocalDateTime?>>? = null,
+)
 
 /** Live result plus the notices that came with it. */
 data class Live<T>(val items: List<T>, val notices: List<Notice>)

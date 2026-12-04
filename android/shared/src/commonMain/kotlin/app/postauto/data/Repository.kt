@@ -216,7 +216,7 @@ class Repository(
                     alertsFor(stored, stationId, routes, at ?: fetchedAt).map { a ->
                         val stopLevel = a.stopIds.any { stationOf(it) == stationId }
                         val alertLines = if (stopLevel) lines else a.routeIds.mapNotNull(tt::routeShortByGid).distinct()
-                        Notice(a.title(lang), a.text(lang), alertLines)
+                        Notice(a.title(lang), a.text(lang), alertLines, listOf(a.id), a.periods.ifEmpty { listOf(null to null) })
                     }
                 }.orEmpty()
                 copy(notices = notices)
@@ -260,7 +260,7 @@ class Repository(
             val live = efa.departures(stationId, at ?: cutoff, limit)
             // EFA orders by timetable; riders care about when the bus actually leaves.
             val items = live.items.filter { at != null || it.effective >= cutoff }.sortedBy { it.effective }
-            Board(withTripAccess(items) { tt, d -> tt.withAccess(d) }, Source.LIVE, now, live.notices).withStrike(at ?: now)
+            Board(withTripAccess(items) { tt, d -> tt.withAccess(d) }, Source.LIVE, now, validNotices(live.notices, at ?: now)).withStrike(at ?: now)
         }
 
     suspend fun liveConnections(fromId: String, toId: String, at: LocalDateTime?, arriveBy: Boolean = false): Board<Connection> =
@@ -279,6 +279,17 @@ class Repository(
                 .map(::rename)
             Board(withTripAccess(items) { tt, c -> Connection(c.legs.map { tt.withAccess(it) }) }, Source.LIVE, now, live.notices).withStrike(at ?: now)
         }
+
+    /**
+     * EFA's notices with their validity (see [withValidity]): from the stored GTFS-RT alerts their info ids name, else
+     * from dates in their text. The stored alerts are refreshed on each board load (hourly); until the first fetch
+     * the dates are used.
+     */
+    private fun validNotices(notices: List<Notice>, shownAt: LocalDateTime): List<Notice> {
+        if (notices.isEmpty()) return notices
+        val alerts = alertStore.alerts.value
+        return notices.map { it.withValidity(alerts, shownAt.date) }
+    }
 
     /**
      * Live rides with the wheelchair and bike info EFA does not give filled from their timetable trip (strict match, so

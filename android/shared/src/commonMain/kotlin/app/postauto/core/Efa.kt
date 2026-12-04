@@ -249,7 +249,7 @@ object EfaParser {
     private fun notices(root: JsonElement): List<Notice> {
         val holders = root.arr("stopEvents").orEmpty() +
             root.arr("journeys").orEmpty().flatMap { it.arr("legs").orEmpty() }
-        val merged = LinkedHashMap<Pair<String, String>, MutableSet<String>>()
+        val merged = LinkedHashMap<Pair<String, String>, Pair<MutableSet<String>, MutableSet<String>>>()
         for (h in holders) {
             val line = lineLabel(h.obj("transportation")).ifBlank { null }
             for (info in h.arr("infos").orEmpty()) {
@@ -257,11 +257,12 @@ object EfaParser {
                 val title = (link.str("title") ?: link.str("urlText")).orEmpty().trim()
                 val text = link.str("content").orEmpty().trim()
                 if (title.isEmpty() && text.isEmpty()) continue
-                val lines = merged.getOrPut(title to text) { LinkedHashSet() }
+                val (lines, ids) = merged.getOrPut(title to text) { LinkedHashSet<String>() to LinkedHashSet() }
                 if (line != null) lines += line
+                ids += alertIdsOf(info.str("id"))
             }
         }
-        return merged.map { (k, lines) -> Notice(k.first.ifEmpty { k.second.lineSequence().first() }, k.second, lines.toList()) }
+        return merged.map { (k, v) -> Notice(k.first.ifEmpty { k.second.lineSequence().first() }, k.second, v.first.toList(), v.second.toList()) }
     }
 
     /** Location types that are not stops: a journey from an address starts and ends with a walk to/from one. */

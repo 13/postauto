@@ -224,15 +224,15 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
                 s.problem?.let { p ->
                     item { ProblemCard(p, vm::refresh) }
                 }
-                if (s.notices.isNotEmpty()) {
-                    item { NoticesCard(s.notices, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+                val notices = s.shownNotices
+                if (notices.isNotEmpty()) {
+                    item { NoticesCard(notices, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
                 }
                 if (s.loading && s.departures.isEmpty() && s.connections.isEmpty()) {
                     item {
                         Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     }
                 }
-                val noticeLines = s.notices.flatMap { it.lines }.toSet()
                 val empty = s.departures.isEmpty() && s.connections.isEmpty()
                 val chips = s.lineChips
                 if (chips.size > 1 || s.lines.isNotEmpty()) {
@@ -253,7 +253,7 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
                 if (s.to == null) {
                     val shown = s.shownDepartures
                     items(shown) { d ->
-                        DepartureRow(d, now, live, s.time != null, notice = d.line in noticeLines) { vm.showDetails(d) }
+                        DepartureRow(d, now, live, s.time != null, notice = s.departureNotice(d)) { vm.showDetails(d) }
                         HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     }
                     if (!empty && shown.isEmpty()) {
@@ -269,7 +269,7 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
                     }
                 } else {
                     items(s.shownConnections) { c ->
-                        ConnectionRow(c, now, live, s.time != null, notice = c.legs.any { it.line in noticeLines }) { vm.showDetails(c) }
+                        ConnectionRow(c, now, live, s.time != null, notice = s.connectionNotice(c)) { vm.showDetails(c) }
                         HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                     }
                 }

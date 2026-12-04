@@ -32,9 +32,12 @@ data class StrikeRule(
     val from: Int,
     val to: Int,
     val bands: List<StrikeBand>,
+    /** The notice's [Notice.validity] (its GTFS-RT alerts' active periods); null = unknown. */
+    val validity: List<Pair<LocalDateTime?, LocalDateTime?>>? = null,
 ) {
-    /** [t] is during the strike. */
-    fun covers(t: LocalDateTime) = t.date in days && t.minuteOfDay() in from until to
+    /** [t] is during the strike (and the notice applies then). */
+    fun covers(t: LocalDateTime) = t.date in days && t.minuteOfDay() in from until to &&
+        (validity == null || validity.any { (s, e) -> (s == null || s <= t) && (e == null || t < e) })
 
     /** [t] is during the strike and inside a guaranteed band. */
     fun guarantees(t: LocalDateTime) = covers(t) && bands.any { t.minuteOfDay() in it }
@@ -162,7 +165,7 @@ object Strike {
         val days = dates(full, shownOn).ifEmpty { setOf(shownOn) }
         // The strike hours only on a single day, and only when they hold every band; otherwise the whole day(s).
         val period = period(full)?.takeIf { p -> days.size == 1 && bands.all { it.start >= p.start && it.end <= p.end } }
-        return StrikeRule(n.lines.toSet(), days, period?.start ?: 0, period?.end ?: DAY, bands)
+        return StrikeRule(n.lines.toSet(), days, period?.start ?: 0, period?.end ?: DAY, bands, n.validity)
     }
 
     fun rules(notices: List<Notice>, shownOn: LocalDate): List<StrikeRule> = notices.mapNotNull { rule(it, shownOn) }

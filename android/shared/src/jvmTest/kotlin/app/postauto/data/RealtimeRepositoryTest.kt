@@ -237,8 +237,10 @@ class RealtimeRepositoryTest {
                 Notice("Haltestelle C verlegt", "Haltestelle C verlegt text", listOf("221")),
                 Notice("Umleitung 221", "Umleitung 221 text", listOf("221")),
             ),
-            b.notices,
+            b.notices.map { it.copy(alertIds = emptyList(), validity = null) },
         )
+        // Stored alerts carry their own ids and active periods (open here: the feed gives none).
+        assertTrue(b.notices.all { it.alertIds.size == 1 && it.validity != null })
         val c = repo.offlineConnections("it:1:3", "it:1:4", at)
         assertEquals(listOf("Haltestelle C verlegt", "Umleitung 221"), c.notices.map { it.title })
         assertEquals(listOf("221"), c.notices[0].lines)
@@ -315,7 +317,7 @@ class RealtimeRepositoryTest {
         assertEquals(Source.LIVE, b.source)
         val expected = EfaParser.notices(efa)
         assertTrue(expected.isNotEmpty())
-        assertEquals(expected, b.notices)
+        assertEquals(expected, b.notices.map { it.copy(validity = null) })
     }
 
     @Test fun alertsRefreshedOnlyWhenOld() = runBlocking {

@@ -92,6 +92,25 @@ data class UiState(
     /** The connection rows to show: [connections] within [window]. */
     val shownConnections: List<Connection> get() = windowed(connections, { it.departure.planned }, window)
 
+    /** The ⚠ of a departure row: a notice attached to its line applies at its time. */
+    fun departureNotice(d: Departure): Boolean = noticeMarks(notices, d.line, d.planned)
+
+    /** The ⚠ of a connection row: on any of its rides. */
+    fun connectionNotice(c: Connection): Boolean = c.legs.any { it.mode != Mode.WALK && noticeMarks(notices, it.line, it.from.depPlanned ?: it.from.arrPlanned) }
+
+    /**
+     * The notices for the banner: those that apply during the rows shown (from the first to the last planned time);
+     * without rows, those that apply at the board's time.
+     */
+    val shownNotices: List<Notice>
+        get() {
+            if (notices.isEmpty()) return notices
+            val times = if (to == null) shownDepartures.map { it.planned } else shownConnections.flatMap { c -> c.legs.mapNotNull { it.from.depPlanned ?: it.from.arrPlanned } }
+            val from = times.minOrNull() ?: time ?: fetchedAt ?: return notices
+            val until = times.maxOrNull() ?: from
+            return notices.filter { it.activeDuring(from, until) }
+        }
+
     /** The filter chips of a departure board; none for connections. */
     val lineChips: List<LineChip> get() = if (to == null) app.postauto.presentation.lineChips(departures, lines) else emptyList()
 

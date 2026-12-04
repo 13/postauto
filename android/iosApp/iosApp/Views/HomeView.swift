@@ -173,14 +173,14 @@ struct HomeView: View {
 
     @ViewBuilder private func resultsSection(_ s: UiState) -> some View {
         let validTo = (model.dataStatus as? TimetableStoreStatusReady)?.validTo
-        let noticeLines = Set(s.notices.flatMap { $0.lines })
+        let notices = s.shownNotices
         Section {
             if let p = s.problem {
                 problem(p)
             }
-            if !s.notices.isEmpty {
-                DisclosureGroup(L("notices", Int64(s.notices.count))) {
-                    ForEach(Array(s.notices.enumerated()), id: \.offset) { _, n in
+            if !notices.isEmpty {
+                DisclosureGroup(L("notices", Int64(notices.count))) {
+                    ForEach(Array(notices.enumerated()), id: \.offset) { _, n in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(n.title).font(.subheadline.weight(.semibold))
                             Text(n.text).font(.footnote).foregroundStyle(.secondary)
@@ -207,7 +207,7 @@ struct HomeView: View {
                 let shown = s.shownDepartures
                 ForEach(Array(shown.enumerated()), id: \.offset) { _, d in
                     Button { model.vm.showDetails(d: d) } label: {
-                        DepartureRow(d: d, now: model.now, live: model.live, timeChosen: s.time != nil, notice: noticeLines.contains(d.line))
+                        DepartureRow(d: d, now: model.now, live: model.live, timeChosen: s.time != nil, notice: s.departureNotice(d: d))
                     }
                     .foregroundStyle(.primary)
                 }
@@ -218,7 +218,7 @@ struct HomeView: View {
             } else {
                 ForEach(Array(s.shownConnections.enumerated()), id: \.offset) { _, c in
                     Button { model.vm.showDetails(c: c) } label: {
-                        ConnectionRow(c: c, now: model.now, live: model.live, timeChosen: s.time != nil, notice: c.legs.contains { $0.line.map(noticeLines.contains) ?? false })
+                        ConnectionRow(c: c, now: model.now, live: model.live, timeChosen: s.time != nil, notice: s.connectionNotice(c: c))
                     }
                     .foregroundStyle(.primary)
                 }
