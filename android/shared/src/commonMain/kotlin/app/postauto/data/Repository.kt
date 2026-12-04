@@ -34,6 +34,9 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
+/** Planned start of a ride's trip from (offline ref, station, line, mode, planned departure there); null when unknown. */
+private typealias TripStart = (OfflineTripRef?, String?, String?, Mode, LocalDateTime) -> LocalDateTime?
+
 /** [delaysAt]: time of the GTFS-RT trip-updates feed whose delays were applied to an offline board. */
 data class Board<T>(
     val items: List<T>,
@@ -180,6 +183,7 @@ class Repository(
     suspend fun offlineDepartures(stationId: String, at: LocalDateTime?, limit: Int = 40): Board<Departure> =
         offline(at) { tt, t -> tt.departures(stationId, if (at == null) t.minusMinutes(1) else t, limit) }
             .withStoredAlerts(stationId, at) { d -> listOf(d.offlineRef to d.line) }
+            .let { b -> withContext(IO) { b.withStrike(at ?: b.fetchedAt) } }
 
     /** With [arriveBy] (only for a chosen [at]): the connections arriving at or before [at], the latest ones. */
     suspend fun offlineConnections(fromId: String, toId: String, at: LocalDateTime?, arriveBy: Boolean = false): Board<Connection> =
@@ -187,6 +191,7 @@ class Repository(
             if (arriveBy && at != null) tt.connectionsArrivingBy(fromId, toId, t, limit = 12) else tt.connections(fromId, toId, t, limit = 12)
         }
             .withStoredAlerts(fromId, at) { c -> c.legs.filter { it.mode != Mode.WALK }.map { it.offlineRef to it.line.orEmpty() } }
+            .let { b -> withContext(IO) { b.withStrike(at ?: b.fetchedAt) } }
 
     /**
      * Stored GTFS-RT alerts active at the board's time that name the station or a route of a shown ride, as notices.
@@ -253,7 +258,7 @@ class Repository(
             val live = efa.departures(stationId, at ?: cutoff, limit)
             // EFA orders by timetable; riders care about when the bus actually leaves.
             val items = live.items.filter { at != null || it.effective >= cutoff }.sortedBy { it.effective }
-            Board(withTripAccess(items) { tt, d -> tt.withAccess(d) }, Source.LIVE, now, live.notices)
+            Board(withTripAccess(items) { tt, d -> tt.withAccess(d) }, Source.LIVE, now, live.notices).withStrike(at ?: now)
         }
 
     suspend fun liveConnections(fromId: String, toId: String, at: LocalDateTime?, arriveBy: Boolean = false): Board<Connection> =
@@ -270,7 +275,7 @@ class Repository(
                 .filter { c -> by == null || c.arrival.planned.let { it != null && it <= by } }
                 .let { cs -> if (by == null) cs else cs.sortedBy { it.departure.planned } }
                 .map(::rename)
-            Board(withTripAccess(items) { tt, c -> Connection(c.legs.map { tt.withAccess(it) }) }, Source.LIVE, now, live.notices)
+            Board(withTripAccess(items) { tt, c -> Connection(c.legs.map { tt.withAccess(it) }) }, Source.LIVE, now, live.notices).withStrike(at ?: now)
         }
 
     /**
@@ -286,6 +291,52 @@ class Repository(
             log("live: trip access failed (${e.message})")
             items
         }
+
+    /**
+     * The board's rides marked "Guaranteed" / "May be cancelled" when a strike notice with readable guaranteed hours
+     * came with it (see [Strike]); [shownAt]: the board's time, whose day is the strike day when the notice names none.
+     * A trip's start comes from the timetable: the offline trip, else the strict match of the live ride (never another
+     * bus's); without a timetable or match the departure at the shown stop stands in. Unchanged when there is no such
+     * notice; on a timetable failure the rides are classified without it.
+     */
+    @JvmName("departuresWithStrike")
+    private fun Board<Departure>.withStrike(shownAt: LocalDateTime): Board<Departure> =
+        strikeRides(this, shownAt) { rules, start, d ->
+            d.copy(strike = Strike.status(rules, d.line, d.cancelled, d.planned) { start(d.offlineRef, d.stationId, d.line, d.mode, d.planned) })
+        }
+
+    @JvmName("connectionsWithStrike")
+    private fun Board<Connection>.withStrike(shownAt: LocalDateTime): Board<Connection> =
+        strikeRides(this, shownAt) { rules, start, c ->
+            Connection(
+                c.legs.map { l ->
+                    val departs = l.from.depPlanned ?: l.from.arrPlanned
+                    if (l.mode == Mode.WALK || departs == null) l
+                    else l.copy(strike = Strike.status(rules, l.line, l.cancelled, departs) { start(l.offlineRef, l.from.stationId, l.line, l.mode, departs) })
+                },
+            )
+        }
+
+    private fun <T> strikeRides(board: Board<T>, shownAt: LocalDateTime, mark: (List<StrikeRule>, TripStart, T) -> T): Board<T> {
+        val rules = Strike.rules(board.notices, shownAt.date)
+        if (rules.isEmpty()) return board
+        val none: TripStart = { _, _, _, _, _ -> null }
+        val items = try {
+            store.read { tt ->
+                val start: TripStart = { ref, stationId, line, mode, planned ->
+                    val r = ref ?: if (stationId == null || mode == Mode.WALK) null else tt.findTrip(stationId, line.orEmpty(), mode, planned, strict = true)
+                    r?.let(tt::tripStart)
+                }
+                board.items.map { mark(rules, start, it) }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("strike: trip starts failed (${e.message})")
+            null
+        } ?: board.items.map { mark(rules, none, it) }
+        return board.copy(items = items)
+    }
 
     private fun OfflineTimetable.accessOf(stationId: String?, line: String?, mode: Mode, planned: LocalDateTime?): TripAccess {
         if (stationId == null || planned == null || mode == Mode.WALK) return TripAccess.UNKNOWN

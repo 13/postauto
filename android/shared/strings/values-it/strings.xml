@@ -199,6 +199,10 @@
     <string name="disruption_title">Disservizio</string>
     <string name="wheelchair_accessible">Accessibile in sedia a rotelle</string>
     <string name="bikes_allowed">Trasporto bici consentito</string>
+    <string name="strike_guaranteed">Garantita</string>
+    <string name="strike_may_be_cancelled">Può essere soppressa</string>
+    <string name="strike_guaranteed_desc">Sciopero: corsa garantita (servizio minimo)</string>
+    <string name="strike_may_be_cancelled_desc">Sciopero: la corsa può essere soppressa</string>
     <string name="edit_favorites">Modifica preferiti</string>
     <string name="done">Fine</string>
     <string name="move_up">Sposta su %1$s</string>

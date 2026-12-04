@@ -1,0 +1,203 @@
+{
+ "version": "11.0.6.72",
+ "stopEvents": [
+  {
+   "realtimeStatus": [
+    "MONITORED"
+   ],
+   "isRealtimeControlled": true,
+   "location": {
+    "id": "it:22021:2014:0:535",
+    "isGlobalId": true,
+    "name": "Merano, Piazza Teatro",
+    "type": "platform",
+    "coord": [
+     329156.0,
+     665133.0
+    ],
+    "properties": {
+     "stopId": "66002014",
+     "area": "0",
+     "platform": "535"
+    },
+    "parent": {
+     "id": "it:22021:2014",
+     "isGlobalId": true,
+     "name": "Merano, Piazza Teatro",
+     "disassembledName": "Piazza Teatro",
+     "type": "stop",
+     "parent": {
+      "name": "Merano",
+      "type": "locality"
+     },
+     "properties": {
+      "stopId": "66002014"
+     }
+    }
+   },
+   "departureTimePlanned": "2026-12-04T12:59:00Z",
+   "departureTimeBaseTimetable": "2026-12-04T12:59:00Z",
+   "departureTimeEstimated": "2026-12-04T13:25:54Z",
+   "transportation": {
+    "id": "apb:01M01: :H:26a",
+    "name": "Bus 1",
+    "disassembledName": "1ME",
+    "number": "1",
+    "product": {
+     "id": 22,
+     "class": 5,
+     "name": "Bus",
+     "iconId": 3
+    },
+    "operator": {
+     "code": "SASA",
+     "id": "004",
+     "name": "SASA"
+    },
+    "destination": {
+     "id": "66002266",
+     "name": "Funivia Merano 2000",
+     "type": "stop"
+    },
+    "properties": {
+     "tripCode": 63,
+     "lineDisplay": "LINE",
+     "globalId": "it:apb:Line:01M01_.26a"
+    },
+    "origin": {
+     "id": "66002248",
+     "name": "Merano, S. Maria Assunta",
+     "type": "stop"
+    }
+   },
+   "infos": [
+    {
+     "timestamps": {
+      "creation": "2026-11-27T13:21:00Z"
+     },
+     "priority": "veryHigh",
+     "id": "sta-ddip-2026-4571730-2026-4571731",
+     "version": 3,
+     "type": "lineInfo",
+     "properties": {
+      "publisher": "ems.comm.addinfo",
+      "infoType": "lineInfo"
+     },
+     "infoLinks": [
+      {
+       "urlText": "",
+       "url": "http://nohost",
+       "content": "Per venerdì 4 dicembre è stato proclamato uno sciopero nazionale di 24 ore (00:00 - 24:00) dal sindacato ORSA.\n\nPer le linee autobus possono verificarsi delle soppressioni nelle seguenti zone:\n- Bolzano e dintorni, Val Sarentino, Merano e dintorni, Val Passiria e Bassa Atesina\n- Sciliar - Val Gardena, Bassa Atesina e Val Venosta\n\nAnche per il treno del Renon e la funivia del Renon possono verificarsi delle soppressioni.\n\nSaranno in vigore le consuete fasce orarie di garanzia dalle ore 06:00 alle ore 09:00 e dalle ore 12:00 alle ore 15:00. Tutti i percorsi in partenza prima delle 09:00 oppure delle 15:00 raggiungeranno il capolinea.",
+       "title": "Sciopero di 24 ore venerdì 4 dicembre",
+       "htmlText": "Per venerdì 4 dicembre è stato proclamato uno sciopero nazionale di 24 ore (00:00 - 24:00) dal sindacato ORSA.\n\nPer le linee autobus possono verificarsi delle soppressioni nelle seguenti zone:\n- Bolzano e dintorni, Val Sarentino, Merano e dintorni, Val Passiria e Bassa Atesina\n- Sciliar - Val Gardena, Bassa Atesina e Val Venosta\n\nAnche per il treno del Renon e la funivia del Renon possono verificarsi delle soppressioni.\n\nSaranno in vigore le consuete fasce orarie di garanzia dalle ore 06:00 alle ore 09:00 e dalle ore 12:00 alle ore 15:00. Tutti i percorsi in partenza prima delle 09:00 oppure delle 15:00 raggiungeranno il capolinea.",
+       "wapText": "Sciopero di 24 ore il 04/12",
+       "smsText": "Possibili cancellazioni corse"
+      }
+     ]
+    }
+   ],
+   "properties": {
+    "AVMSTripID": "041226_SASA_601_1567631718905807898_"
+   }
+  },
+  {
+   "realtimeStatus": [
+    "MONITORED"
+   ],
+   "isRealtimeControlled": true,
+   "location": {
+    "id": "it:22021:2014:0:536",
+    "isGlobalId": true,
+    "name": "Merano, Piazza Teatro",
+    "type": "platform",
+    "coord": [
+     329146.0,
+     665114.0
+    ],
+    "properties": {
+     "stopId": "66002014",
+     "area": "0",
+     "platform": "536"
+    },
+    "parent": {
+     "id": "it:22021:2014",
+     "isGlobalId": true,
+     "name": "Merano, Piazza Teatro",
+     "disassembledName": "Piazza Teatro",
+     "type": "stop",
+     "parent": {
+      "name": "Merano",
+      "type": "locality"
+     },
+     "properties": {
+      "stopId": "66002014"
+     }
+    }
+   },
+   "departureTimePlanned": "2026-12-04T13:08:00Z",
+   "departureTimeBaseTimetable": "2026-12-04T13:08:00Z",
+   "departureTimeEstimated": "2026-12-04T13:27:54Z",
+   "transportation": {
+    "id": "apb:01201: :R:26a",
+    "name": "Bus 201",
+    "disassembledName": "201",
+    "number": "201",
+    "product": {
+     "id": 22,
+     "class": 5,
+     "name": "Bus",
+     "iconId": 3
+    },
+    "operator": {
+     "code": "SASA",
+     "id": "004",
+     "name": "SASA"
+    },
+    "destination": {
+     "id": "66000210",
+     "name": "Merano Stazione",
+     "type": "stop"
+    },
+    "properties": {
+     "tripCode": 188,
+     "lineDisplay": "LINE",
+     "globalId": "it:apb:Line:01201_.26a"
+    },
+    "origin": {
+     "id": "66002083",
+     "name": "Bolzano, Funivia del Renon",
+     "type": "stop"
+    }
+   },
+   "infos": [
+    {
+     "timestamps": {
+      "creation": "2026-11-27T13:21:00Z"
+     },
+     "priority": "veryHigh",
+     "id": "sta-ddip-2026-4571730-2026-4571731",
+     "version": 3,
+     "type": "lineInfo",
+     "properties": {
+      "publisher": "ems.comm.addinfo",
+      "infoType": "lineInfo"
+     },
+     "infoLinks": [
+      {
+       "urlText": "",
+       "url": "http://nohost",
+       "content": "Per venerdì 4 dicembre è stato proclamato uno sciopero nazionale di 24 ore (00:00 - 24:00) dal sindacato ORSA.\n\nPer le linee autobus possono verificarsi delle soppressioni nelle seguenti zone:\n- Bolzano e dintorni, Val Sarentino, Merano e dintorni, Val Passiria e Bassa Atesina\n- Sciliar - Val Gardena, Bassa Atesina e Val Venosta\n\nAnche per il treno del Renon e la funivia del Renon possono verificarsi delle soppressioni.\n\nSaranno in vigore le consuete fasce orarie di garanzia dalle ore 06:00 alle ore 09:00 e dalle ore 12:00 alle ore 15:00. Tutti i percorsi in partenza prima delle 09:00 oppure delle 15:00 raggiungeranno il capolinea.",
+       "title": "Sciopero di 24 ore venerdì 4 dicembre",
+       "htmlText": "Per venerdì 4 dicembre è stato proclamato uno sciopero nazionale di 24 ore (00:00 - 24:00) dal sindacato ORSA.\n\nPer le linee autobus possono verificarsi delle soppressioni nelle seguenti zone:\n- Bolzano e dintorni, Val Sarentino, Merano e dintorni, Val Passiria e Bassa Atesina\n- Sciliar - Val Gardena, Bassa Atesina e Val Venosta\n\nAnche per il treno del Renon e la funivia del Renon possono verificarsi delle soppressioni.\n\nSaranno in vigore le consuete fasce orarie di garanzia dalle ore 06:00 alle ore 09:00 e dalle ore 12:00 alle ore 15:00. Tutti i percorsi in partenza prima delle 09:00 oppure delle 15:00 raggiungeranno il capolinea.",
+       "wapText": "Sciopero di 24 ore il 04/12",
+       "smsText": "Possibili cancellazioni corse"
+      }
+     ]
+    }
+   ],
+   "properties": {
+    "AVMSTripID": "041226_SASA_201_1567631718863864917_"
+   }
+  }
+ ]
+}

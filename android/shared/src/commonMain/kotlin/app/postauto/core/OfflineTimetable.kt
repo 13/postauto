@@ -248,6 +248,11 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
         if (!hasRealtimeIds) null
         else sql.query("SELECT short FROM route WHERE gid = ?", listOf(gid)) { it.str(0) }.firstOrNull()
 
+    /** Planned start of the trip at its first stop (departure, else arrival); null when the trip has no stops. */
+    fun tripStart(ref: OfflineTripRef): LocalDateTime? =
+        sql.query("SELECT dep, arr FROM st WHERE trip = ${ref.trip} ORDER BY seq LIMIT 1") { r -> r.intOrNull(0) ?: r.intOrNull(1) }
+            .firstOrNull()?.let { at(ref.serviceDay, it) }
+
     /** Every stop of the whole trip (ignores the ref's from/to range). */
     fun tripStations(ref: OfflineTripRef): List<TripStation> =
         sql.query("SELECT seq, station, arr, dep FROM st WHERE trip = ${ref.trip} ORDER BY seq") { r ->

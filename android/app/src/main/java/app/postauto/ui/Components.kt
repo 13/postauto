@@ -185,6 +185,7 @@ fun DepartureRow(d: Departure, now: LocalDateTime, live: Boolean, timeChosen: Bo
     val platformDesc = d.platform?.let { platformLabel(d.mode, it, d.plannedPlatform) }
     val wheelchairLabel = stringResource(R.string.wheelchair_accessible)
     val bikesLabel = stringResource(R.string.bikes_allowed)
+    val strikeLabel = d.strike?.let { strikeDescription(it) }
     val desc = buildString {
         append(d.line).append(" → ").append(d.destination).append(", ").append(d.planned.hm())
         if (cd != null) append(", ").append(cd)
@@ -192,6 +193,7 @@ fun DepartureRow(d: Departure, now: LocalDateTime, live: Boolean, timeChosen: Bo
         if (platformDesc != null) append(", ").append(platformDesc)
         if (d.wheelchair == true) append(", ").append(wheelchairLabel)
         if (d.bikes == true) append(", ").append(bikesLabel)
+        if (strikeLabel != null) append(", ").append(strikeLabel)
         if (notice) append(", ").append(noticeLabel)
     }
     Row(
@@ -226,6 +228,7 @@ fun DepartureRow(d: Departure, now: LocalDateTime, live: Boolean, timeChosen: Bo
                 d.platform?.let { PlatformText(d.mode, it, d.plannedPlatform) }
                 AccessMarks(d.wheelchair, d.bikes)
             }
+            d.strike?.let { StrikeChip(it, Modifier.padding(top = 4.dp)) }
         }
         if (cd != null && !d.cancelled) {
             Text(
@@ -291,6 +294,7 @@ fun ConnectionRow(c: Connection, now: LocalDateTime, live: Boolean, timeChosen: 
                 }
             }
             firstRide?.from?.platform?.let { PlatformText(firstRide.mode, it, firstRide.from.plannedPlatform) }
+            c.strike?.let { StrikeChip(it, Modifier.padding(top = 4.dp)) }
         }
         if (cd != null && !c.cancelled) {
             Text(cd, style = MaterialTheme.typography.titleMedium.merge(Tabular), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
@@ -304,6 +308,35 @@ fun AccessMarks(wheelchair: Boolean?, bikes: Boolean?, size: androidx.compose.ui
     val tint = MaterialTheme.colorScheme.onSurfaceVariant
     if (wheelchair == true) Icon(AppIcons.Accessible, stringResource(R.string.wheelchair_accessible), Modifier.size(size), tint = tint)
     if (bikes == true) Icon(AppIcons.Bike, stringResource(R.string.bikes_allowed), Modifier.size(size), tint = tint)
+}
+
+/** Accessibility text of a strike badge ("Strike: may be cancelled"). */
+@Composable
+fun strikeDescription(s: StrikeStatus): String = stringResource(
+    when (s) {
+        StrikeStatus.GUARANTEED -> R.string.strike_guaranteed_desc
+        StrikeStatus.MAY_BE_CANCELLED -> R.string.strike_may_be_cancelled_desc
+    },
+)
+
+/** "Guaranteed" (on-time green) or "May be cancelled" (the warning colour of delays) during a strike. */
+@Composable
+fun StrikeChip(s: StrikeStatus, modifier: Modifier = Modifier) {
+    val guaranteed = s == StrikeStatus.GUARANTEED
+    val color = if (guaranteed) StatusColors.onTime() else StatusColors.late()
+    val desc = strikeDescription(s)
+    Text(
+        stringResource(if (guaranteed) R.string.strike_guaranteed else R.string.strike_may_be_cancelled),
+        color = color,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Bold,
+        maxLines = 1,
+        modifier = modifier
+            .semantics { contentDescription = desc }
+            .clip(RoundedCornerShape(6.dp))
+            .background(color.copy(alpha = 0.14f))
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+    )
 }
 
 @Composable

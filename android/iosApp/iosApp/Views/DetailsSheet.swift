@@ -141,6 +141,7 @@ struct DetailsSheet: View {
                 LineBadge(line: leg.line, mode: leg.mode)
                 Text(leg.direction).font(.headline)
                 AccessMarks(wheelchair: leg.wheelchair, bikes: leg.bikes, font: .subheadline)
+                if let strike = leg.strike { StrikeChip(status: strike) }
                 if leg.cancelled { Text(L("cancelled")).font(.subheadline.weight(.bold)).foregroundStyle(Color.late) }
             }
         }

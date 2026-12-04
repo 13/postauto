@@ -85,6 +85,8 @@ data class Departure(
     val wheelchair: Boolean? = null,
     /** Bikes may be taken along (true), may not (false), or nobody says (null). */
     val bikes: Boolean? = null,
+    /** During a strike: part of the guaranteed minimum service or not; null = no badge (see [Strike]). */
+    val strike: StrikeStatus? = null,
 ) {
     val delayMinutes: Long? get() = estimated?.let { between(planned, it).inWholeMinutes }
     val effective: LocalDateTime get() = estimated ?: planned
@@ -104,6 +106,8 @@ data class Leg(
     val wheelchair: Boolean? = null,
     /** As [Departure.bikes]. */
     val bikes: Boolean? = null,
+    /** As [Departure.strike]. */
+    val strike: StrikeStatus? = null,
 )
 
 /**
@@ -132,6 +136,18 @@ data class Connection(val legs: List<Leg>) {
     val arrival: StopTime get() = legs.last().to
     val transfers: Int get() = (rides.size - 1).coerceAtLeast(0)
     val cancelled: Boolean get() = legs.any { it.cancelled }
+
+    /**
+     * The strike badge of the whole journey: MAY_BE_CANCELLED when any ride may be, GUARANTEED when the rides the strike
+     * concerns all are, null when it concerns none (or the journey is cancelled).
+     */
+    val strike: StrikeStatus?
+        get() = when {
+            cancelled -> null
+            rides.any { it.strike == StrikeStatus.MAY_BE_CANCELLED } -> StrikeStatus.MAY_BE_CANCELLED
+            rides.any { it.strike == StrikeStatus.GUARANTEED } -> StrikeStatus.GUARANTEED
+            else -> null
+        }
     val duration: Duration?
         get() {
             val d = departure.planned ?: return null

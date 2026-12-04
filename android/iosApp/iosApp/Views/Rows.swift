@@ -78,6 +78,25 @@ struct AccessMarks: View {
     }
 }
 
+/// "Guaranteed" (green) or "May be cancelled" (the warning colour of delays) during a strike; worked out in shared code.
+struct StrikeChip: View {
+    let status: StrikeStatus
+    var font: Font = .caption
+
+    var body: some View {
+        let guaranteed = status == StrikeStatus.guaranteed
+        let color = guaranteed ? Color.onTime : Color.late
+        Text(L(guaranteed ? "strike_guaranteed" : "strike_may_be_cancelled"))
+            .font(font.weight(.bold))
+            .foregroundStyle(color)
+            .lineLimit(1)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 6))
+            .accessibilityLabel(L(guaranteed ? "strike_guaranteed_desc" : "strike_may_be_cancelled_desc"))
+    }
+}
+
 struct DepartureRow: View {
     let d: Departure
     let now: Kotlinx_datetimeLocalDateTime
@@ -109,6 +128,7 @@ struct DepartureRow: View {
                     if let p = d.platform { PlatformText(mode: d.mode, platform: p, planned: d.plannedPlatform) }
                     AccessMarks(wheelchair: d.wheelchair, bikes: d.bikes)
                 }
+                if let strike = d.strike { StrikeChip(status: strike) }
             }
             Spacer(minLength: 4)
             if !d.cancelled, let cd = Texts.countdown(now: now, to: d.estimated ?? d.planned) {
@@ -162,6 +182,7 @@ struct ConnectionRow: View {
                 if let firstRide, let p = firstRide.from.platform {
                     PlatformText(mode: firstRide.mode, platform: p, planned: firstRide.from.plannedPlatform)
                 }
+                if let strike = c.strike { StrikeChip(status: strike) }
             }
             Spacer(minLength: 4)
             if !c.cancelled, let dep = c.departure.estimated ?? c.departure.planned, let cd = Texts.countdown(now: now, to: dep) {

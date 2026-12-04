@@ -247,6 +247,52 @@ class RealtimeRepositoryTest {
         assertEquals(listOf(true to true, null to null), b.items.map { it.wheelchair to it.bikes })
     }
 
+    /** [dmEvent] at stop C with today's strike notice (no date in it: the board's day), band 9:30–10:05. */
+    private fun strikeEvent(line: String, planned: LocalDateTime, cancelled: Boolean = false) = """
+        {"departureTimePlanned":"${planned.toInstant(ZONE)}","isCancelled":$cancelled,"location":{"id":"it:1:3:0:1","type":"platform"},
+         "transportation":{"number":"$line","product":{"class":5},"destination":{"name":"D"}},
+         "infos":[{"type":"lineInfo","infoLinks":[{"title":"Streik","content":"Streik.\n\nDer Mindestdienst zwischen 9:30 und 10:05 Uhr ist gewährleistet."}]}]}
+    """
+
+    @Test fun liveDeparturesGetStrikeStatusFromTripStart() = runBlocking {
+        val tenTwenty = LocalDateTime(today, kotlinx.datetime.LocalTime(10, 20))
+        val tenOne = LocalDateTime(today, kotlinx.datetime.LocalTime(10, 1))
+        bodies["XML_DM_REQUEST"] = """{"stopEvents":[
+            ${strikeEvent("221", tenTwenty)},${strikeEvent("999", tenTwenty)},${strikeEvent("999", tenOne)},
+            ${strikeEvent("221", tenTwenty, cancelled = true)},${dmEvent("300", tenTwenty)}]}"""
+        val b = repo.liveDepartures("it:1:3", at)
+        assertEquals(
+            listOf(
+                // Trip t1 started at A at 10:00, inside the band, though it leaves C at 10:20.
+                app.postauto.core.StrikeStatus.GUARANTEED,
+                // No timetable trip: the departure here (10:20) stands in, outside the band.
+                app.postauto.core.StrikeStatus.MAY_BE_CANCELLED,
+                // … 10:01 is inside it.
+                app.postauto.core.StrikeStatus.GUARANTEED,
+                null, // cancelled
+                null, // the notice is not attached to line 300
+            ),
+            b.items.sortedBy { it.planned }.let { s -> listOf(s[1], s[2], s[0], s[3], s[4]) }.map { it.strike },
+        )
+    }
+
+    @Test fun liveConnectionLegsGetStrikeStatus() = runBlocking {
+        val tenTwenty = LocalDateTime(today, kotlinx.datetime.LocalTime(10, 20))
+        val leg = """{"origin":{"id":"it:1:3:0:1","parent":{"id":"it:1:3"},"departureTimePlanned":"${tenTwenty.toInstant(ZONE)}"},
+            "destination":{"id":"it:1:4:0:1","parent":{"id":"it:1:4"},"arrivalTimePlanned":"${tenTwenty.plusMinutes(10).toInstant(ZONE)}"},
+            "transportation":{"number":"221","product":{"class":5},"destination":{"name":"D"}},
+            "infos":[{"infoLinks":[{"title":"Sciopero","content":"Fasce di garanzia dalle ore 09:30 alle ore 10:05."}]}]}"""
+        bodies["XML_TRIP_REQUEST2"] = """{"journeys":[{"legs":[$leg]}]}"""
+        val b = repo.liveConnections("it:1:3", "it:1:4", at)
+        assertEquals(listOf(app.postauto.core.StrikeStatus.GUARANTEED), b.items.single().legs.map { it.strike })
+    }
+
+    @Test fun noStrikeStatusWithoutStrikeNotice() = runBlocking {
+        val ten = LocalDateTime(today, kotlinx.datetime.LocalTime(10, 0))
+        bodies["XML_DM_REQUEST"] = """{"stopEvents":[${dmEvent("221", ten)}]}"""
+        assertEquals(listOf(null), repo.liveDepartures("it:1:1", at).items.map { it.strike })
+    }
+
     @Test fun liveBoardKeepsEfaNoticesOnly() = runBlocking {
         bodies["service-alerts"] = alertsFeed(stopAlertC, routeAlertR)
         repo.refreshAlerts()

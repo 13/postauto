@@ -1,0 +1,401 @@
+{
+ "version": "11.0.6.72",
+ "stopEvents": [
+  {
+   "realtimeStatus": [
+    "MONITORED"
+   ],
+   "isRealtimeControlled": true,
+   "location": {
+    "id": "it:22021:2014:0:536",
+    "isGlobalId": true,
+    "name": "Meran, Theaterplatz",
+    "type": "platform",
+    "coord": [
+     329146.0,
+     665114.0
+    ],
+    "properties": {
+     "stopId": "66002014",
+     "area": "0",
+     "platform": "536"
+    },
+    "parent": {
+     "id": "it:22021:2014",
+     "isGlobalId": true,
+     "name": "Meran, Theaterplatz",
+     "disassembledName": "Theaterplatz",
+     "type": "stop",
+     "parent": {
+      "name": "Meran",
+      "type": "locality"
+     },
+     "properties": {
+      "stopId": "66002014"
+     }
+    }
+   },
+   "departureTimePlanned": "2026-12-04T14:00:00Z",
+   "departureTimeBaseTimetable": "2026-12-04T14:00:00Z",
+   "departureTimeEstimated": "2026-12-04T14:00:00Z",
+   "transportation": {
+    "id": "apb:01M01: :R:26a",
+    "name": "Bus 1",
+    "disassembledName": "1ME",
+    "number": "1",
+    "product": {
+     "id": 22,
+     "class": 5,
+     "name": "Bus",
+     "iconId": 3
+    },
+    "operator": {
+     "code": "SASA",
+     "id": "004",
+     "name": "SASA"
+    },
+    "destination": {
+     "id": "66002248",
+     "name": "Maria Himmelfahrt",
+     "type": "stop"
+    },
+    "properties": {
+     "tripCode": 175,
+     "lineDisplay": "LINE",
+     "globalId": "it:apb:Line:01M01_.26a"
+    },
+    "origin": {
+     "id": "66002266",
+     "name": "Seilbahn Meran 2000",
+     "type": "stop"
+    }
+   },
+   "infos": [
+    {
+     "timestamps": {
+      "creation": "2026-11-27T13:21:00Z"
+     },
+     "priority": "veryHigh",
+     "id": "sta-ddip-2026-4571730-2026-4571731",
+     "version": 3,
+     "type": "lineInfo",
+     "properties": {
+      "publisher": "ems.comm.addinfo",
+      "infoType": "lineInfo"
+     },
+     "infoLinks": [
+      {
+       "urlText": "",
+       "url": "http://nohost",
+       "content": "Für Freitag, 4. Dezember ist ein 24-stündiger staatsweiter Streik (von 00:00 bis 24:00 Uhr) von der Gewerkschaft ORSA angekündigt.\n\nBei den Buslinien kann es in folgenden Gebieten zu Fahrtausfällen kommen:\n- Bozen und Umgebung, Sarntal, Meran und Umgebung, Passeiertal und Unterland\n- Schlern-Gröden, Unterland und Vinschgau \n\nAuch bei der Rittner Schmalspurbahn und der Rittner Seilbahn kann es zu Fahrtausfällen kommen.\n\nDer Mindestdienst zwischen 6 und 9 Uhr sowie zwischen 12 und 15 Uhr ist gewährleistet. Alle Kursfahrten, die vor 9 Uhr bzw. 15 Uhr beginnen, erreichen die Endhaltestelle.",
+       "title": "24-stündiger Streik am Freitag, 4. Dezember",
+       "htmlText": "Für Freitag, 4. Dezember ist ein 24-stündiger staatsweiter Streik (von 00:00 bis 24:00 Uhr) von der Gewerkschaft ORSA angekündigt.\n\nBei den Buslinien kann es in folgenden Gebieten zu Fahrtausfällen kommen:\n- Bozen und Umgebung, Sarntal, Meran und Umgebung, Passeiertal und Unterland\n- Schlern-Gröden, Unterland und Vinschgau \n\nAuch bei der Rittner Schmalspurbahn und der Rittner Seilbahn kann es zu Fahrtausfällen kommen.\n\nDer Mindestdienst zwischen 6 und 9 Uhr sowie zwischen 12 und 15 Uhr ist gewährleistet. Alle Kursfahrten, die vor 9 Uhr bzw. 15 Uhr beginnen, erreichen die Endhaltestelle.",
+       "wapText": "24-stündiger Streik am 04.12.",
+       "smsText": "Mögliche Fahrtausfälle"
+      }
+     ]
+    }
+   ],
+   "properties": {
+    "AVMSTripID": "041226_SASA_601_1567631718897419366_"
+   }
+  },
+  {
+   "realtimeStatus": [
+    "MONITORED"
+   ],
+   "isRealtimeControlled": true,
+   "location": {
+    "id": "it:22021:2014:0:535",
+    "isGlobalId": true,
+    "name": "Meran, Theaterplatz",
+    "type": "platform",
+    "coord": [
+     329156.0,
+     665133.0
+    ],
+    "properties": {
+     "stopId": "66002014",
+     "area": "0",
+     "platform": "535"
+    },
+    "parent": {
+     "id": "it:22021:2014",
+     "isGlobalId": true,
+     "name": "Meran, Theaterplatz",
+     "disassembledName": "Theaterplatz",
+     "type": "stop",
+     "parent": {
+      "name": "Meran",
+      "type": "locality"
+     },
+     "properties": {
+      "stopId": "66002014"
+     }
+    }
+   },
+   "departureTimePlanned": "2026-12-04T14:03:00Z",
+   "departureTimeBaseTimetable": "2026-12-04T14:03:00Z",
+   "departureTimeEstimated": "2026-12-04T14:03:00Z",
+   "transportation": {
+    "id": "apb:01M05: :H:26a",
+    "name": "Bus 5",
+    "disassembledName": "5ME",
+    "number": "5",
+    "product": {
+     "id": 22,
+     "class": 5,
+     "name": "Bus",
+     "iconId": 3
+    },
+    "operator": {
+     "code": "SASA",
+     "id": "004",
+     "name": "SASA"
+    },
+    "destination": {
+     "id": "66000301",
+     "name": "Bahnhof Untermais",
+     "type": "stop"
+    },
+    "properties": {
+     "tripCode": 79,
+     "lineDisplay": "LINE",
+     "globalId": "it:apb:Line:01M05_.26a"
+    },
+    "origin": {
+     "id": "66000210",
+     "name": "Meran, Bahnhof Meran",
+     "type": "stop"
+    }
+   },
+   "infos": [
+    {
+     "timestamps": {
+      "creation": "2026-11-27T13:21:00Z"
+     },
+     "priority": "veryHigh",
+     "id": "sta-ddip-2026-4571730-2026-4571731",
+     "version": 3,
+     "type": "lineInfo",
+     "properties": {
+      "publisher": "ems.comm.addinfo",
+      "infoType": "lineInfo"
+     },
+     "infoLinks": [
+      {
+       "urlText": "",
+       "url": "http://nohost",
+       "content": "Für Freitag, 4. Dezember ist ein 24-stündiger staatsweiter Streik (von 00:00 bis 24:00 Uhr) von der Gewerkschaft ORSA angekündigt.\n\nBei den Buslinien kann es in folgenden Gebieten zu Fahrtausfällen kommen:\n- Bozen und Umgebung, Sarntal, Meran und Umgebung, Passeiertal und Unterland\n- Schlern-Gröden, Unterland und Vinschgau \n\nAuch bei der Rittner Schmalspurbahn und der Rittner Seilbahn kann es zu Fahrtausfällen kommen.\n\nDer Mindestdienst zwischen 6 und 9 Uhr sowie zwischen 12 und 15 Uhr ist gewährleistet. Alle Kursfahrten, die vor 9 Uhr bzw. 15 Uhr beginnen, erreichen die Endhaltestelle.",
+       "title": "24-stündiger Streik am Freitag, 4. Dezember",
+       "htmlText": "Für Freitag, 4. Dezember ist ein 24-stündiger staatsweiter Streik (von 00:00 bis 24:00 Uhr) von der Gewerkschaft ORSA angekündigt.\n\nBei den Buslinien kann es in folgenden Gebieten zu Fahrtausfällen kommen:\n- Bozen und Umgebung, Sarntal, Meran und Umgebung, Passeiertal und Unterland\n- Schlern-Gröden, Unterland und Vinschgau \n\nAuch bei der Rittner Schmalspurbahn und der Rittner Seilbahn kann es zu Fahrtausfällen kommen.\n\nDer Mindestdienst zwischen 6 und 9 Uhr sowie zwischen 12 und 15 Uhr ist gewährleistet. Alle Kursfahrten, die vor 9 Uhr bzw. 15 Uhr beginnen, erreichen die Endhaltestelle.",
+       "wapText": "24-stündiger Streik am 04.12.",
+       "smsText": "Mögliche Fahrtausfälle"
+      }
+     ]
+    }
+   ],
+   "properties": {
+    "AVMSTripID": "041226_SASA_605_1567631718721258511_"
+   }
+  },
+  {
+   "realtimeStatus": [
+    "MONITORED"
+   ],
+   "isRealtimeControlled": true,
+   "location": {
+    "id": "it:22021:2014:0:535",
+    "isGlobalId": true,
+    "name": "Meran, Theaterplatz",
+    "type": "platform",
+    "coord": [
+     329156.0,
+     665133.0
+    ],
+    "properties": {
+     "stopId": "66002014",
+     "area": "0",
+     "platform": "535"
+    },
+    "parent": {
+     "id": "it:22021:2014",
+     "isGlobalId": true,
+     "name": "Meran, Theaterplatz",
+     "disassembledName": "Theaterplatz",
+     "type": "stop",
+     "parent": {
+      "name": "Meran",
+      "type": "locality"
+     },
+     "properties": {
+      "stopId": "66002014"
+     }
+    }
+   },
+   "departureTimePlanned": "2026-12-04T14:07:00Z",
+   "departureTimeBaseTimetable": "2026-12-04T14:07:00Z",
+   "departureTimeEstimated": "2026-12-04T14:07:00Z",
+   "transportation": {
+    "id": "apb:01M04: :H:26a",
+    "name": "Bus 4",
+    "disassembledName": "4",
+    "number": "4",
+    "product": {
+     "id": 22,
+     "class": 5,
+     "name": "Bus",
+     "iconId": 3
+    },
+    "operator": {
+     "code": "SASA",
+     "id": "004",
+     "name": "SASA"
+    },
+    "destination": {
+     "id": "66002017",
+     "name": "Trauttmansdorff",
+     "type": "stop"
+    },
+    "properties": {
+     "tripCode": 53,
+     "lineDisplay": "LINE",
+     "globalId": "it:apb:Line:01M04_.26a"
+    },
+    "origin": {
+     "id": "66000210",
+     "name": "Meran, Bahnhof Meran",
+     "type": "stop"
+    }
+   },
+   "infos": [
+    {
+     "timestamps": {
+      "creation": "2026-11-27T13:21:00Z"
+     },
+     "priority": "veryHigh",
+     "id": "sta-ddip-2026-4571730-2026-4571731",
+     "version": 3,
+     "type": "lineInfo",
+     "properties": {
+      "publisher": "ems.comm.addinfo",
+      "infoType": "lineInfo"
+     },
+     "infoLinks": [
+      {
+       "urlText": "",
+       "url": "http://nohost",
+       "content": "Für Freitag, 4. Dezember ist ein 24-stündiger staatsweiter Streik (von 00:00 bis 24:00 Uhr) von der Gewerkschaft ORSA angekündigt.\n\nBei den Buslinien kann es in folgenden Gebieten zu Fahrtausfällen kommen:\n- Bozen und Umgebung, Sarntal, Meran und Umgebung, Passeiertal und Unterland\n- Schlern-Gröden, Unterland und Vinschgau \n\nAuch bei der Rittner Schmalspurbahn und der Rittner Seilbahn kann es zu Fahrtausfällen kommen.\n\nDer Mindestdienst zwischen 6 und 9 Uhr sowie zwischen 12 und 15 Uhr ist gewährleistet. Alle Kursfahrten, die vor 9 Uhr bzw. 15 Uhr beginnen, erreichen die Endhaltestelle.",
+       "title": "24-stündiger Streik am Freitag, 4. Dezember",
+       "htmlText": "Für Freitag, 4. Dezember ist ein 24-stündiger staatsweiter Streik (von 00:00 bis 24:00 Uhr) von der Gewerkschaft ORSA angekündigt.\n\nBei den Buslinien kann es in folgenden Gebieten zu Fahrtausfällen kommen:\n- Bozen und Umgebung, Sarntal, Meran und Umgebung, Passeiertal und Unterland\n- Schlern-Gröden, Unterland und Vinschgau \n\nAuch bei der Rittner Schmalspurbahn und der Rittner Seilbahn kann es zu Fahrtausfällen kommen.\n\nDer Mindestdienst zwischen 6 und 9 Uhr sowie zwischen 12 und 15 Uhr ist gewährleistet. Alle Kursfahrten, die vor 9 Uhr bzw. 15 Uhr beginnen, erreichen die Endhaltestelle.",
+       "wapText": "24-stündiger Streik am 04.12.",
+       "smsText": "Mögliche Fahrtausfälle"
+      }
+     ]
+    }
+   ],
+   "properties": {
+    "AVMSTripID": "041226_SASA_604_1567631719014859794_"
+   }
+  },
+  {
+   "realtimeStatus": [
+    "MONITORED"
+   ],
+   "isRealtimeControlled": true,
+   "location": {
+    "id": "it:22021:2014:0:535",
+    "isGlobalId": true,
+    "name": "Meran, Theaterplatz",
+    "type": "platform",
+    "coord": [
+     329156.0,
+     665133.0
+    ],
+    "properties": {
+     "stopId": "66002014",
+     "area": "0",
+     "platform": "535"
+    },
+    "parent": {
+     "id": "it:22021:2014",
+     "isGlobalId": true,
+     "name": "Meran, Theaterplatz",
+     "disassembledName": "Theaterplatz",
+     "type": "stop",
+     "parent": {
+      "name": "Meran",
+      "type": "locality"
+     },
+     "properties": {
+      "stopId": "66002014"
+     }
+    }
+   },
+   "departureTimePlanned": "2026-12-04T14:08:00Z",
+   "departureTimeBaseTimetable": "2026-12-04T14:08:00Z",
+   "departureTimeEstimated": "2026-12-04T14:08:00Z",
+   "transportation": {
+    "id": "apb:01201: :H:26a",
+    "name": "Bus 201",
+    "disassembledName": "201",
+    "number": "201",
+    "product": {
+     "id": 22,
+     "class": 5,
+     "name": "Bus",
+     "iconId": 3
+    },
+    "operator": {
+     "code": "SASA",
+     "id": "004",
+     "name": "SASA"
+    },
+    "destination": {
+     "id": "66002083",
+     "name": "Bozen Rittner Seilbahn",
+     "type": "stop"
+    },
+    "properties": {
+     "tripCode": 22,
+     "lineDisplay": "LINE",
+     "globalId": "it:apb:Line:01201_.26a"
+    },
+    "origin": {
+     "id": "66000210",
+     "name": "Meran, Bahnhof Meran",
+     "type": "stop"
+    }
+   },
+   "infos": [
+    {
+     "timestamps": {
+      "creation": "2026-11-27T13:21:00Z"
+     },
+     "priority": "veryHigh",
+     "id": "sta-ddip-2026-4571730-2026-4571731",
+     "version": 3,
+     "type": "lineInfo",
+     "properties": {
+      "publisher": "ems.comm.addinfo",
+      "infoType": "lineInfo"
+     },
+     "infoLinks": [
+      {
+       "urlText": "",
+       "url": "http://nohost",
+       "content": "Für Freitag, 4. Dezember ist ein 24-stündiger staatsweiter Streik (von 00:00 bis 24:00 Uhr) von der Gewerkschaft ORSA angekündigt.\n\nBei den Buslinien kann es in folgenden Gebieten zu Fahrtausfällen kommen:\n- Bozen und Umgebung, Sarntal, Meran und Umgebung, Passeiertal und Unterland\n- Schlern-Gröden, Unterland und Vinschgau \n\nAuch bei der Rittner Schmalspurbahn und der Rittner Seilbahn kann es zu Fahrtausfällen kommen.\n\nDer Mindestdienst zwischen 6 und 9 Uhr sowie zwischen 12 und 15 Uhr ist gewährleistet. Alle Kursfahrten, die vor 9 Uhr bzw. 15 Uhr beginnen, erreichen die Endhaltestelle.",
+       "title": "24-stündiger Streik am Freitag, 4. Dezember",
+       "htmlText": "Für Freitag, 4. Dezember ist ein 24-stündiger staatsweiter Streik (von 00:00 bis 24:00 Uhr) von der Gewerkschaft ORSA angekündigt.\n\nBei den Buslinien kann es in folgenden Gebieten zu Fahrtausfällen kommen:\n- Bozen und Umgebung, Sarntal, Meran und Umgebung, Passeiertal und Unterland\n- Schlern-Gröden, Unterland und Vinschgau \n\nAuch bei der Rittner Schmalspurbahn und der Rittner Seilbahn kann es zu Fahrtausfällen kommen.\n\nDer Mindestdienst zwischen 6 und 9 Uhr sowie zwischen 12 und 15 Uhr ist gewährleistet. Alle Kursfahrten, die vor 9 Uhr bzw. 15 Uhr beginnen, erreichen die Endhaltestelle.",
+       "wapText": "24-stündiger Streik am 04.12.",
+       "smsText": "Mögliche Fahrtausfälle"
+      }
+     ]
+    }
+   ],
+   "properties": {
+    "AVMSTripID": "041226_SASA_201_1567631718863864867_"
+   }
+  }
+ ]
+}

@@ -285,6 +285,10 @@ private fun LegHeader(leg: Leg) {
                 Spacer(Modifier.width(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { AccessMarks(leg.wheelchair, leg.bikes, size = 18.dp) }
             }
+            leg.strike?.let {
+                Spacer(Modifier.width(8.dp))
+                StrikeChip(it)
+            }
             if (leg.cancelled) {
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.cancelled), color = StatusColors.late(), style = MaterialTheme.typography.labelLarge)

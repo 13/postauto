@@ -196,6 +196,10 @@
     <string name="disruption_title">Betriebsstörung</string>
     <string name="wheelchair_accessible">Rollstuhlgerecht</string>
     <string name="bikes_allowed">Fahrradmitnahme möglich</string>
+    <string name="strike_guaranteed">Garantiert</string>
+    <string name="strike_may_be_cancelled">Kann ausfallen</string>
+    <string name="strike_guaranteed_desc">Streik: garantiert (Mindestdienst)</string>
+    <string name="strike_may_be_cancelled_desc">Streik: Fahrt kann ausfallen</string>
     <string name="edit_favorites">Favoriten bearbeiten</string>
     <string name="done">Fertig</string>
     <string name="move_up">%1$s nach oben</string>

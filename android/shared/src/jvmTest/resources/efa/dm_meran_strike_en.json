@@ -1,0 +1,203 @@
+{
+ "version": "11.0.6.72",
+ "stopEvents": [
+  {
+   "realtimeStatus": [
+    "MONITORED"
+   ],
+   "isRealtimeControlled": true,
+   "location": {
+    "id": "it:22021:2014:0:535",
+    "isGlobalId": true,
+    "name": "Merano, Piazza Teatro",
+    "type": "platform",
+    "coord": [
+     329156.0,
+     665133.0
+    ],
+    "properties": {
+     "stopId": "66002014",
+     "area": "0",
+     "platform": "535"
+    },
+    "parent": {
+     "id": "it:22021:2014",
+     "isGlobalId": true,
+     "name": "Merano, Piazza Teatro",
+     "disassembledName": "Piazza Teatro",
+     "type": "stop",
+     "parent": {
+      "name": "Merano",
+      "type": "locality"
+     },
+     "properties": {
+      "stopId": "66002014"
+     }
+    }
+   },
+   "departureTimePlanned": "2026-12-04T12:59:00Z",
+   "departureTimeBaseTimetable": "2026-12-04T12:59:00Z",
+   "departureTimeEstimated": "2026-12-04T13:25:54Z",
+   "transportation": {
+    "id": "apb:01M01: :H:26a",
+    "name": "Bus 1",
+    "disassembledName": "1ME",
+    "number": "1",
+    "product": {
+     "id": 22,
+     "class": 5,
+     "name": "Bus",
+     "iconId": 3
+    },
+    "operator": {
+     "code": "SASA",
+     "id": "004",
+     "name": "SASA"
+    },
+    "destination": {
+     "id": "66002266",
+     "name": "Funivia Merano 2000",
+     "type": "stop"
+    },
+    "properties": {
+     "tripCode": 63,
+     "lineDisplay": "LINE",
+     "globalId": "it:apb:Line:01M01_.26a"
+    },
+    "origin": {
+     "id": "66002248",
+     "name": "Merano, S. Maria Assunta",
+     "type": "stop"
+    }
+   },
+   "infos": [
+    {
+     "timestamps": {
+      "creation": "2026-11-27T13:21:00Z"
+     },
+     "priority": "veryHigh",
+     "id": "sta-ddip-2026-4571730-2026-4571731",
+     "version": 3,
+     "type": "lineInfo",
+     "properties": {
+      "publisher": "ems.comm.addinfo",
+      "infoType": "lineInfo"
+     },
+     "infoLinks": [
+      {
+       "urlText": "",
+       "url": "http://nohost",
+       "content": "A 24-hour nationwide strike (from 00:00 to 24:00) has been announced by the ORSA trade union for Friday, 4 December.\n\nOn the bus lines, cancellations may occur in the following areas:\n- Bozen and surrounding area, Sarntal, Meran and surrounding area, Passeiertal and Unterland\n- Schlern-Gröden, Unterland and Vinschgau \n\nCancellations may also occur on the Rittner Schmalspurbahn and the Rittner Seilbahn.\n\nThe minimum service between 6:00 and 9:00 and between 12:00 and 15:00 is guaranteed. All scheduled services that start before 9:00 or 15:00 respectively will reach their final stop.",
+       "title": "24-hour strike on Friday, 4 December",
+       "htmlText": "A 24-hour nationwide strike (from 00:00 to 24:00) has been announced by the ORSA trade union for Friday, 4 December.\n\nOn the bus lines, cancellations may occur in the following areas:\n- Bozen and surrounding area, Sarntal, Meran and surrounding area, Passeiertal and Unterland\n- Schlern-Gröden, Unterland and Vinschgau \n\nCancellations may also occur on the Rittner Schmalspurbahn and the Rittner Seilbahn.\n\nThe minimum service between 6:00 and 9:00 and between 12:00 and 15:00 is guaranteed. All scheduled services that start before 9:00 or 15:00 respectively will reach their final stop.",
+       "wapText": "24-hour strike on 04/12",
+       "smsText": "Possible cancellations"
+      }
+     ]
+    }
+   ],
+   "properties": {
+    "AVMSTripID": "041226_SASA_601_1567631718905807898_"
+   }
+  },
+  {
+   "realtimeStatus": [
+    "MONITORED"
+   ],
+   "isRealtimeControlled": true,
+   "location": {
+    "id": "it:22021:2014:0:536",
+    "isGlobalId": true,
+    "name": "Merano, Piazza Teatro",
+    "type": "platform",
+    "coord": [
+     329146.0,
+     665114.0
+    ],
+    "properties": {
+     "stopId": "66002014",
+     "area": "0",
+     "platform": "536"
+    },
+    "parent": {
+     "id": "it:22021:2014",
+     "isGlobalId": true,
+     "name": "Merano, Piazza Teatro",
+     "disassembledName": "Piazza Teatro",
+     "type": "stop",
+     "parent": {
+      "name": "Merano",
+      "type": "locality"
+     },
+     "properties": {
+      "stopId": "66002014"
+     }
+    }
+   },
+   "departureTimePlanned": "2026-12-04T13:08:00Z",
+   "departureTimeBaseTimetable": "2026-12-04T13:08:00Z",
+   "departureTimeEstimated": "2026-12-04T13:27:54Z",
+   "transportation": {
+    "id": "apb:01201: :R:26a",
+    "name": "Bus 201",
+    "disassembledName": "201",
+    "number": "201",
+    "product": {
+     "id": 22,
+     "class": 5,
+     "name": "Bus",
+     "iconId": 3
+    },
+    "operator": {
+     "code": "SASA",
+     "id": "004",
+     "name": "SASA"
+    },
+    "destination": {
+     "id": "66000210",
+     "name": "Merano Stazione",
+     "type": "stop"
+    },
+    "properties": {
+     "tripCode": 188,
+     "lineDisplay": "LINE",
+     "globalId": "it:apb:Line:01201_.26a"
+    },
+    "origin": {
+     "id": "66002083",
+     "name": "Bolzano, Funivia del Renon",
+     "type": "stop"
+    }
+   },
+   "infos": [
+    {
+     "timestamps": {
+      "creation": "2026-11-27T13:21:00Z"
+     },
+     "priority": "veryHigh",
+     "id": "sta-ddip-2026-4571730-2026-4571731",
+     "version": 3,
+     "type": "lineInfo",
+     "properties": {
+      "publisher": "ems.comm.addinfo",
+      "infoType": "lineInfo"
+     },
+     "infoLinks": [
+      {
+       "urlText": "",
+       "url": "http://nohost",
+       "content": "A 24-hour nationwide strike (from 00:00 to 24:00) has been announced by the ORSA trade union for Friday, 4 December.\n\nOn the bus lines, cancellations may occur in the following areas:\n- Bozen and surrounding area, Sarntal, Meran and surrounding area, Passeiertal and Unterland\n- Schlern-Gröden, Unterland and Vinschgau \n\nCancellations may also occur on the Rittner Schmalspurbahn and the Rittner Seilbahn.\n\nThe minimum service between 6:00 and 9:00 and between 12:00 and 15:00 is guaranteed. All scheduled services that start before 9:00 or 15:00 respectively will reach their final stop.",
+       "title": "24-hour strike on Friday, 4 December",
+       "htmlText": "A 24-hour nationwide strike (from 00:00 to 24:00) has been announced by the ORSA trade union for Friday, 4 December.\n\nOn the bus lines, cancellations may occur in the following areas:\n- Bozen and surrounding area, Sarntal, Meran and surrounding area, Passeiertal and Unterland\n- Schlern-Gröden, Unterland and Vinschgau \n\nCancellations may also occur on the Rittner Schmalspurbahn and the Rittner Seilbahn.\n\nThe minimum service between 6:00 and 9:00 and between 12:00 and 15:00 is guaranteed. All scheduled services that start before 9:00 or 15:00 respectively will reach their final stop.",
+       "wapText": "24-hour strike on 04/12",
+       "smsText": "Possible cancellations"
+      }
+     ]
+    }
+   ],
+   "properties": {
+    "AVMSTripID": "041226_SASA_201_1567631718863864917_"
+   }
+  }
+ ]
+}

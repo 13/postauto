@@ -202,6 +202,10 @@
     <string name="disruption_title">Service disruption</string>
     <string name="wheelchair_accessible">Wheelchair accessible</string>
     <string name="bikes_allowed">Bikes allowed</string>
+    <string name="strike_guaranteed">Guaranteed</string>
+    <string name="strike_may_be_cancelled">May be cancelled</string>
+    <string name="strike_guaranteed_desc">Strike: guaranteed (minimum service)</string>
+    <string name="strike_may_be_cancelled_desc">Strike: may be cancelled</string>
     <string name="edit_favorites">Edit favorites</string>
     <string name="done">Done</string>
     <string name="move_up">Move %1$s up</string>
