@@ -144,7 +144,10 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.app_name), fontWeight = FontWeight.Bold) },
+                // No title: the launcher already says which app this is; the bar only holds the settings button.
+                title = {},
+                // Only the button: a lower bar than a titled one, so the search card is not pushed down by empty space.
+                expandedHeight = 48.dp,
                 actions = {
                     IconButton(onClick = { vm.open(Screen.Settings) }) {
                         Icon(Icons.Default.Settings, stringResource(R.string.settings))

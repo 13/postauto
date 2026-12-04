@@ -24,8 +24,11 @@ struct HomeView: View {
             }
         }
         .listStyle(.insetGrouped)
+        // The title stays for the back button of pushed screens, but is not shown: the bar holds only the buttons.
         .navigationTitle(L("app_name"))
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            ToolbarItem(placement: .principal) { EmptyView() }
             ToolbarItem(placement: .topBarTrailing) {
                 if s.from != nil && s.canFavorite { // the current location cannot be saved
                     Button { model.vm.toggleFavorite() } label: {
