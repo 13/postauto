@@ -42,7 +42,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.postauto.BuildConfig
 import app.postauto.R
 import app.postauto.core.UpdateInfo
 import app.postauto.data.UpdateFailure
@@ -59,8 +58,9 @@ fun UpdatesCard(updater: Updater) {
     var askPermission by rememberSaveable { mutableStateOf(false) }
     var waitingForPermission by rememberSaveable { mutableStateOf(false) }
 
-    // Back from "Install unknown apps": continue if it was allowed.
-    LifecycleResumeEffect(waitingForPermission) {
+    // Back from "Install unknown apps": continue if it was allowed. Keyed on Unit so setting the flag does not
+    // restart the effect (and check at once, before the settings screen is even shown); only a real resume checks.
+    LifecycleResumeEffect(Unit) {
         if (waitingForPermission) {
             waitingForPermission = false
             if (canInstall(context)) updater.download() else updater.fail(UpdateFailure.NO_PERMISSION)
@@ -75,8 +75,6 @@ fun UpdatesCard(updater: Updater) {
     val s = state
     Card {
         Text(stringResource(R.string.updates), style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(4.dp))
-        KeyValue(stringResource(R.string.version_label), BuildConfig.VERSION_NAME)
         Spacer(Modifier.height(4.dp))
         when (s) {
             UpdateState.Idle -> Unit
