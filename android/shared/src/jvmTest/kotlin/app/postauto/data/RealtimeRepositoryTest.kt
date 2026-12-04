@@ -8,6 +8,7 @@ import app.postauto.core.EfaParser
 import app.postauto.core.Notice
 import app.postauto.core.RealtimeClient
 import app.postauto.core.Source
+import app.postauto.core.Station
 import app.postauto.core.ZONE
 import app.postauto.core.basicIso
 import app.postauto.core.minusDays
@@ -127,6 +128,7 @@ class RealtimeRepositoryTest {
     private val http = HttpClient(MockEngine { answer(it) })
     private lateinit var platform: TestPlatform
     private lateinit var repo: Repository
+    private lateinit var graph: AppGraph
 
     @Test fun stationDoesNotWaitForStoreLock() {
         platform.lang = "it"
@@ -150,7 +152,7 @@ class RealtimeRepositoryTest {
 
     @BeforeEach fun setUp() {
         platform = TestPlatform(dir.path.toPath())
-        val graph = AppGraph(platform, ReminderAlarms.None, http = http)
+        graph = AppGraph(platform, ReminderAlarms.None, http = http)
         repo = graph.repository
         runBlocking {
             repo.init()
@@ -184,6 +186,23 @@ class RealtimeRepositoryTest {
           {"id":"u1","trip_update":{"trip":{"trip_id":"t1","route_id":"r","start_date":"$ymd"},
             "stop_time_update":[{"stop_sequence":2,"stop_id":"it:1:2:0:1","departure":{"delay":$delay}}]}}]}
     """
+
+    @Test fun disruptionCheckMatchesFavouritesOnce() = runBlocking {
+        bodies["service-alerts"] = alertsFeed(stopAlertC, routeAlertR, routeAlertR2, stopAlertE)
+        val prefs = graph.prefs
+        prefs.toggleFavorite(Station("it:1:1", "A"), Station("it:1:3", "C"), lines = setOf("221|D"))
+        assertEquals(emptyList(), graph.disruptions.check(), "setting off")
+        assertEquals(null, requests["service-alerts"]?.get(), "nothing fetched while off")
+        prefs.setDisruptionAlerts(true)
+        // Destination station C, and route r via its line 221 from the timetable; not E, not line 300.
+        assertEquals(listOf("stopC", "routeR"), graph.disruptions.check().map { it.alert.id })
+        assertEquals(1, requests["service-alerts"]!!.get())
+        assertEquals(setOf("stopC", "routeR"), prefs.notifiedAlerts.keys)
+        assertEquals(emptyList(), graph.disruptions.check(), "each alert once")
+        // A favourite added later gets the alerts already active at its stop.
+        prefs.toggleFavorite(Station("it:1:5", "E"), null)
+        assertEquals(listOf("stopE"), graph.disruptions.check().map { it.alert.id })
+    }
 
     @Test fun stopPositionsFilledFromTimetable() = runBlocking {
         val efa = StopTime("it:1:2", "B", null, null, at, null, lat = 46.25, lon = 11.25)

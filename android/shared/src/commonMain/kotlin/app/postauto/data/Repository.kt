@@ -30,6 +30,7 @@ import okio.FileSystem
 import okio.IOException
 import kotlinx.datetime.LocalDateTime
 import kotlin.jvm.JvmName
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
@@ -342,8 +343,23 @@ class Repository(
 
     // ---------------------------------------------------------------- realtime extras (GTFS-RT)
 
-    /** Fetches the stored service alerts if they are older than an hour. Never throws. */
-    suspend fun refreshAlerts() = alertStore.refreshIfOld(isOnline())
+    /** Fetches the stored service alerts if they are older than [maxAge] (an hour by default). Never throws. */
+    suspend fun refreshAlerts(maxAge: kotlin.time.Duration = 60.minutes) = alertStore.refreshIfOld(isOnline(), maxAge)
+
+    /** Line name (route short name) of each GTFS-RT route id the timetable knows; empty without one. Never throws. */
+    suspend fun routeLines(routeIds: Set<String>): Map<String, String> {
+        if (routeIds.isEmpty()) return emptyMap()
+        return try {
+            withContext(IO) {
+                store.read { tt -> routeIds.mapNotNull { id -> tt.routeShortByGid(id)?.let { id to it } }.toMap() }.orEmpty()
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("alerts: route names failed (${e.message})")
+            emptyMap()
+        }
+    }
 
     /** First stored alert active at [now] that names a stop point of this station; route-only alerts are ignored. */
     fun stationAlert(stationGid: String, now: LocalDateTime = nowLocal()): Alert? =

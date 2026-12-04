@@ -167,7 +167,7 @@
     <string name="stop_names_auto">Come la lingua dell’app</string>
     <string name="stop_names_de">Tedesco (Bozen)</string>
     <string name="stop_names_it">Italiano (Bolzano)</string>
-    <string name="reminders">Promemoria</string>
+    <string name="notifications">Notifiche</string>
     <string name="reminder_lead">Avvisami</string>
     <string name="reminder_lead_value">%1$d min prima della partenza</string>
     <string name="reminder_lead_body">Vale per i nuovi promemoria</string>
@@ -193,4 +193,8 @@
     <string name="calendar_reason">Aggiunge i tuoi viaggi al calendario.</string>
     <string name="map">Mappa</string>
     <string name="map_vehicle">Posizione in tempo reale</string>
+    <string name="disruption_alerts">Avvisi di disservizio per i preferiti</string>
+    <string name="disruption_alerts_body">Controllo circa ogni ora: nuovi disservizi alle fermate preferite e sulle linee per cui le hai filtrate.</string>
+    <string name="disruption_channel">Disservizi</string>
+    <string name="disruption_title">Disservizio</string>
 </resources>

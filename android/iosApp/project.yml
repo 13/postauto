@@ -27,6 +27,8 @@ targets:
         NSLocationWhenInUseUsageDescription: Shows the stops near you. # de/it: InfoPlist.xcstrings (generated)
         NSCalendarsWriteOnlyAccessUsageDescription: Adds your rides to your calendar. # de/it: InfoPlist.xcstrings (generated)
         CADisableMinimumFrameDurationOnPhone: true
+        UIBackgroundModes: [fetch] # background app refresh: disruption alerts (DisruptionRefresh.swift)
+        BGTaskSchedulerPermittedIdentifiers: [app.postauto.disruptions]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.postauto

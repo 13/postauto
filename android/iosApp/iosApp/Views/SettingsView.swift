@@ -1,8 +1,10 @@
 import SwiftUI
 import Shared
+import UserNotifications
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
+    @State private var notificationsDenied = false
 
     var body: some View {
         Form {
@@ -39,10 +41,27 @@ struct SettingsView: View {
                         }
                     }
                 } header: {
-                    Text(L("reminders"))
+                    Text(L("notifications"))
                 } footer: {
                     Text(L("reminder_lead_body"))
                 }
+            }
+            Section {
+                Toggle(L("disruption_alerts"), isOn: Binding(get: { model.disruptionAlerts }, set: { on in
+                    if on {
+                        Task { await enableDisruptionAlerts() }
+                    } else {
+                        model.vm.setDisruptionAlerts(on: false)
+                        DisruptionRefresh.sync(on: false)
+                    }
+                }))
+                if notificationsDenied {
+                    Text(L("reminder_no_permission")).font(.footnote).foregroundStyle(Color.late)
+                }
+            } header: {
+                if !model.vm.remindersAvailable { Text(L("notifications")) }
+            } footer: {
+                Text(L("disruption_alerts_body"))
             }
             Section(L("offline_timetable")) {
                 if let ready = model.dataStatus as? TimetableStoreStatusReady {
@@ -85,6 +104,18 @@ struct SettingsView: View {
             }
         }
         .navigationTitle(L("settings"))
+    }
+
+    /// Turning disruption alerts on asks for notifications first, like setting a reminder; the first check runs right
+    /// away (alerts active now are notified once), later ones in the background.
+    private func enableDisruptionAlerts() async {
+        let granted = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
+        IosApp.shared.notificationPermissionChanged()
+        notificationsDenied = !granted
+        guard granted else { return }
+        model.vm.setDisruptionAlerts(on: true)
+        DisruptionRefresh.sync(on: true)
+        try? await IosApp.shared.checkDisruptions()
     }
 
     /// The language the app runs in (the system's per-app choice, else the phone's).

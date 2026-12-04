@@ -15,6 +15,9 @@ fun lineKey(line: String, destination: String): String = line + SEP + destinatio
 
 fun lineKey(d: Departure): String = lineKey(d.line, d.destination)
 
+/** The line of a filter key made by [lineKey]. */
+fun lineOfKey(key: String): String = key.substringBefore(SEP)
+
 /** The departures matching [lines]; an empty set means all lines. */
 fun filterDepartures(departures: List<Departure>, lines: Set<String>): List<Departure> =
     if (lines.isEmpty()) departures else departures.filter { lineKey(it) in lines }

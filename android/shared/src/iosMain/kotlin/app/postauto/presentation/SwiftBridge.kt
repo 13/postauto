@@ -105,3 +105,4 @@ fun MainViewModel.watchDataError(onEach: (String?) -> Unit) = dataError.watch(on
 fun MainViewModel.watchTheme(onEach: (app.postauto.data.ThemeMode) -> Unit) = theme.watch(onEach)
 fun MainViewModel.watchStopNames(onEach: (app.postauto.data.StopNames) -> Unit) = stopNames.watch(onEach)
 fun MainViewModel.watchReminderLead(onEach: (Int) -> Unit) = reminderLead.watch(onEach)
+fun MainViewModel.watchDisruptionAlerts(onEach: (Boolean) -> Unit) = disruptionAlerts.watch(onEach)

@@ -2,6 +2,8 @@ package app.postauto
 
 import app.postauto.core.log
 import app.postauto.data.AppGraph
+import app.postauto.data.notificationsAllowed
+import app.postauto.data.postDisruption
 import app.postauto.data.IosPlatform
 import app.postauto.data.IosReminderAlarms
 import app.postauto.presentation.AppActions
@@ -63,6 +65,27 @@ object IosApp {
 
     /** After the user answered the notification permission prompt. */
     fun notificationPermissionChanged() = alarms.refreshAuthorization()
+
+    /** The disruption-alerts setting, for scheduling the background refresh at launch. */
+    val disruptionAlertsOn: Boolean get() = graph.prefs.disruptionAlerts.value
+
+    /**
+     * The background app refresh: checks for new service alerts touching a favourite and posts one notification for
+     * each (see [app.postauto.data.DisruptionWatch]). Does nothing while the setting is off or notifications are not
+     * allowed (nothing is recorded then). Never throws (except cancellation, when iOS ends the task).
+     */
+    suspend fun checkDisruptions() {
+        try {
+            if (!graph.prefs.disruptionAlerts.value || !notificationsAllowed()) return
+            val hits = graph.disruptions.check()
+            val lang = graph.platform.language()
+            hits.forEach { postDisruption(it, lang) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("disruption check failed: $e")
+        }
+    }
 
     private suspend fun update(force: Boolean) {
         try {

@@ -137,6 +137,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     val dynamicColor = prefs.dynamicColor
     val stopNames = prefs.stopNames
     val reminderLead = prefs.reminderLead
+    val disruptionAlerts = prefs.disruptionAlerts
 
     private var loadJob: Job? = null
     private var loadGeneration = 0
@@ -767,6 +768,13 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
 
     /** Only affects new reminders; existing ones keep the lead they were set with. */
     fun setReminderLead(minutes: Int) = prefs.setReminderLead(minutes)
+
+    /** Turning it on should follow a granted notification permission (the screens ask first). */
+    fun setDisruptionAlerts(on: Boolean) {
+        if (on == prefs.disruptionAlerts.value) return
+        prefs.setDisruptionAlerts(on)
+        actions.disruptionAlertsChanged(on)
+    }
 
     fun clearRecents() = prefs.clearRecents()
 

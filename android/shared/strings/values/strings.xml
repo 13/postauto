@@ -166,7 +166,7 @@
     <string name="stop_names_auto">Like the app language</string>
     <string name="stop_names_de">German (Bozen)</string>
     <string name="stop_names_it">Italian (Bolzano)</string>
-    <string name="reminders">Reminders</string>
+    <string name="notifications">Notifications</string>
     <string name="reminder_lead">Remind me</string>
     <string name="reminder_lead_value">%1$d min before departure</string>
     <string name="reminder_lead_body">Applies to new reminders</string>
@@ -196,4 +196,8 @@
     <string name="calendar_reason" tools:ignore="UnusedResources">Adds your rides to your calendar.</string>
     <string name="map">Map</string>
     <string name="map_vehicle">Live position</string>
+    <string name="disruption_alerts">Disruption alerts for favourites</string>
+    <string name="disruption_alerts_body">Checked about once an hour: new disruptions at your favourite stops and on the lines you filtered them to.</string>
+    <string name="disruption_channel">Disruptions</string>
+    <string name="disruption_title">Service disruption</string>
 </resources>

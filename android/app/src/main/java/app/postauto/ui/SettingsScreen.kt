@@ -74,6 +74,12 @@ fun SettingsScreen(vm: MainViewModel) {
     val stopNames by vm.stopNames.collectAsStateWithLifecycle()
     val reminderLead by vm.reminderLead.collectAsStateWithLifecycle()
     val recents by vm.recents.collectAsStateWithLifecycle()
+    val disruptionAlerts by vm.disruptionAlerts.collectAsStateWithLifecycle()
+    var notificationsDenied by remember { mutableStateOf(false) }
+    val askNotifications = rememberNotificationPermission { granted ->
+        notificationsDenied = !granted
+        if (granted) vm.setDisruptionAlerts(true)
+    }
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -135,8 +141,8 @@ fun SettingsScreen(vm: MainViewModel) {
                 )
             }
 
-            if (vm.remindersAvailable) {
-                Section(stringResource(R.string.reminders)) {
+            Section(stringResource(R.string.notifications)) {
+                if (vm.remindersAvailable) {
                     ChoiceRow(
                         stringResource(R.string.reminder_lead),
                         options = Prefs.REMINDER_LEADS.map { it to stringResource(R.string.reminder_lead_value, it) },
@@ -144,6 +150,13 @@ fun SettingsScreen(vm: MainViewModel) {
                         onSelect = vm::setReminderLead,
                         footnote = stringResource(R.string.reminder_lead_body),
                     )
+                }
+                SwitchRow(stringResource(R.string.disruption_alerts), stringResource(R.string.disruption_alerts_body), disruptionAlerts) { on ->
+                    // Turning it on asks for notifications first (Android 13+), like setting a reminder.
+                    if (on && askNotifications != null) askNotifications() else vm.setDisruptionAlerts(on)
+                }
+                if (notificationsDenied) {
+                    Text(stringResource(R.string.reminder_no_permission), color = StatusColors.late(), style = MaterialTheme.typography.bodySmall)
                 }
             }
 

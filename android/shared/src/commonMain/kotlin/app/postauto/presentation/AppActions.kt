@@ -10,6 +10,9 @@ interface AppActions {
 
     fun wifiOnlyChanged(wifiOnly: Boolean)
 
+    /** The disruption-alerts setting changed: start or stop the background check. */
+    fun disruptionAlertsChanged(on: Boolean) = Unit
+
     /** Favourites or the last search changed (home-screen widgets follow them). */
     fun favoritesChanged()
 

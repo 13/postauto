@@ -9,6 +9,7 @@ import app.postauto.widget.DeparturesWidgetReceiver
 import app.postauto.data.AndroidPlatform
 import app.postauto.data.AndroidReminderAlarms
 import app.postauto.data.AppGraph
+import app.postauto.data.DisruptionWorker
 import app.postauto.data.Prefs
 import app.postauto.data.Reminders
 import app.postauto.data.Repository
@@ -36,6 +37,7 @@ class PostautoApp : Application() {
             repository.init()
             reminders.restoreMissing()
             UpdateWorker.schedulePeriodic(this@PostautoApp, prefs.wifiOnly.value)
+            DisruptionWorker.sync(this@PostautoApp, prefs.disruptionAlerts.value)
             // First launch: fetch the timetable as soon as Wi-Fi is available (user can force it on mobile data).
             if (!repository.store.hasTimetable || repository.store.needsRealtimeIds) UpdateWorker.runNow(this@PostautoApp, anyNetwork = false, force = false)
         }

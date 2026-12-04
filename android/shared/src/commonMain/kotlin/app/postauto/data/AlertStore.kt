@@ -69,8 +69,11 @@ class AlertStore(
         null
     }
 
-    /** Fetches the alerts when online and the stored copy is older than an hour. Never throws (except cancellation). */
-    suspend fun refreshIfOld(online: Boolean) {
+    /**
+     * Fetches the alerts when online and the stored copy is older than [maxAge] (default an hour; the background
+     * disruption check asks for a fresher copy). Never throws (except cancellation).
+     */
+    suspend fun refreshIfOld(online: Boolean, maxAge: kotlin.time.Duration = MAX_AGE) {
         if (!online) return
         try {
             mutex.withLock {
@@ -78,7 +81,7 @@ class AlertStore(
                     val now = clock()
                     // A time in the future (clock changed) counts as old.
                     fun recent(t: LocalDateTime?, age: kotlin.time.Duration) = t != null && t <= now && between(t, now) < age
-                    if (recent(fetchedAt(), MAX_AGE) || recent(failedAt, RETRY_AFTER_FAILURE)) return@withContext
+                    if (recent(fetchedAt(), maxAge) || recent(failedAt, RETRY_AFTER_FAILURE)) return@withContext
                     failedAt = now // cleared below on success
                     val body = client.alertsRaw()
                     val parsed = parse(body) // a malformed body throws before anything is replaced

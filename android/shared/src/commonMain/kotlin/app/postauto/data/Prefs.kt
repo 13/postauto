@@ -6,6 +6,7 @@ import app.postauto.core.Station
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.datetime.LocalDateTime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -59,6 +60,22 @@ class Prefs(private val sp: Settings) {
     private val _reminderLead = MutableStateFlow(sp.getInt("reminder_lead", REMINDER_LEAD_DEFAULT).takeIf { it in REMINDER_LEADS } ?: REMINDER_LEAD_DEFAULT)
     /** Minutes before departure a new reminder fires; one of [REMINDER_LEADS]. */
     val reminderLead: StateFlow<Int> = _reminderLead.asStateFlow()
+
+    private val _disruptionAlerts = MutableStateFlow(sp.getBoolean("disruption_alerts", false))
+    /** Notify new service alerts touching a favourite (checked in the background, about hourly). */
+    val disruptionAlerts: StateFlow<Boolean> = _disruptionAlerts.asStateFlow()
+
+    /** Ids of the service alerts already notified, with when; unreadable = none. See [pruneNotified]. */
+    var notifiedAlerts: Map<String, LocalDateTime>
+        get() = runCatching {
+            Json.parseToJsonElement(sp.getString("notified_alerts", "{}")).jsonObject.mapNotNull { (id, v) ->
+                (v as? JsonPrimitive)?.contentOrNull?.let { t -> runCatching { id to LocalDateTime.parse(t) }.getOrNull() }
+            }.toMap()
+        }.getOrDefault(emptyMap())
+        set(v) {
+            if (v.isEmpty()) sp.remove("notified_alerts")
+            else sp.putString("notified_alerts", JsonObject(v.mapValues { JsonPrimitive(it.value.toString()) }).toString())
+        }
 
     /**
      * The current location is never stored: restored later it would be somewhere else. A location destination is
@@ -156,6 +173,11 @@ class Prefs(private val sp: Settings) {
         require(minutes in REMINDER_LEADS) { "unsupported lead $minutes" }
         _reminderLead.value = minutes
         sp.putInt("reminder_lead", minutes)
+    }
+
+    fun setDisruptionAlerts(v: Boolean) {
+        _disruptionAlerts.value = v
+        sp.putBoolean("disruption_alerts", v)
     }
 
     /** "de" or "it": the language stop names are shown in, given the UI language [ui]. */

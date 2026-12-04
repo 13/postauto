@@ -63,4 +63,5 @@ class AppGraph(val platform: Platform, alarms: ReminderAlarms, http: HttpClient 
     val store = TimetableStore(platform.dataDir, platform.cacheDir, platform.settings("timetable_store"), http = http)
     val repository = Repository(platform, store, http, nameLanguage = { prefs.stopNameLanguage(platform.language()) })
     val reminders = Reminders(platform.settings("reminders"), repository, alarms)
+    val disruptions = DisruptionWatch(prefs, repository)
 }

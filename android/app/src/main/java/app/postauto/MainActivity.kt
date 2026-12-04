@@ -10,6 +10,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import app.postauto.core.Station
+import app.postauto.data.DisruptionWorker
 import app.postauto.data.Favorite
 import app.postauto.data.UpdateWorker
 import app.postauto.presentation.AppActions
@@ -68,6 +69,8 @@ private class AndroidActions(private val app: PostautoApp) : AppActions {
     override fun downloadTimetable() = UpdateWorker.runNow(app, anyNetwork = true)
 
     override fun wifiOnlyChanged(wifiOnly: Boolean) = UpdateWorker.schedulePeriodic(app, wifiOnly)
+
+    override fun disruptionAlertsChanged(on: Boolean) = DisruptionWorker.sync(app, on)
 
     override fun favoritesChanged() {
         app.appScope.launch { DeparturesWidget.refreshAutomatic(app) }

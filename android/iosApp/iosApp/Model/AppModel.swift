@@ -25,6 +25,7 @@ final class AppModel {
     var theme: ThemeMode = .system
     var stopNames: StopNames = .auto
     var reminderLead: Int = 5
+    var disruptionAlerts: Bool = false
 
     @ObservationIgnored private nonisolated(unsafe) var watchers: [any Shared.Cancellable] = []
 
@@ -49,6 +50,7 @@ final class AppModel {
             vm.watchTheme { [weak self] v in self?.onMain { $0.theme = v } },
             vm.watchStopNames { [weak self] v in self?.onMain { $0.stopNames = v } },
             vm.watchReminderLead { [weak self] v in self?.onMain { $0.reminderLead = v.intValue } },
+            vm.watchDisruptionAlerts { [weak self] v in self?.onMain { $0.disruptionAlerts = v.boolValue } },
         ]
     }
 

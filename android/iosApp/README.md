@@ -54,4 +54,8 @@ journey planner, favourites and reminder planning all live there. Swift only dra
 - **Timetable updates** run when the app starts or comes back to the foreground (if missing or older than 6 days)
   and from Settings → "Update now".
   There is no background download, so there is no Wi-Fi-only switch.
+- **Disruption alerts** (Settings) use Background App Refresh: iOS decides when (about hourly at best, never
+  after the app was swiped away or with Background App Refresh off). Android checks hourly with WorkManager.
+  Debug a run in Xcode: pause, then `e -l objc -- (void)[[BGTaskScheduler sharedScheduler]
+  _simulateLaunchForTaskWithIdentifier:@"app.postauto.disruptions"]`.
 - No home-screen widget.
