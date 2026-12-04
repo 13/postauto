@@ -82,7 +82,11 @@ struct DetailsSheet: View {
                     }
                     .disabled(event == nil)
                     if rideMap != nil {
-                        Button { showMap = true } label: {
+                        Button {
+                            showMap = true
+                            // A departure's way along the streets is fetched now (shared view model).
+                            model.vm.mapOpened()
+                        } label: {
                             Label(L("map"), systemImage: "map")
                         }
                     }

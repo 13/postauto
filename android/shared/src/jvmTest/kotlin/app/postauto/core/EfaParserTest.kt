@@ -166,4 +166,27 @@ class EfaParserTest {
         assertEquals(46.5 to 11.35, l.from.lat to l.from.lon)
         assertEquals(46.6 to 11.2, l.to.lat to l.to.lon, "the stop's position when the stop point has none")
     }
+
+    @Test fun legWayFromCoords() {
+        // coordOutputFormat=WGS84[dd.ddddd]: each ride leg has its way along the streets as [lat, lon].
+        val leg = EfaParser.connections(res("trip_meran_coords.json")).first().legs.first()
+        assertEquals(157, leg.path.size)
+        assertEquals(46.672904 to 11.149913, leg.path.first())
+        // Without it EFA answers in a projected grid: no way then (straight lines on the map).
+        assertTrue(EfaParser.connections(res("trip_dorf_tirol_brixen.json")).first().legs.all { it.path.isEmpty() })
+    }
+
+    @Test fun departureKeepsEfaIdsForItsWay() {
+        val d = EfaParser.departures(res("dm_dorf_tirol.json"), "it:22021:2401").first()
+        assertEquals("apb:01221: :R:26a", d.lineId)
+        assertEquals("39", d.tripCode)
+        assertEquals("it:22021:2401:0:730", d.stopPointId)
+    }
+
+    @Test fun runWayFromStopSequenceRequest() {
+        val path = EfaParser.tripPath(res("stopseq_meran_1.json"))
+        assertEquals(368, path.size)
+        assertEquals(46.662268 to 11.184508, path.first())
+        assertTrue(EfaParser.tripPath("""{"leg":{}}""").isEmpty())
+    }
 }

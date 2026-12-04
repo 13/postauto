@@ -87,6 +87,13 @@ data class Departure(
     val bikes: Boolean? = null,
     /** During a strike: part of the guaranteed minimum service or not; null = no badge (see [Strike]). */
     val strike: StrikeStatus? = null,
+    /**
+     * EFA's ids of this run, for its street geometry ([EfaClient.tripPath]): line ("apb:01M01: :H:26a"), trip code
+     * within the line, and the stop point it leaves from ("it:22021:2014:0:535"). Null on timetable departures.
+     */
+    val lineId: String? = null,
+    val tripCode: String? = null,
+    val stopPointId: String? = null,
 ) {
     val delayMinutes: Long? get() = estimated?.let { between(planned, it).inWholeMinutes }
     val effective: LocalDateTime get() = estimated ?: planned
@@ -108,6 +115,8 @@ data class Leg(
     val bikes: Boolean? = null,
     /** As [Departure.strike]. */
     val strike: StrikeStatus? = null,
+    /** The way the ride takes along the streets or rails, as [lat, lon] pairs (EFA journeys); empty when unknown. */
+    val path: List<Pair<Double, Double>> = emptyList(),
 )
 
 /**

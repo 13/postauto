@@ -100,4 +100,29 @@ class RideMapTest {
         assertEquals(MIN_BOUNDS_SPAN, b.east - b.west, 1e-9)
         assertEquals(46.50005, b.center.lat, 1e-9)
     }
+
+    /** A way from A over a bend (46.50, 11.36) to C and on to D, roughly along the stops. */
+    private val way = listOf(46.50 to 11.30, 46.50 to 11.36, 46.52 to 11.34, 46.54 to 11.36)
+
+    @Test fun rideFollowsItsWay() {
+        val m = assertNotNull(rideMap(connection(ride.copy(path = way) to listOf(a, c))))
+        // A → bend → C: the way, cut where the ride ends (C), not the straight line A → C.
+        assertEquals(listOf(GeoPoint(46.50, 11.30), GeoPoint(46.50, 11.36), GeoPoint(46.52, 11.34)), m.lines.single().points)
+    }
+
+    @Test fun departureUsesTheWayFetchedForTheMapToTheEnd() {
+        val dep = Departure(t(7, 0), null, "201", Mode.BUS, "D", stationId = "it:1:1")
+        val details = Details(ride, dep, listOf(ride to listOf(a, c)), loading = false)
+        // Not fetched (offline, timetable departure, failure): straight from stop to stop.
+        assertEquals(2, assertNotNull(rideMap(details)).lines.single().points.size)
+        // Fetched: from the boarding stop along the way to the end of the run.
+        val m = assertNotNull(rideMap(details.copy(paths = mapOf(0 to way))))
+        assertEquals(way.map { (la, lo) -> GeoPoint(la, lo) }, m.lines.single().points)
+    }
+
+    @Test fun wayThatDoesNotFitIsIgnored() {
+        val elsewhere = listOf(47.0 to 12.0, 47.1 to 12.1)
+        val m = assertNotNull(rideMap(connection(ride.copy(path = elsewhere) to listOf(a, c, d))))
+        assertEquals(listOf(GeoPoint(46.50, 11.30), GeoPoint(46.52, 11.34), GeoPoint(46.54, 11.36)), m.lines.single().points)
+    }
 }

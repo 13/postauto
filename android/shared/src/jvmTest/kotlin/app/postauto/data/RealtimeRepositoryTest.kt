@@ -117,13 +117,15 @@ class RealtimeRepositoryTest {
     /** Body per realtime feed / EFA endpoint; null = HTTP 500. */
     private val bodies = mutableMapOf<String, String?>()
     private val requests = mutableMapOf<String, AtomicInteger>()
+    private val lastParams = mutableMapOf<String, Map<String, String>>()
 
     private fun MockRequestHandleScope.answer(req: HttpRequestData): HttpResponseData {
         val path = req.url.encodedPath
-        val key = listOf("service-alerts", "trip-updates", "vehicle-positions", "XML_DM_REQUEST", "XML_TRIP_REQUEST2")
+        val key = listOf("service-alerts", "trip-updates", "vehicle-positions", "XML_DM_REQUEST", "XML_TRIP_REQUEST2", "XML_STOPSEQCOORD_REQUEST")
             .firstOrNull { path.endsWith(it) }
             ?: return respond(gtfs, HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, gtfs.size.toString()))
         requests.getOrPut(key) { AtomicInteger() }.incrementAndGet()
+        lastParams[key] = req.url.parameters.entries().associate { (k, v) -> k to v.first() }
         val body = bodies[key] ?: return respond("boom", HttpStatusCode.InternalServerError)
         return respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
     }
@@ -463,6 +465,28 @@ class RealtimeRepositoryTest {
                 "stop_id":"it:1:10:0:1","current_status":"IN_TRANSIT_TO","timestamp":$nine}}]}
         """
         assertNull(repo.vehicleFor(live))
+    }
+
+    @Test fun departurePathAsksEfaForTheRun() = runBlocking {
+        bodies["XML_STOPSEQCOORD_REQUEST"] = javaClass.getResource("/efa/stopseq_meran_1.json")!!.readText()
+        val planned = LocalDateTime(today, kotlinx.datetime.LocalTime(16, 17))
+        val d = Departure(
+            planned, null, "1", Mode.BUS, "Maria Himmelfahrt", stationId = "it:22021:210",
+            lineId = "apb:01M01: :R:26a", tripCode = "141", stopPointId = "it:22021:210:1:5358",
+        )
+        assertEquals(368, repo.departurePath(d)?.size)
+        val p = lastParams["XML_STOPSEQCOORD_REQUEST"]!!
+        assertEquals("apb:01M01: :R:26a", p["line"])
+        assertEquals("141", p["tripCode"])
+        assertEquals("it:22021:210:1:5358", p["stop"])
+        assertEquals(ymd, p["date"])
+        assertEquals("1617", p["time"])
+        assertEquals("WGS84[dd.ddddd]", p["coordOutputFormat"])
+        // A timetable departure has no EFA ids: nothing to ask; a failure is no way either.
+        assertNull(repo.departurePath(d.copy(lineId = null)))
+        assertEquals(1, requests["XML_STOPSEQCOORD_REQUEST"]!!.get())
+        bodies["XML_STOPSEQCOORD_REQUEST"] = null
+        assertNull(repo.departurePath(d))
     }
 
     @Test fun vehicleFailureCached() = runBlocking {

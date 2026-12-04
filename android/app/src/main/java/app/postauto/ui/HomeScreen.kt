@@ -342,6 +342,7 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
             onToggleReminder = vm::toggleReminder,
             destinationReminder = destination,
             arrivalReminderFor = if (vm.remindersAvailable) { leg, stop -> vm.arrivalReminderFor(d, leg, stop) } else null,
+            onMapOpened = vm::mapOpened,
         )
     }
 }

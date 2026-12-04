@@ -409,6 +409,25 @@ class Repository(
         stops.map { s -> s.copy(arrEstimated = s.arrPlanned?.plusSeconds(delay.inWholeSeconds), depEstimated = s.depPlanned?.plusSeconds(delay.inWholeSeconds)) }
     }
 
+    /**
+     * The way of a live departure's whole run along the streets (EFA), for its map; null offline, for timetable
+     * departures (no EFA ids), when EFA has none, and on any failure (logged).
+     */
+    suspend fun departurePath(d: Departure): List<Pair<Double, Double>>? {
+        val line = d.lineId ?: return null
+        val trip = d.tripCode ?: return null
+        val stop = d.stopPointId ?: return null
+        if (!isOnline()) return null
+        return try {
+            withTimeoutOrNull(LIVE_DEADLINE_MS) { efa.tripPath(line, trip, stop, d.planned) }?.takeIf { it.size >= 2 }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("map", "trip path failed: ${e::class.simpleName}: ${e.message}")
+            null
+        }
+    }
+
     suspend fun stopsOf(leg: Leg): List<StopTime> = withContext(IO) {
         if (leg.stops.isNotEmpty() || leg.mode == Mode.WALK) return@withContext leg.stops
         val ref = leg.offlineRef ?: return@withContext emptyList()

@@ -96,13 +96,17 @@ data class UiState(
     val canFavorite: Boolean get() = from != null && from.kind != PlaceKind.LOCATION && to?.kind != PlaceKind.LOCATION
 }
 
-/** What the details sheet shows. [vehicles]: where the vehicle of a ride leg is now, by index into [legs]. */
+/**
+ * What the details sheet shows. [vehicles]: where the vehicle of a ride leg is now, by index into [legs]. [paths]: a
+ * ride leg's way along the streets fetched for the map ([MainViewModel.mapOpened]), by the same index.
+ */
 data class Details(
     val title: Leg?,
     val departure: Departure?,
     val legs: List<Pair<Leg, List<StopTime>>>,
     val loading: Boolean,
     val vehicles: Map<Int, VehicleView> = emptyMap(),
+    val paths: Map<Int, List<Pair<Double, Double>>> = emptyMap(),
 )
 
 class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewModel() {
@@ -149,6 +153,9 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
 
     /** Loads the stops of the open details and polls its vehicles; replaced by each new details request. */
     private var detailsJob: Job? = null
+
+    /** Fetches the way of the open departure for its map ([mapOpened]). */
+    private var pathJob: Job? = null
 
     /** See [setVisible]; true until the UI says otherwise. */
     private val visible = MutableStateFlow(true)
@@ -701,6 +708,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         vehicle: suspend (Int) -> VehicleView?,
     ) {
         detailsJob?.cancel()
+        pathJob?.cancel()
         _details.value = initial
         val today = nowLocal().date
         val poll = rides.values.any { it.from.depPlanned?.date == today || it.to.arrPlanned?.date == today }
@@ -766,7 +774,23 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         if (!visible) _details.update { it?.copy(vehicles = emptyMap()) }
     }
 
+    /**
+     * The map of the open details was opened: fetches a departure's way along the streets (online only, once per
+     * opened sheet; a failure leaves the straight lines and is tried again on the next open). Journeys come with theirs.
+     */
+    fun mapOpened() {
+        val d = _details.value ?: return
+        val dep = d.departure ?: return
+        if (0 in d.paths || pathJob?.isActive == true) return
+        pathJob = viewModelScope.launch {
+            val path = repo.departurePath(dep) ?: return@launch
+            _details.update { if (it?.departure === dep) it.copy(paths = it.paths + (0 to path)) else it }
+        }
+    }
+
     fun hideDetails() {
+        pathJob?.cancel()
+        pathJob = null
         detailsJob?.cancel()
         detailsJob = null
         _details.value = null

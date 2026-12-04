@@ -77,6 +77,8 @@ fun DetailsSheet(
     destinationReminder: Reminder? = null,
     /** The get-off alarm for a stop (ride leg index, stop), offered when the stop is tapped; null: none. */
     arrivalReminderFor: ((Int, StopTime) -> Reminder?)? = null,
+    /** The map was opened: a departure's way along the streets is fetched then. */
+    onMapOpened: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val words = rideWords()
@@ -130,7 +132,7 @@ fun DetailsSheet(
             }
             if (map != null) {
                 item(key = "map") {
-                    OutlinedButton(onClick = { showMap = true }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    OutlinedButton(onClick = { showMap = true; onMapOpened() }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                         Icon(Icons.Default.Place, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.map))

@@ -56,6 +56,20 @@ class EfaClient(
     }
 
     /**
+     * The street geometry of a departure's whole run ([lat, lon] pairs, first stop to last), from its EFA ids
+     * ([Departure.lineId], [Departure.tripCode], [Departure.stopPointId]) and planned departure; empty when EFA has
+     * none. Throws on network and HTTP errors.
+     */
+    suspend fun tripPath(lineId: String, tripCode: String, stopPointId: String, planned: LocalDateTime): List<Pair<Double, Double>> {
+        val p = mapOf(
+            "outputFormat" to "rapidJSON", "coordOutputFormat" to "WGS84[dd.ddddd]", "line" to lineId, "stop" to stopPointId,
+            "tripCode" to tripCode, "date" to planned.date.basicIso(), "time" to planned.hm().replace(":", ""),
+            "tStOTType" to "all", "useRealtime" to "1",
+        )
+        return EfaParser.tripPath(get("XML_STOPSEQCOORD_REQUEST", p))
+    }
+
+    /**
      * Addresses and POIs matching [q] (stop finder); stops are left out, the offline index has them.
      * EFA matches street names only in the request language ("Rennweg" is not found in Italian, "Via delle Corse"
      * not in German), so both languages are asked at once and merged by id, best match first. A place keeps the
@@ -219,6 +233,9 @@ object EfaParser {
                 tracked = e.bool("isRealtimeControlled"),
                 plannedPlatform = plannedPlatform(e.obj("location"), platform),
                 wheelchair = wheelchair(e),
+                lineId = t.str("id")?.ifBlank { null },
+                tripCode = t.obj("properties").str("tripCode")?.ifBlank { null },
+                stopPointId = e.obj("location").str("id")?.ifBlank { null },
             )
         }
     }
@@ -272,6 +289,16 @@ object EfaParser {
             lon = coord?.second,
         )
     }
+
+    /** A leg's `coords` (coordOutputFormat=WGS84[dd.ddddd]: [lat, lon] pairs along the way); empty when missing. */
+    private fun path(leg: JsonElement?): List<Pair<Double, Double>> =
+        leg.arr("coords").orEmpty().mapNotNull { p ->
+            val c = (p as? JsonArray)?.map { (it as? JsonPrimitive)?.doubleOrNull } ?: return@mapNotNull null
+            if (c.size >= 2) wgs84(c[0], c[1]) else null
+        }
+
+    /** The whole run's way from an XML_STOPSEQCOORD_REQUEST answer (`leg.coords`); empty when it has none. */
+    fun tripPath(body: String): List<Pair<Double, Double>> = path(json.parseToJsonElement(body).obj("leg"))
 
     private fun JsonElement?.coord(): Pair<Double, Double>? {
         val c = arr("coord")?.map { (it as? JsonPrimitive)?.doubleOrNull } ?: return null
@@ -328,6 +355,7 @@ object EfaParser {
                     cancelled = cancelled(l),
                     tracked = l.bool("isRealtimeControlled"),
                     wheelchair = if (m == Mode.WALK) null else wheelchair(l),
+                    path = path(l),
                 )
             }
             if (legs.isEmpty()) null else Connection(legs)

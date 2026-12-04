@@ -15,7 +15,7 @@ enum class MapStopKind { BOARD, ALIGHT, STOP, PLACE }
 
 data class MapStop(val name: String, val point: GeoPoint, val kind: MapStopKind, val colorArgb: Long)
 
-/** One leg as a line through its stops: a ride in its line colour, or a walk (drawn dashed). */
+/** One leg as a line along its way (street geometry, else straight through its stops): a ride in its line colour, or a walk (dashed). */
 data class MapLine(val points: List<GeoPoint>, val colorArgb: Long, val walk: Boolean)
 
 /** A vehicle: its GPS position ([gps]), else the stop it is standing at. */
@@ -35,6 +35,8 @@ const val MIN_BOUNDS_SPAN = 0.002
 
 private fun StopTime.point(): GeoPoint? = wgs84(lat, lon)?.let { (la, lo) -> GeoPoint(la, lo) }
 
+private fun List<Pair<Double, Double>>.points(): List<GeoPoint> = map { (la, lo) -> GeoPoint(la, lo) }
+
 /**
  * The ride's stops as lines and markers, plus the known vehicle positions; null when fewer than two places have a
  * position (then there is nothing to draw and the Map button is hidden). Stops without a position are skipped.
@@ -49,7 +51,8 @@ fun rideMap(d: Details): RideMap? {
         if (leg.mode == Mode.WALK) {
             val a = leg.from.point()
             val b = leg.to.point()
-            if (a != null && b != null) lines += MapLine(listOf(a, b), WALK_LINE_ARGB, walk = true)
+            val way = leg.path.points().takeIf { it.size >= 2 } ?: listOfNotNull(a, b).takeIf { it.size == 2 }
+            if (way != null) lines += MapLine(simplify(way), WALK_LINE_ARGB, walk = true)
             // A walk's outer end (the journey's start or destination) is a place of its own; inner ends are stops of rides.
             if (li == 0 && a != null) stops += MapStop(leg.from.name, a, MapStopKind.PLACE, WALK_LINE_ARGB)
             if (li == legs.lastIndex && b != null) stops += MapStop(leg.to.name, b, MapStopKind.PLACE, WALK_LINE_ARGB)
@@ -58,7 +61,12 @@ fun rideMap(d: Details): RideMap? {
         val shown = loaded.ifEmpty { listOf(leg.from, leg.to).filter { it.planned != null } }
         val color = lineColorArgb(leg.line, leg.mode)
         val points = shown.map { it.point() }
-        points.filterNotNull().takeIf { it.size >= 2 }?.let { lines += MapLine(it, color, walk = false) }
+        val known = points.filterNotNull()
+        // Along the streets where the run's way is known (fetched for the map, or with the journey), cut to the ride;
+        // else straight from stop to stop.
+        val way = (d.paths[li] ?: leg.path).points()
+        val line = ridePath(way, known, toEnd = d.departure != null) ?: known.takeIf { it.size >= 2 }
+        line?.let { lines += MapLine(it, color, walk = false) }
         shown.forEachIndexed { i, st ->
             val p = points[i] ?: return@forEachIndexed
             val kind = when {
