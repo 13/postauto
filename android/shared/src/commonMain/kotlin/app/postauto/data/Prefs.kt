@@ -17,6 +17,7 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlin.time.Instant
 
 /** Light/dark appearance; SYSTEM follows the phone. */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
@@ -64,6 +65,34 @@ class Prefs(private val sp: Settings) {
     private val _disruptionAlerts = MutableStateFlow(sp.getBoolean("disruption_alerts", false))
     /** Notify new service alerts touching a favourite (checked in the background, about hourly). */
     val disruptionAlerts: StateFlow<Boolean> = _disruptionAlerts.asStateFlow()
+
+    private val _autoUpdateCheck = MutableStateFlow(sp.getBoolean("auto_update_check", true))
+    /** Android self-update: look for a new release at most once a day (see `Updater`). */
+    val autoUpdateCheck: StateFlow<Boolean> = _autoUpdateCheck.asStateFlow()
+
+    fun setAutoUpdateCheck(v: Boolean) {
+        _autoUpdateCheck.value = v
+        sp.putBoolean("auto_update_check", v)
+    }
+
+    /** When the last update check succeeded; unreadable = never. */
+    var lastUpdateCheck: Instant?
+        get() = sp.getStringOrNull("last_update_check")?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        set(v) = if (v == null) sp.remove("last_update_check") else sp.putString("last_update_check", v.toString())
+
+    private val _dismissedUpdateVersion = MutableStateFlow(sp.getStringOrNull("dismissed_update_version"))
+    /** The update version whose Home banner the user closed; a newer one shows the banner again. */
+    val dismissedUpdateVersion: StateFlow<String?> = _dismissedUpdateVersion.asStateFlow()
+
+    fun dismissUpdate(version: String) {
+        _dismissedUpdateVersion.value = version
+        sp.putString("dismissed_update_version", version)
+    }
+
+    /** The newest release found by the last check, so a restart within the 24 h throttle still knows about it. */
+    var knownUpdate: UpdateInfo?
+        get() = sp.getStringOrNull("known_update")?.let { runCatching { UpdateInfo.fromJson(Json.parseToJsonElement(it).jsonObject) }.getOrNull() }
+        set(v) = if (v == null) sp.remove("known_update") else sp.putString("known_update", v.toJson().toString())
 
     /** Ids of the service alerts already notified, with when; unreadable = none. See [pruneNotified]. */
     var notifiedAlerts: Map<String, LocalDateTime>

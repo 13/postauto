@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.postauto.BuildConfig
 import app.postauto.R
+import app.postauto.data.Updater
 import app.postauto.presentation.AboutInfo
 import app.postauto.presentation.MainViewModel
 import app.postauto.presentation.currentDebugReport
@@ -59,7 +60,7 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AboutScreen(vm: MainViewModel) {
+fun AboutScreen(vm: MainViewModel, updater: Updater?) {
     val uri = LocalUriHandler.current
     val clipboard = LocalClipboard.current
     val snackbar = remember { SnackbarHostState() }
@@ -111,6 +112,8 @@ fun AboutScreen(vm: MainViewModel) {
                     Text(stringResource(R.string.source_code))
                 }
             }
+
+            updater?.let { UpdatesCard(it) }
 
             Card {
                 Text(stringResource(R.string.send_debug_log), style = MaterialTheme.typography.titleMedium)

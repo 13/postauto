@@ -1,6 +1,7 @@
 package app.postauto.ui
 
 import app.postauto.presentation.*
+import app.postauto.data.Updater
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,7 +18,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /** The whole app UI. */
 @Composable
-fun PostautoApp(vm: MainViewModel) {
+fun PostautoApp(vm: MainViewModel, updater: Updater?) {
     val theme by vm.theme.collectAsStateWithLifecycle()
     val dynamicColor by vm.dynamicColor.collectAsStateWithLifecycle()
     PostautoTheme(theme, dynamicColor) {
@@ -26,10 +27,10 @@ fun PostautoApp(vm: MainViewModel) {
         BackHandler(enabled = screen != Screen.Home) { vm.back() }
         AnimatedContent(screen, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "screen") { sc ->
             when (sc) {
-                Screen.Home -> HomeScreen(vm)
+                Screen.Home -> HomeScreen(vm, updater)
                 is Screen.Picker -> StationPickerScreen(vm, sc.target)
                 Screen.Settings -> SettingsScreen(vm)
-                Screen.About -> AboutScreen(vm)
+                Screen.About -> AboutScreen(vm, updater)
             }
         }
     }

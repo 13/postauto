@@ -36,6 +36,31 @@ The iOS app is written but **not yet built** — Swift needs a Mac (see `iosApp/
 - **Backups** contain only settings and favourites; the timetable is re-downloaded. Scheduled updates skip the 155 MB download when the feed size is unchanged.
 - **Release signing**: `keystore.properties` (gitignored) points to `~/.config/postauto/release.jks`. Without it `assembleRelease`/`bundleRelease` fail ("keystore.properties missing: release builds must be signed with the release key"); the debug key is never used for release. CI passes `-Ppostauto.allowUnsignedRelease=true` to build an unsigned APK instead.
 
+## Releases and in-app update
+
+The sideloaded Android app updates itself from this repo's GitHub releases (About → Updates; a card on Home when one
+is found). It asks `api.github.com/…/releases/latest` at most once a day while online (switch in About), downloads only
+when you tap "Update", and installs through Android's package installer after these checks; any failure deletes the
+file and says why:
+
+- the APK's SHA-256 equals its line in the release's `SHA256SUMS` (no line = refused, fetched before the APK);
+- same package name, higher `versionCode`, and the same signing certificate as the installed app.
+
+So every release needs:
+
+- tag `v<versionName>` (e.g. `v0.5.0`; drafts and pre-releases are ignored), with a higher `versionCode`;
+- the asset `postauto-<versionName>.apk`, signed with the same release key;
+- the asset `SHA256SUMS` in `sha256sum` format (`sha256sum postauto-0.5.0.apk … > SHA256SUMS`).
+
+0.4.0 has no updater: the first version with it must be installed by hand once. For a Play Store build pass
+`-Ppostauto.selfUpdate=false`: no update check or UI, and no `REQUEST_INSTALL_PACKAGES` in the manifest
+(`src/noSelfUpdate/AndroidManifest.xml`).
+
+Testing locally (debug builds, same debug key): build the "new" APK with `-Ppostauto.versionCode=5
+-Ppostauto.versionName=0.5.0`, serve it, a `SHA256SUMS` and a `latest.json` in the GitHub format from this machine,
+then install the old one built with `-Ppostauto.updateUrl=http://localhost:8000/latest.json` and run
+`adb reverse tcp:8000 tcp:8000` (debug builds allow plain HTTP to localhost and 10.0.2.2 only).
+
 ## Modules
 
 | Module | What it is |
@@ -73,6 +98,7 @@ The iOS app is written but **not yet built** — Swift needs a Mac (see `iosApp/
 - `shared/.../presentation/`: `MainViewModel` (all screen logic), display values each UI puts into words (`countdownMinutes`, `DurationParts`, `DayKind`, `lineColorArgb` so a line has the same colour everywhere), `RealtimeText.kt` (decisions behind the realtime texts: no live data, platform change, vehicle line, alert end date). `iosMain` adds `IosApp` (entry point) and `Bridge`/typed `watch…` functions for Swift.
 - `app/.../ui/`: Jetpack Compose with Material 3, dynamic colour (Android 12+) and dark mode.
 - `iosApp/iosApp/`: SwiftUI views over an `@Observable` mirror of the view model.
+- `app/.../update/`: in-app update (package checks, PackageInstaller session, result receiver); the check, download and state live in `shared/.../data/Updater.kt` and `core/AppUpdate.kt`.
 - `app/.../widget/`: Glance widget (`DeparturesWidget`). Each widget's last data lives in its own Glance state (`WidgetModel`, unit-tested in `app/src/test`). `WidgetUpdateWorker` loads every 15 min or on demand; `WidgetTicker` sets a non-waking alarm for the next departure so departed rows drop off without a load. `app/.../data/UpdateWorker` runs the weekly background refresh.
 
 ## Refreshing bundled stop names

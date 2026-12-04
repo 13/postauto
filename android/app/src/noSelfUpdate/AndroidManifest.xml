@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Merged instead of src/<buildType>/AndroidManifest.xml when -Ppostauto.selfUpdate=false (Play Store builds):
+     no in-app update, so no install permission and no installer result receiver. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+
+    <application>
+        <receiver android:name="app.postauto.update.InstallResultReceiver" tools:node="remove" />
+    </application>
+</manifest>

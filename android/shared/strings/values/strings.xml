@@ -217,4 +217,36 @@
     <!-- iOS widget and Live Activity -->
     <string name="ios_widget_open_app" tools:ignore="UnusedResources">Open postauto to update</string>
     <string name="ride_departed" tools:ignore="UnusedResources">Departed</string>
+    <!-- In-app update (Android, sideloaded APK only) -->
+    <string name="updates">Updates</string>
+    <string name="update_check">Check for updates</string>
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_up_to_date">postauto is up to date.</string>
+    <string name="update_auto">Check for updates automatically</string>
+    <string name="update_auto_body">Once a day, a small request to GitHub. Nothing is downloaded without asking.</string>
+    <string name="update_available">Version %1$s is available (%2$s)</string>
+    <string name="update_action">Update</string>
+    <string name="update_whats_new">What’s new</string>
+    <string name="update_metered">Uses about %1$s of mobile data.</string>
+    <string name="update_downloading">Downloading %1$s of %2$s</string>
+    <string name="update_verifying">Checking the download…</string>
+    <string name="update_installing">Installing… Confirm in the dialog that opens.</string>
+    <string name="update_ready">Version %1$s is downloaded and checked.</string>
+    <string name="update_install">Install</string>
+    <string name="update_banner">Update available: %1$s</string>
+    <string name="update_dismiss">Hide update notice</string>
+    <string name="update_permission_title">Allow installing updates</string>
+    <string name="update_permission_body">To update itself, postauto needs Android’s permission to install apps. On the next screen, turn on “Allow from this source”, then come back.</string>
+    <string name="update_open_settings">Open settings</string>
+    <string name="update_failed_offline">No internet connection.</string>
+    <string name="update_failed_check">Couldn’t reach GitHub. Try again later.</string>
+    <string name="update_failed_download">The download failed.</string>
+    <string name="update_failed_no_checksum">The release has no checksum for this app, so it was not installed.</string>
+    <string name="update_failed_checksum">The download was damaged (checksum mismatch) and was deleted.</string>
+    <string name="update_failed_not_apk">The download is not a valid app and was deleted.</string>
+    <string name="update_failed_package">The download is a different app and was deleted.</string>
+    <string name="update_failed_not_newer">The download is not newer than the installed version and was deleted.</string>
+    <string name="update_failed_signature">The download is not signed with postauto’s key and was deleted.</string>
+    <string name="update_failed_permission">Installing updates is not allowed for postauto.</string>
+    <string name="update_failed_install">Android could not install the update.</string>
 </resources>

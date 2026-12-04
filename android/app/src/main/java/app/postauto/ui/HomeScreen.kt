@@ -97,6 +97,7 @@ import app.postauto.core.Source
 import app.postauto.core.Station
 import app.postauto.data.Favorite
 import app.postauto.data.TimetableStore
+import app.postauto.data.Updater
 import kotlinx.coroutines.delay
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalTime
@@ -107,7 +108,7 @@ import kotlin.time.Instant
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(vm: MainViewModel) {
+fun HomeScreen(vm: MainViewModel, updater: Updater?) {
     val s by vm.state.collectAsStateWithLifecycle()
     val now by vm.now.collectAsStateWithLifecycle()
     val favorites by vm.favorites.collectAsStateWithLifecycle()
@@ -115,6 +116,7 @@ fun HomeScreen(vm: MainViewModel) {
     val dataStatus by vm.dataStatus.collectAsStateWithLifecycle()
     val progress by vm.dataProgress.collectAsStateWithLifecycle()
     val details by vm.details.collectAsStateWithLifecycle()
+    val update = updater?.banner?.collectAsStateWithLifecycle()?.value
     var showTime by remember { mutableStateOf(false) }
     var editFavorites by rememberSaveable { mutableStateOf(false) }
 
@@ -177,6 +179,16 @@ fun HomeScreen(vm: MainViewModel) {
                 }
                 if (favorites.isNotEmpty()) {
                     item { FavoritesRow(favorites, s.from, s.to, vm::openFavorite, onEdit = { editFavorites = true }) }
+                }
+                if (update != null) {
+                    item {
+                        UpdateBanner(
+                            update,
+                            onOpen = { vm.open(Screen.About) },
+                            onDismiss = { updater.dismiss(update) },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
                 }
                 if (dataStatus is TimetableStore.Status.Missing) {
                     item { OfflineDataBanner(progress, vm::downloadTimetable) }

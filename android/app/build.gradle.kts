@@ -25,6 +25,12 @@ fun git(vararg args: String): String? {
 val gitCommit = (git("rev-parse", "--short=10", "HEAD") ?: "unknown") +
     (if (git("status", "--porcelain", "--untracked-files=no").isNullOrEmpty()) "" else "+dirty")
 
+// In-app update from GitHub releases (sideloaded APK). -Ppostauto.selfUpdate=false for a Play Store build: no
+// update checks, no UI, and no REQUEST_INSTALL_PACKAGES permission in the manifest.
+val selfUpdate = providers.gradleProperty("postauto.selfUpdate").orNull?.toBooleanStrict() ?: true
+// Debug builds only, for testing the update flow: where to ask for the latest release (GitHub API format).
+val updateUrlOverride = providers.gradleProperty("postauto.updateUrl").orNull
+
 // Release key: android/keystore.properties (not in git; a copy lives in ~/.config/postauto/).
 val keystoreProps = rootProject.file("keystore.properties").takeIf { it.exists() }?.let { f ->
     Properties().apply { f.inputStream().use(::load) }
@@ -40,11 +46,14 @@ android {
         applicationId = "app.postauto"
         minSdk = 26
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.4.0"
+        // -Ppostauto.versionCode/-Ppostauto.versionName: a newer build to test the in-app update with.
+        versionCode = providers.gradleProperty("postauto.versionCode").orNull?.toInt() ?: 4
+        versionName = providers.gradleProperty("postauto.versionName").orNull ?: "0.4.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
         buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
+        buildConfigField("boolean", "SELF_UPDATE", selfUpdate.toString())
+        buildConfigField("String", "UPDATE_URL", "\"https://api.github.com/repos/13/postauto/releases/latest\"")
     }
 
     androidResources {
@@ -58,6 +67,12 @@ android {
             assets.directories += "../shared/bundled"
             // The one source of every text; the iOS String Catalog is generated from the same files.
             res.directories += "../shared/strings"
+        }
+        if (!selfUpdate) {
+            // Removes the install permission and the installer's result receiver (no product flavours: the CI task
+            // names stay the same). A build-type manifest overrides main, and the app has no other per-type manifest.
+            getByName("debug").manifest.srcFile("src/noSelfUpdate/AndroidManifest.xml")
+            getByName("release").manifest.srcFile("src/noSelfUpdate/AndroidManifest.xml")
         }
     }
 
@@ -73,6 +88,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            if (updateUrlOverride != null) buildConfigField("String", "UPDATE_URL", "\"$updateUrlOverride\"")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

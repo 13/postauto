@@ -211,4 +211,36 @@
     <!-- iOS widget and Live Activity -->
     <string name="ios_widget_open_app">Öffne postauto zum Aktualisieren</string>
     <string name="ride_departed">Abgefahren</string>
+    <!-- In-App-Update (Android, nur selbst installierte APK) -->
+    <string name="updates">Updates</string>
+    <string name="update_check">Nach Updates suchen</string>
+    <string name="update_checking">Suche nach Updates…</string>
+    <string name="update_up_to_date">postauto ist aktuell.</string>
+    <string name="update_auto">Automatisch nach Updates suchen</string>
+    <string name="update_auto_body">Einmal am Tag eine kleine Anfrage an GitHub. Heruntergeladen wird nur auf Nachfrage.</string>
+    <string name="update_available">Version %1$s ist verfügbar (%2$s)</string>
+    <string name="update_action">Aktualisieren</string>
+    <string name="update_whats_new">Neuigkeiten</string>
+    <string name="update_metered">Verbraucht etwa %1$s mobile Daten.</string>
+    <string name="update_downloading">%1$s von %2$s heruntergeladen</string>
+    <string name="update_verifying">Download wird geprüft…</string>
+    <string name="update_installing">Wird installiert… Bitte im folgenden Dialog bestätigen.</string>
+    <string name="update_ready">Version %1$s ist heruntergeladen und geprüft.</string>
+    <string name="update_install">Installieren</string>
+    <string name="update_banner">Update verfügbar: %1$s</string>
+    <string name="update_dismiss">Update-Hinweis ausblenden</string>
+    <string name="update_permission_title">Installieren von Updates erlauben</string>
+    <string name="update_permission_body">Um sich selbst zu aktualisieren, braucht postauto die Android-Berechtigung, Apps zu installieren. Schalte auf dem nächsten Bildschirm „Aus dieser Quelle zulassen“ ein und komm dann zurück.</string>
+    <string name="update_open_settings">Einstellungen öffnen</string>
+    <string name="update_failed_offline">Keine Internetverbindung.</string>
+    <string name="update_failed_check">GitHub ist nicht erreichbar. Versuche es später noch einmal.</string>
+    <string name="update_failed_download">Der Download ist fehlgeschlagen.</string>
+    <string name="update_failed_no_checksum">Die Version hat keine Prüfsumme für diese App und wurde daher nicht installiert.</string>
+    <string name="update_failed_checksum">Der Download war beschädigt (Prüfsumme stimmt nicht) und wurde gelöscht.</string>
+    <string name="update_failed_not_apk">Der Download ist keine gültige App und wurde gelöscht.</string>
+    <string name="update_failed_package">Der Download ist eine andere App und wurde gelöscht.</string>
+    <string name="update_failed_not_newer">Der Download ist nicht neuer als die installierte Version und wurde gelöscht.</string>
+    <string name="update_failed_signature">Der Download ist nicht mit dem Schlüssel von postauto signiert und wurde gelöscht.</string>
+    <string name="update_failed_permission">postauto darf keine Updates installieren.</string>
+    <string name="update_failed_install">Android konnte das Update nicht installieren.</string>
 </resources>

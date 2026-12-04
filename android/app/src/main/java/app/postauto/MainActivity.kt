@@ -1,16 +1,23 @@
 package app.postauto
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import app.postauto.core.Log
 import app.postauto.core.Station
+import app.postauto.data.UpdateFailure
+import app.postauto.update.AndroidApkInstaller
+import kotlinx.coroutines.flow.filterNotNull
 import app.postauto.data.DisruptionWorker
 import app.postauto.data.Favorite
 import app.postauto.data.FavoriteShortcuts
@@ -27,7 +34,27 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val vm = viewModel()
         if (savedInstanceState == null) openSearchFrom(intent, vm)
-        setContent { PostautoApp(vm) }
+        setContent { PostautoApp(vm, (application as PostautoApp).updater) }
+        // The system's update confirmation, shown when the activity is in the foreground.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                AndroidApkInstaller.confirmation.filterNotNull().collect {
+                    val confirm = AndroidApkInstaller.takeConfirmation() ?: return@collect
+                    try {
+                        startActivity(confirm)
+                    } catch (e: ActivityNotFoundException) {
+                        Log.e("update", "no installer activity: ${e.message}")
+                        (application as PostautoApp).updater?.installResult(aborted = false, failure = UpdateFailure.INSTALL_FAILED, detail = "no installer")
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // App start or back in the foreground: a daily update check (only when online and enabled).
+        (application as PostautoApp).updater?.autoCheckIfDue()
     }
 
     override fun onNewIntent(intent: Intent) {

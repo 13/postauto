@@ -15,6 +15,11 @@ import app.postauto.data.Prefs
 import app.postauto.data.Reminders
 import app.postauto.data.Repository
 import app.postauto.data.UpdateWorker
+import app.postauto.data.Updater
+import app.postauto.core.UpdateChecker
+import app.postauto.core.sharedHttpClient
+import app.postauto.update.AndroidApkInstaller
+import okio.Path.Companion.toPath
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,6 +33,20 @@ class PostautoApp : Application() {
     val repository: Repository get() = graph.repository
     val prefs: Prefs get() = graph.prefs
     val reminders: Reminders get() = graph.reminders
+
+    /** In-app update from GitHub releases; null in a build without it (-Ppostauto.selfUpdate=false). */
+    val updater: Updater? by lazy {
+        if (!BuildConfig.SELF_UPDATE) return@lazy null
+        Updater(
+            prefs = prefs,
+            checker = UpdateChecker(sharedHttpClient, BuildConfig.UPDATE_URL),
+            currentVersion = BuildConfig.VERSION_NAME,
+            isOnline = graph.platform::isOnline,
+            dir = cacheDir.path.toPath() / "updates",
+            installer = AndroidApkInstaller(this),
+            scope = appScope,
+        )
+    }
 
     override fun onCreate() {
         super.onCreate()
