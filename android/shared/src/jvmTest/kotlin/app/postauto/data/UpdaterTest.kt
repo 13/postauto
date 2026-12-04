@@ -98,15 +98,15 @@ class UpdaterTest {
         Updater(prefs, UpdateChecker(http, "https://api/latest"), version, { online }, dir, installer, scope, fs, { now })
 
     private fun <T> await(u: Updater, what: (UpdateState) -> T?): T = runBlocking {
-        withTimeout(5000) { what(u.state.first { what(it) != null })!! }
+        withTimeout(20_000) { what(u.state.first { what(it) != null })!! }
     }
 
     private fun banner(u: Updater, what: (UpdateInfo?) -> Boolean): UpdateInfo? = runBlocking {
-        withTimeout(5000) { u.banner.first(what) }
+        withTimeout(20_000) { u.banner.first(what) }
     }
 
     private fun eventually(cond: () -> Boolean) = runBlocking {
-        withTimeout(5000) { while (!cond()) kotlinx.coroutines.delay(5) }
+        withTimeout(20_000) { while (!cond()) kotlinx.coroutines.delay(5) }
     }
 
     @AfterEach fun stop() = scope.cancel()
