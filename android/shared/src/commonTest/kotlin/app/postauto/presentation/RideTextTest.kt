@@ -164,4 +164,21 @@ class RideTextTest {
         assertEquals(t(7, 42), reminderTime(r))
         assertEquals(t(7, 45), reminderTime(r.copy(estimate = t(7, 50))))
     }
+
+    @Test fun departureReminderCarriesTheLiveTime() {
+        // 18:30 planned, live 18:31: it rings at 18:26 and says so.
+        val dep = Departure(t(18, 30), t(18, 31), "211", Mode.BUS, "Meran", stationId = "it:1:3")
+        val r = assertNotNull(departureReminder(Details(bus, dep, emptyList(), loading = false), t(18, 0), 5, "Tscherms"))
+        assertEquals(t(18, 30) to t(18, 31), r.planned to r.estimate)
+        assertEquals(t(18, 26), reminderTime(r))
+        assertEquals("it:1:3|211|${t(18, 30)}", r.key, "the key stays the planned time")
+        // Without live data: the timetable.
+        val offline = assertNotNull(departureReminder(Details(bus, dep.copy(estimated = null), emptyList(), loading = false), t(18, 0), 5, "Tscherms"))
+        assertEquals(t(18, 25), reminderTime(offline))
+        // A connection's first ride: its live departure.
+        val c = assertNotNull(departureReminder(details(Connection(listOf(train, walk, bus))), t(6, 0), 5, null))
+        assertEquals(t(7, 7) to t(7, 2), c.estimate to reminderTime(c))
+        // Too close (live): none.
+        assertNull(departureReminder(Details(bus, dep, emptyList(), loading = false), t(18, 26), 5, "Tscherms"))
+    }
 }

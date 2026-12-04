@@ -239,4 +239,37 @@ class RealtimeTest {
         // Without the trip's stops: the feed's stop as it is.
         assertEquals("B", lineVehicles(LineRoutes("1", Mode.BUS, setOf("R1")), Feed(t(10, 9), listOf(at(46.515))), emptyMap(), emptyList(), places).vehicles.single().stop?.name)
     }
+
+    // Real-shaped (2026-12-04): IN_TRANSIT_TO with the stop_id of the stop the bus has just served.
+    private val placed = listOf(
+        TripStation(1, "it:1:1", "A", t(10, 0), 46.50, 11.30), TripStation(2, "it:1:2", "B", t(10, 5), 46.51, 11.30),
+        TripStation(3, "it:1:3", "C", t(10, 10), 46.52, 11.30), TripStation(4, "it:1:4", "D", t(10, 15), 46.53, 11.30),
+        TripStation(5, "it:1:5", "E", t(10, 20), 46.54, 11.30),
+    )
+
+    private fun onTrip(lat: Double, stop: String = "it:1:2:0:1", status: VehicleStatus = VehicleStatus.IN_TRANSIT_TO, at: LocalDateTime = t(10, 7)) =
+        vehicleOn(key, placed, Feed(t(10, 8), listOf(VehiclePosition("T1", "R1", day, stop, status, at, lat, 11.30, "9"))))
+
+    @Test fun vehiclePastTheFeedsStopDrivesToTheNext() {
+        // Named B, but 500 m past it towards C: it drives to C, and is 2 stations from boarding at D.
+        val v = assertNotNull(onTrip(46.515))
+        assertEquals("it:1:3" to 3, v.stationGid to v.seq)
+        assertEquals(VehicleStatus.IN_TRANSIT_TO, v.status)
+        assertEquals(2, stopsAway(4, v, placed))
+        // Still before B: the feed's stop.
+        assertEquals("it:1:2", assertNotNull(onTrip(46.507)).stationGid)
+    }
+
+    @Test fun reportedStandingButAlreadyGone() {
+        val gone = assertNotNull(onTrip(46.515, status = VehicleStatus.STOPPED_AT))
+        assertEquals(VehicleStatus.IN_TRANSIT_TO to "it:1:3", gone.status to gone.stationGid)
+        val there = assertNotNull(onTrip(46.5101, status = VehicleStatus.STOPPED_AT))
+        assertEquals(VehicleStatus.STOPPED_AT to "it:1:2", there.status to there.stationGid)
+        assertEquals(2, stopsAway(4, there, placed))
+    }
+
+    @Test fun withoutPositionsTheFeedAsItIs() {
+        val v = assertNotNull(vehicleOn(key, placed.map { it.copy(lat = null, lon = null) }, Feed(t(10, 8), listOf(VehiclePosition("T1", "R1", day, "it:1:2:0:1", VehicleStatus.IN_TRANSIT_TO, t(10, 7), 46.515, 11.30)))))
+        assertEquals("it:1:2", v.stationGid)
+    }
 }

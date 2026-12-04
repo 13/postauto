@@ -172,13 +172,11 @@ fun rideMap(d: Details, now: LocalDateTime = nowLocal()): RideMap? {
         }
         val v = d.vehicles[li] ?: return@forEachIndexed
         val gps = wgs84(v.state.lat, v.state.lon)?.let { (la, lo) -> GeoPoint(la, lo) }
-        val feedIndex = vehicleStopIndex(shown, v.state)
-        val standing = v.state.status == VehicleStatus.STOPPED_AT &&
-            (gps == null || feedIndex?.let { points[it] }?.let { distanceMeters(gps, it) <= AT_STOP_METERS } == true)
-        val at = if (gps == null && standing) feedIndex?.let { points[it] } else null
+        // The vehicle's stop is where it really is (see vehiclePlace), as in the sheet's stop list.
+        val stopIndex = vehicleStopIndex(shown, v.state)
+        val standing = v.state.status == VehicleStatus.STOPPED_AT
+        val at = if (gps == null && standing) stopIndex?.let { points[it] } else null
         val pos = gps ?: at ?: return@forEachIndexed
-        // The feed's stop is mostly one the bus has already served (see drivingTo): the one it really drives to.
-        val stopIndex = if (standing || gps == null) feedIndex else feedIndex?.let { drivingTo(gps, points, it) }
         val age = ageSeconds(v.state.at, v.state.feedAt, d.polledAt, now)
         val measure = line?.takeIf { it.size >= 2 }?.let(::PathMeasure)
         // Driving to a stop of the ride; before the ride's stops (map open), to the stop of its trip it drives to, as

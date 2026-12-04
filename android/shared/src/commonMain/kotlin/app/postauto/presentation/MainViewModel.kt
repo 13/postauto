@@ -865,20 +865,8 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
 
     /** What a reminder for the opened details would be (first ride of a journey), if it is far enough away. */
     fun reminderFor(d: Details): Reminder? {
-        val now = nowLocal()
-        val lead = reminderLead.value
-        val r = d.departure?.let { dep ->
-            if (dep.effective < now.plusMinutes(lead + 1L)) return null
-            val name = repo.station(dep.stationId)?.name ?: _state.value.from?.name ?: return null
-            Reminder(dep.stationId, name, dep.line, dep.mode, dep.destination, dep.planned, lead)
-        } ?: run {
-            val leg = d.legs.map { it.first }.firstOrNull { it.mode != Mode.WALK } ?: return null
-            val id = leg.from.stationId ?: return null
-            val planned = leg.from.depPlanned ?: return null
-            if ((leg.from.depEstimated ?: planned) < now.plusMinutes(lead + 1L)) return null
-            Reminder(id, leg.from.name, leg.line.orEmpty(), leg.mode, leg.direction.ifBlank { leg.to.name }, planned, lead)
-        }
-        return r
+        val name = d.departure?.let { dep -> repo.station(dep.stationId)?.name ?: _state.value.from?.name ?: return null }
+        return departureReminder(d, nowLocal(), reminderLead.value, name)
     }
 
     /**

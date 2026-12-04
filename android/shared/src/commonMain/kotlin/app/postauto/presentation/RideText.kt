@@ -71,6 +71,24 @@ fun rideSummary(d: Details): RideSummary? {
     )
 }
 
+/**
+ * The departure reminder of the open details: for a departure (at [stationName]) or a connection's first ride, with
+ * the live time as its estimate when there is one, so it rings [lead] minutes before the bus really leaves (and
+ * "Reminder set for" says so, see [reminderTime]). Null when it leaves within the lead time or has no stop or time.
+ */
+fun departureReminder(d: Details, now: LocalDateTime, lead: Int, stationName: String?): Reminder? {
+    d.departure?.let { dep ->
+        if (dep.effective < now.plusMinutes(lead + 1L)) return null
+        return Reminder(dep.stationId, stationName ?: return null, dep.line, dep.mode, dep.destination, dep.planned, lead, dep.estimated)
+    }
+    val leg = d.legs.map { it.first }.firstOrNull { it.mode != Mode.WALK } ?: return null
+    val id = leg.from.stationId ?: return null
+    val planned = leg.from.depPlanned ?: return null
+    val estimate = leg.from.depEstimated
+    if ((estimate ?: planned) < now.plusMinutes(lead + 1L)) return null
+    return Reminder(id, leg.from.name, leg.line.orEmpty(), leg.mode, leg.direction.ifBlank { leg.to.name }, planned, lead, estimate)
+}
+
 /** When the reminder [r] will ring: [Reminder.leadMinutes] before the departure (its last live time, else planned). */
 fun reminderTime(r: Reminder): LocalDateTime = (r.estimate ?: r.planned).plusMinutes(-r.leadMinutes.toLong())
 

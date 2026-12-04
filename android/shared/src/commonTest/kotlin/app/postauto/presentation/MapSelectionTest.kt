@@ -120,9 +120,9 @@ class MapSelectionTest {
         assertNull(mapCard(d, map, MapSelection.Stop("s:9:9:STOP")))
     }
 
-    @Test fun busPastTheFeedsStopDrivesToTheNext() {
-        // The feed names B, but the bus is between B and C: it drives to C, B is behind it.
-        val d = details(own.copy(lat = 46.515, lon = 11.33))
+    @Test fun busDrivingToCIsPastB() {
+        // As vehicleOn gives it for a bus between B and C whose feed still names B (see RealtimeTest).
+        val d = details(own.copy(stationGid = "it:1:3", seq = 3, name = "C", lat = 46.515, lon = 11.33))
         val map = assertNotNull(rideMap(d, t(7, 6)))
         assertEquals("C", map.vehicles.single().towards)
         assertEquals(BusRelation.Passed, (mapCard(d, map, MapSelection.Stop(map.stops[1].key)) as MapCard.Stop).bus)

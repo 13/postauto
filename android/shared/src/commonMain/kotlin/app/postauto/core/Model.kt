@@ -65,7 +65,15 @@ data class StopTime(
 data class OfflineTripRef(val trip: Int, val serviceDay: LocalDate, val fromSeq: Int, val toSeq: Int?)
 
 /** One stop of a whole timetable trip; [planned] is departure, else arrival. */
-data class TripStation(val seq: Int, val stationGid: String, val name: String, val planned: LocalDateTime)
+/** One station of a whole timetable trip, with its WGS84 position when known ([lat], [lon]). */
+data class TripStation(
+    val seq: Int,
+    val stationGid: String,
+    val name: String,
+    val planned: LocalDateTime,
+    val lat: Double? = null,
+    val lon: Double? = null,
+)
 
 data class Departure(
     val planned: LocalDateTime,

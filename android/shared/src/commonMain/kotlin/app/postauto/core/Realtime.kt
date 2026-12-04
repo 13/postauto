@@ -56,11 +56,14 @@ fun vehicleOn(key: TripKey, stations: List<TripStation>, feed: Feed<VehiclePosit
             val v = sameLabel.maxBy { it.at }
             if (between(v.at, feed.at) > MAX_VEHICLE_AGE) return@mapNotNull null
             val gid = v.stopId?.let(::stationOf) ?: return@mapNotNull null
-            val s = stations.filter { it.stationGid == gid }
+            val named = stations.filter { it.stationGid == gid }
                 .minByOrNull { abs(between(it.planned, v.at).inWholeSeconds) } ?: return@mapNotNull null
-            val late = lateness(v, s, stations)
+            // The feed's stop is mostly one already served: where the vehicle really is on its trip.
+            val (i, status) = vehiclePlace(v.lat, v.lon, stations.map { it.lat to it.lon }, stations.indexOf(named), v.status)
+            val s = stations[i]
+            val late = lateness(status, v.at, s, stations)
             if (late < -EARLIEST_VEHICLE || late > LATEST_VEHICLE) return@mapNotNull null
-            late.absoluteValue to VehicleState(gid, s.seq, s.name, v.status, v.at, feed.at, v.lat, v.lon, v.tripId, v.vehicleId)
+            late.absoluteValue to VehicleState(s.stationGid, s.seq, s.name, status, v.at, feed.at, v.lat, v.lon, v.tripId, v.vehicleId)
         }
         .minByOrNull { it.first }?.second
 }
@@ -69,11 +72,32 @@ fun vehicleOn(key: TripKey, stations: List<TripStation>, feed: Feed<VehiclePosit
  * How far the vehicle is behind (positive) or ahead of (negative) the timetable: at its stop, against the stop's time;
  * on the way to it, against the window from the previous stop's time to the stop's.
  */
-private fun lateness(v: VehiclePosition, s: TripStation, stations: List<TripStation>): Duration {
-    val toStop = between(s.planned, v.at)
-    if (v.status == VehicleStatus.STOPPED_AT || toStop >= Duration.ZERO) return toStop
+private fun lateness(status: VehicleStatus, at: LocalDateTime, s: TripStation, stations: List<TripStation>): Duration {
+    val toStop = between(s.planned, at)
+    if (status == VehicleStatus.STOPPED_AT || toStop >= Duration.ZERO) return toStop
     val prev = stations.filter { it.seq < s.seq }.maxByOrNull { it.seq } ?: return toStop
-    return between(prev.planned, v.at).coerceAtMost(Duration.ZERO)
+    return between(prev.planned, at).coerceAtMost(Duration.ZERO)
+}
+
+/**
+ * Where a vehicle at [lat], [lon] really is on its trip, whose stops are at [stops] (positions in stop order, null
+ * when unknown), given the stop the feed names ([at], an index into [stops]) and its [status]: the index of the stop
+ * it drives to or stands at, and whether it stands there. The one source of truth for the details sheet and the map.
+ *
+ * The feed says IN_TRANSIT_TO its stop_id, but that is mostly the stop the vehicle last served (2026-12-04: 180 of
+ * 192 vehicles in transit were already past it on their trip's way, 12 before it). So it drives to the next stop
+ * when it is nearer the stretch after the named one than the one before (see `drivingTo`). A vehicle reported
+ * STOPPED_AT stands there only within `AT_STOP_METERS` of the stop (19 of 58 were already gone). Without a GPS
+ * position, or the named stop's position unknown, the feed is taken as it is.
+ */
+fun vehiclePlace(lat: Double?, lon: Double?, stops: List<Pair<Double?, Double?>>, at: Int, status: VehicleStatus): Pair<Int, VehicleStatus> {
+    val p = wgs84(lat, lon)?.let { (la, lo) -> app.postauto.presentation.GeoPoint(la, lo) } ?: return at to status
+    val points = stops.map { (la, lo) -> wgs84(la, lo)?.let { (a, b) -> app.postauto.presentation.GeoPoint(a, b) } }
+    val here = points.getOrNull(at) ?: return at to status
+    if (status == VehicleStatus.STOPPED_AT && app.postauto.presentation.distanceMeters(p, here) <= app.postauto.presentation.AT_STOP_METERS) {
+        return at to VehicleStatus.STOPPED_AT
+    }
+    return app.postauto.presentation.drivingTo(p, points, at) to VehicleStatus.IN_TRANSIT_TO
 }
 
 /** Stations from the vehicle to the boarding stop; 0 or less means at or past it. */
@@ -192,15 +216,7 @@ fun lineVehicles(
 private fun drivenTo(p: VehiclePosition, stops: Map<String, StopPlace>, trip: List<String>?): Pair<VehicleStatus, StopPlace?> {
     val gid = p.stopId?.let(::stationOf) ?: return p.status to null
     val named = stops[gid]
-    val here = app.postauto.presentation.GeoPoint(p.lat!!, p.lon!!)
-    fun point(s: StopPlace?) = s?.let { wgs84(it.lat, it.lon) }?.let { (la, lo) -> app.postauto.presentation.GeoPoint(la, lo) }
-    val namedPoint = point(named)
-    if (p.status == VehicleStatus.STOPPED_AT && namedPoint != null &&
-        app.postauto.presentation.distanceMeters(here, namedPoint) <= app.postauto.presentation.AT_STOP_METERS
-    ) {
-        return VehicleStatus.STOPPED_AT to named
-    }
-    val at = trip?.indexOf(gid)?.takeIf { it >= 0 } ?: return VehicleStatus.IN_TRANSIT_TO to named
-    val i = app.postauto.presentation.drivingTo(here, trip.map { point(stops[it]) }, at)
-    return VehicleStatus.IN_TRANSIT_TO to (stops[trip[i]] ?: named)
+    val list = trip?.takeIf { gid in it } ?: listOf(gid)
+    val (i, status) = vehiclePlace(p.lat, p.lon, list.map { stops[it]?.lat to stops[it]?.lon }, list.indexOf(gid), p.status)
+    return status to (stops[list[i]] ?: named)
 }

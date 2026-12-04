@@ -338,7 +338,9 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
         sql.query("SELECT seq, station, arr, dep FROM st WHERE trip = ${ref.trip} ORDER BY seq") { r ->
             val sid = r.int(1)
             val secs = r.intOrNull(3) ?: r.intOrNull(2) ?: 0
-            TripStation(r.int(0), stationGids.getOrElse(sid) { "" }, nameOf(sid), at(ref.serviceDay, secs))
+            val (la, lo) = coords
+            val pos = wgs84(la[sid], lo[sid])
+            TripStation(r.int(0), stationGids.getOrElse(sid) { "" }, nameOf(sid), at(ref.serviceDay, secs), pos?.first, pos?.second)
         }
 
     /**
