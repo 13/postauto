@@ -120,7 +120,8 @@ struct DetailsSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium, .large])
+        // Always full height, like Android: no half-height stop for the sheet to settle into.
+        .presentationDetents([.large])
         .presentationDragIndicator(.visible)
     }
 

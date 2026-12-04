@@ -48,6 +48,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -103,7 +104,10 @@ fun DetailsSheet(
     if (showMap && map != null) {
         RideMapDialog(map, stringResource(R.string.map)) { showMap = false }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    // Always fully expanded: with a half-height stop the sheet sized itself to the first, short content (stops still
+    // loading), opened fully expanded, then dropped to half when the stop list arrived and outgrew half the screen.
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
             item(key = "actions") {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
