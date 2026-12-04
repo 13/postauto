@@ -191,4 +191,6 @@
     <string name="add_to_calendar">Aggiungi al calendario</string>
     <string name="no_calendar_app">Nessuna app calendario trovata.</string>
     <string name="calendar_reason">Aggiunge i tuoi viaggi al calendario.</string>
+    <string name="map">Mappa</string>
+    <string name="map_vehicle">Posizione in tempo reale</string>
 </resources>

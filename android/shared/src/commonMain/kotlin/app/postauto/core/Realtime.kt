@@ -16,6 +16,9 @@ data class VehicleState(
     val at: LocalDateTime,
     /** Server time of the feed this position came from; the reference for how old [at] is. */
     val feedAt: LocalDateTime,
+    /** GPS position, when the feed has one. */
+    val lat: Double? = null,
+    val lon: Double? = null,
 )
 
 private val MAX_VEHICLE_AGE = 5.minutes
@@ -29,7 +32,7 @@ fun vehicleOn(key: TripKey, stations: List<TripStation>, feed: Feed<VehiclePosit
     val gid = v.stopId?.let(::stationOf) ?: return null
     val s = stations.filter { it.stationGid == gid }
         .minByOrNull { abs(between(it.planned, v.at).inWholeSeconds) } ?: return null
-    return VehicleState(gid, s.seq, s.name, v.status, v.at, feed.at)
+    return VehicleState(gid, s.seq, s.name, v.status, v.at, feed.at, v.lat, v.lon)
 }
 
 /** Stations from the vehicle to the boarding stop; 0 or less means at or past it. */

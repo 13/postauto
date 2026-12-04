@@ -26,10 +26,19 @@ class GtfsRtParserTest {
             VehiclePosition(
                 tripId = "19.TA.6-250-B-26a-24.8.H", routeId = "6-250-B-26a-24", startDate = LocalDate(2026, 12, 2),
                 stopId = "it:22021:2502:0:99", status = VehicleStatus.IN_TRANSIT_TO, at = at(1796246555),
+                lat = 46.6795, lon = 11.0899,
             ),
             v,
         )
         assertTrue(feed.items.any { it.status == VehicleStatus.STOPPED_AT })
+    }
+
+    @Test fun vehicleWithoutOrZeroPositionHasNone() {
+        val trip = """{"trip":{"trip_id":"t","route_id":"r","start_date":"20261202"}"""
+        val body = """{"header":{"timestamp":1796246580},"entity":[
+            {"id":"1","vehicle":$trip}},
+            {"id":"2","vehicle":$trip,"position":{"latitude":0,"longitude":0}}}]}"""
+        assertEquals(listOf(null, null), GtfsRtParser.vehicles(body).items.map { it.lat })
     }
 
     @Test fun tripUpdatesParsed() {

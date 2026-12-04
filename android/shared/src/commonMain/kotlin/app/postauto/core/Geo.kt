@@ -29,3 +29,13 @@ fun nearest(ids: List<String>, lat: DoubleArray, lon: DoubleArray, atLat: Double
         .sortedBy { it.meters }
         .take(limit)
         .toList()
+
+/**
+ * A plausible WGS84 position, else null: both known, in range and not (0, 0) (a missing GPS fix in GTFS-RT, an unset
+ * timetable station). Also rejects projected coordinates (EFA's default output is in metres).
+ */
+fun wgs84(lat: Double?, lon: Double?): Pair<Double, Double>? {
+    if (lat == null || lon == null || lat.isNaN() || lon.isNaN()) return null
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180 || (lat == 0.0 && lon == 0.0)) return null
+    return lat to lon
+}

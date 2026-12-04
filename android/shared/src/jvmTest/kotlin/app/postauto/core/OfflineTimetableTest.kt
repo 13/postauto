@@ -124,6 +124,9 @@ class OfflineTimetableTest {
             assertEquals(0, c[0].transfers)
             val stops = tt.tripStops(c[0].legs[0].offlineRef!!)
             assertEquals(listOf("Tirolo, Autostazione", "Merano, Stazione"), stops.map { it.name })
+            assertEquals(listOf(46.69 to 11.17, 46.67 to 11.15), stops.map { it.lat to it.lon }, "station positions for the map")
+            assertEquals(46.67 to 11.15, tt.coordOf("it:1:20"))
+            assertNull(tt.coordOf("it:1:99"))
         }
     }
 

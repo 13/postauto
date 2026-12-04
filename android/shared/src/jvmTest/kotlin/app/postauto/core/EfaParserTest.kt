@@ -144,4 +144,17 @@ class EfaParserTest {
         assertEquals(1, c.transfers)
         assertEquals(LocalDateTime(2026, 12, 3, 6, 51), c.departure.planned)
     }
+
+    @Test fun stopPositionsOnlyInWgs84() {
+        // Without coordOutputFormat EFA answers in a projected grid (metres): not taken as a position.
+        val c = EfaParser.connections(res("trip_dorf_tirol_brixen.json")).first()
+        assertTrue(c.legs.flatMap { listOf(it.from, it.to) + it.stops }.all { it.lat == null && it.lon == null })
+        val leg = """{"journeys":[{"legs":[{"transportation":{"number":"201","product":{"class":5}},
+            "origin":{"id":"it:22021:1:0:1","name":"A","type":"platform","coord":[46.5,11.35],"departureTimePlanned":"2026-12-03T06:51:00Z"},
+            "destination":{"id":"it:22021:2:0:1","name":"B","type":"platform","parent":{"id":"it:22021:2","name":"B","type":"stop","coord":[46.6,11.2]},
+            "arrivalTimePlanned":"2026-12-03T07:10:00Z"}}]}]}"""
+        val l = EfaParser.connections(leg).single().legs.single()
+        assertEquals(46.5 to 11.35, l.from.lat to l.from.lon)
+        assertEquals(46.6 to 11.2, l.to.lat to l.to.lon, "the stop's position when the stop point has none")
+    }
 }

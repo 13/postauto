@@ -13,6 +13,7 @@ struct DetailsSheet: View {
     @State private var alarmChoice: Reminder?
     /// The calendar entry being edited in the system's event editor.
     @State private var editing: CalendarEvent?
+    @State private var showMap = false
 
     private static let eventStore = EKEventStore()
 
@@ -21,6 +22,8 @@ struct DetailsSheet: View {
         let shown: [LegStops] = legs.isEmpty ? (d.title.map { [LegStops(leg: $0, stops: [])] } ?? []) : legs
         let words = rideWords
         let event = Bridge.shared.calendarEvent(d: d, words: words)
+        // Positions come with the stops; the button appears once two of them are known.
+        let rideMap = Bridge.shared.rideMap(d: d)
         NavigationStack {
             List {
                 if model.vm.remindersAvailable {
@@ -78,6 +81,11 @@ struct DetailsSheet: View {
                         Label(L("add_to_calendar"), systemImage: "calendar.badge.plus")
                     }
                     .disabled(event == nil)
+                    if rideMap != nil {
+                        Button { showMap = true } label: {
+                            Label(L("map"), systemImage: "map")
+                        }
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) { Button(L("ok")) { model.vm.hideDetails() } }
             }
@@ -89,6 +97,20 @@ struct DetailsSheet: View {
             ) { r in
                 Button(model.reminders.contains(r.key) ? L("get_off_remove", r.stationName) : L("get_off_alarm", r.stationName)) {
                     toggle(r)
+                }
+            }
+            .fullScreenCover(isPresented: $showMap) {
+                NavigationStack {
+                    Group {
+                        // Rebuilt with each vehicle poll while open.
+                        if let rideMap { RideMapView(map: rideMap) } else { ProgressView() }
+                    }
+                    .ignoresSafeArea(edges: .bottom)
+                    .navigationTitle(L("map"))
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) { Button(L("ok")) { showMap = false } }
+                    }
                 }
             }
             .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
@@ -227,8 +249,8 @@ private struct StopRow: View {
     }
 }
 
-/// The vehicle marker: a coloured disc with the mode's symbol.
-private struct VehicleMark: View {
+/// The vehicle marker: a coloured disc with the mode's symbol (also on the ride map).
+struct VehicleMark: View {
     let mode: Mode
     let color: Color
 

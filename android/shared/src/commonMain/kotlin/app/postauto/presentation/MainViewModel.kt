@@ -686,7 +686,8 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         val poll = rides.values.any { it.from.depPlanned?.date == today || it.to.arrPlanned?.date == today }
         detailsJob = viewModelScope.launch {
             launch {
-                val legs = quietly("stops") { stops() }
+                // Positions for the map; a failure there still shows the stops.
+                val legs = quietly("stops") { stops() }?.let { quietly("stop positions") { repo.withCoords(it) } ?: it }
                 _details.update { if (legs == null) it?.copy(loading = false) else it?.copy(legs = legs, loading = false) }
             }
             if (!poll) return@launch

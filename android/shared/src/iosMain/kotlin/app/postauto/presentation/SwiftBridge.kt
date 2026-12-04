@@ -81,6 +81,9 @@ object Bridge {
     /** The open ride as plain text for the share sheet. */
     fun shareText(d: Details, words: RideWords): String = app.postauto.presentation.shareText(d, words)
 
+    /** The open ride's map (stops, lines, vehicles), or nil when fewer than two stops have a position. */
+    fun rideMap(d: Details): RideMap? = app.postauto.presentation.rideMap(d)
+
     /** A calendar entry for the open ride, or nil while it has no times. */
     fun calendarEvent(d: Details, words: RideWords): CalendarEvent? = app.postauto.presentation.calendarEvent(d, words)
 }

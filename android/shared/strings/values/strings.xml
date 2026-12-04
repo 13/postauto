@@ -194,4 +194,6 @@
     <string name="no_calendar_app">No calendar app found.</string>
     <!-- iOS calendar permission prompt (Info.plist) -->
     <string name="calendar_reason" tools:ignore="UnusedResources">Adds your rides to your calendar.</string>
+    <string name="map">Map</string>
+    <string name="map_vehicle">Live position</string>
 </resources>

@@ -14,6 +14,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlin.time.Instant
@@ -27,6 +28,9 @@ data class VehiclePosition(
     val stopId: String?,
     val status: VehicleStatus,
     val at: LocalDateTime,
+    /** GPS position when the feed has one (WGS84). */
+    val lat: Double? = null,
+    val lon: Double? = null,
 )
 
 data class StopUpdate(
@@ -97,6 +101,7 @@ object GtfsRtParser {
     private fun JsonElement?.str(key: String): String? = ((this as? JsonObject)?.get(key) as? JsonPrimitive)?.contentOrNull
     private fun JsonElement?.int(key: String): Int? = ((this as? JsonObject)?.get(key) as? JsonPrimitive)?.intOrNull
     private fun JsonElement?.long(key: String): Long? = ((this as? JsonObject)?.get(key) as? JsonPrimitive)?.longOrNull
+    private fun JsonElement?.double(key: String): Double? = ((this as? JsonObject)?.get(key) as? JsonPrimitive)?.doubleOrNull
 
     private fun epoch(s: Long?): LocalDateTime? =
         s?.let { runCatching { Instant.fromEpochSeconds(it).toLocalDateTime(ZONE) }.getOrNull() }
@@ -123,6 +128,7 @@ object GtfsRtParser {
         return feed(body) { e, header ->
             val v = e.obj("vehicle") ?: return@feed null
             val trip = v.obj("trip")
+            val position = v.obj("position").let { p -> wgs84(p.double("latitude"), p.double("longitude")) }
             VehiclePosition(
                 tripId = trip.str("trip_id").present() ?: return@feed null,
                 routeId = trip.str("route_id").present() ?: return@feed null,
@@ -134,6 +140,8 @@ object GtfsRtParser {
                     else -> VehicleStatus.IN_TRANSIT_TO // the GTFS-RT default
                 },
                 at = epoch(v.long("timestamp")) ?: header,
+                lat = position?.first,
+                lon = position?.second,
             )
         }
     }

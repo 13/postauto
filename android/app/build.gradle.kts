@@ -83,6 +83,12 @@ android {
         }
     }
 
+    packaging {
+        // MapLibre's native library is ~13 MB per ABI: compressed in the APK (about a third of that) and extracted
+        // on install, instead of 50 MB of uncompressed libraries in a universal APK.
+        jniLibs { useLegacyPackaging = true }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
@@ -135,6 +141,8 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.glance.appwidget)
     implementation(libs.androidx.glance.material3)
+    // The ride map (details sheet): MapLibre with OpenFreeMap tiles, no key.
+    implementation(libs.maplibre.android)
     testImplementation(kotlin("test-junit5"))
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)

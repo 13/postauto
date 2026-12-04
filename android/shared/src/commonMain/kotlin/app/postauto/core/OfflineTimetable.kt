@@ -66,6 +66,13 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
         lat to lon
     }
 
+    /** WGS84 position of a station, or null when unknown. */
+    fun coordOf(gid: String): Pair<Double, Double>? {
+        val id = stationIds[gid] ?: return null
+        val (la, lo) = coords
+        return wgs84(la[id], lo[id])
+    }
+
     /**
      * Stations near a position, nearest first. With [servedFrom], only stations with a departure within the next
      * 24 h (seasonal stops, e.g. summer-only lines, are skipped in winter).
@@ -193,6 +200,7 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
             "SELECT station, arr, dep, seq FROM st WHERE trip = ${ref.trip} AND seq >= ${ref.fromSeq} AND seq <= $upper ORDER BY seq",
         ) { r ->
             val sid = r.int(0)
+            val (la, lo) = coords
             StopTime(
                 stationId = stationGids.getOrNull(sid),
                 name = nameOf(sid),
@@ -201,6 +209,8 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
                 depPlanned = r.intOrNull(2)?.let { at(ref.serviceDay, it) },
                 depEstimated = null,
                 seq = r.int(3),
+                lat = la.getOrNull(sid)?.takeIf { !it.isNaN() },
+                lon = lo.getOrNull(sid)?.takeIf { !it.isNaN() },
             )
         }
     }

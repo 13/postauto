@@ -53,6 +53,9 @@ data class StopTime(
     val plannedPlatform: String? = null,
     /** Stop sequence within its timetable trip (stop lists from the offline timetable); null when unknown. */
     val seq: Int? = null,
+    /** WGS84 position (timetable station, or EFA's stop point); null when unknown. */
+    val lat: Double? = null,
+    val lon: Double? = null,
 ) {
     val planned: LocalDateTime? get() = depPlanned ?: arrPlanned
     val estimated: LocalDateTime? get() = depEstimated ?: arrEstimated

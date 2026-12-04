@@ -1,0 +1,103 @@
+package app.postauto.presentation
+
+import app.postauto.core.Departure
+import app.postauto.core.Leg
+import app.postauto.core.Mode
+import app.postauto.core.StopTime
+import app.postauto.core.VehicleState
+import app.postauto.core.VehicleStatus
+import app.postauto.data.VehicleView
+import kotlinx.datetime.LocalDateTime
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class RideMapTest {
+    private fun t(h: Int, m: Int) = LocalDateTime(2026, 12, 3, h, m)
+
+    private fun stop(id: String?, name: String, at: LocalDateTime, lat: Double?, lon: Double?, seq: Int? = null) =
+        StopTime(id, name, at, null, at, null, seq = seq, lat = lat, lon = lon)
+
+    private val a = stop("it:1:1", "A", t(7, 0), 46.50, 11.30, 1)
+    private val b = stop("it:1:2", "B", t(7, 5), null, null, 2)
+    private val c = stop("it:1:3", "C", t(7, 10), 46.52, 11.34, 3)
+    private val d = stop("it:1:4", "D", t(7, 15), 46.54, 11.36, 4)
+
+    private val ride = Leg("201", Mode.BUS, "D", a, d)
+
+    private fun connection(vararg legs: Pair<Leg, List<StopTime>>, vehicles: Map<Int, VehicleView> = emptyMap()) =
+        Details(null, null, legs.toList(), loading = false, vehicles = vehicles)
+
+    private fun vehicle(status: VehicleStatus, gid: String, seq: Int, lat: Double? = null, lon: Double? = null) =
+        VehicleView(VehicleState(gid, seq, "x", status, t(7, 6), t(7, 6), lat, lon), 0)
+
+    @Test fun stopsWithoutPositionAreSkipped() {
+        val m = assertNotNull(rideMap(connection(ride to listOf(a, b, c, d))))
+        assertEquals(listOf("A", "C", "D"), m.stops.map { it.name })
+        assertEquals(listOf(MapStopKind.BOARD, MapStopKind.STOP, MapStopKind.ALIGHT), m.stops.map { it.kind })
+        val line = m.lines.single()
+        assertEquals(3, line.points.size)
+        assertFalse(line.walk)
+        assertEquals(lineColorArgb("201", Mode.BUS), line.colorArgb)
+        assertEquals(MapBounds(46.50, 11.30, 46.54, 11.36), m.bounds)
+    }
+
+    @Test fun noMapWithFewerThanTwoPositions() {
+        assertNull(rideMap(connection(ride to listOf(a, b))))
+        assertFalse(hasMap(connection(ride to listOf(a, b))))
+        assertTrue(hasMap(connection(ride to listOf(a, c))))
+        // Two stops at the same spot are one place.
+        assertNull(rideMap(connection(ride to listOf(a, a.copy(name = "A2")))))
+    }
+
+    @Test fun legEndsWhenNoStopList() {
+        val m = assertNotNull(rideMap(connection(ride to emptyList())))
+        assertEquals(listOf("A", "D"), m.stops.map { it.name })
+    }
+
+    @Test fun departureHasNoAlightingStop() {
+        val dep = Departure(t(7, 0), null, "201", Mode.BUS, "D", stationId = "it:1:1")
+        val title = Leg("201", Mode.BUS, "D", a, StopTime(null, "D", null, null, null, null))
+        val m = assertNotNull(rideMap(Details(title, dep, listOf(title to listOf(a, c, d)), loading = false)))
+        assertEquals(listOf(MapStopKind.BOARD, MapStopKind.STOP, MapStopKind.STOP), m.stops.map { it.kind })
+    }
+
+    @Test fun walksAreDashedAndOuterEndsArePlaces() {
+        val home = stop(null, "Home", t(6, 50), 46.49, 11.29)
+        val walk = Leg(null, Mode.WALK, "", home, a)
+        val m = assertNotNull(rideMap(connection(walk to emptyList(), ride to listOf(a, c, d))))
+        assertEquals(listOf(true, false), m.lines.map { it.walk })
+        assertEquals(WALK_LINE_ARGB, m.lines[0].colorArgb)
+        assertEquals(listOf("Home" to MapStopKind.PLACE, "A" to MapStopKind.BOARD), m.stops.take(2).map { it.name to it.kind })
+        assertEquals(46.49, m.bounds.south)
+    }
+
+    @Test fun vehicleAtGpsPositionWidensBounds() {
+        val m = assertNotNull(rideMap(connection(ride to listOf(a, c, d), vehicles = mapOf(0 to vehicle(VehicleStatus.IN_TRANSIT_TO, "it:1:3", 3, 46.45, 11.31)))))
+        val v = m.vehicles.single()
+        assertEquals(GeoPoint(46.45, 11.31), v.point)
+        assertTrue(v.gps)
+        assertEquals(46.45, m.bounds.south)
+    }
+
+    @Test fun vehicleWithoutGpsOnlyWhenStandingAtAStop() {
+        val stopped = rideMap(connection(ride to listOf(a, c, d), vehicles = mapOf(0 to vehicle(VehicleStatus.STOPPED_AT, "it:1:3", 3))))!!
+        assertEquals(GeoPoint(46.52, 11.34), stopped.vehicles.single().point)
+        assertFalse(stopped.vehicles.single().gps)
+        val moving = rideMap(connection(ride to listOf(a, c, d), vehicles = mapOf(0 to vehicle(VehicleStatus.IN_TRANSIT_TO, "it:1:3", 3))))!!
+        assertTrue(moving.vehicles.isEmpty())
+        // Standing at a stop without a position: nothing to place.
+        val atB = rideMap(connection(ride to listOf(a, b, c, d), vehicles = mapOf(0 to vehicle(VehicleStatus.STOPPED_AT, "it:1:2", 2))))!!
+        assertTrue(atB.vehicles.isEmpty())
+    }
+
+    @Test fun boundsHaveAMinimumSpan() {
+        val b = bounds(listOf(GeoPoint(46.5, 11.3), GeoPoint(46.5001, 11.3)))
+        assertEquals(MIN_BOUNDS_SPAN, b.north - b.south, 1e-9)
+        assertEquals(MIN_BOUNDS_SPAN, b.east - b.west, 1e-9)
+        assertEquals(46.50005, b.center.lat, 1e-9)
+    }
+}

@@ -1,5 +1,8 @@
 package app.postauto.data
 
+import app.postauto.core.Leg
+import app.postauto.core.Mode
+import app.postauto.core.StopTime
 import app.postauto.core.Departure
 import app.postauto.core.EfaParser
 import app.postauto.core.Notice
@@ -181,6 +184,16 @@ class RealtimeRepositoryTest {
           {"id":"u1","trip_update":{"trip":{"trip_id":"t1","route_id":"r","start_date":"$ymd"},
             "stop_time_update":[{"stop_sequence":2,"stop_id":"it:1:2:0:1","departure":{"delay":$delay}}]}}]}
     """
+
+    @Test fun stopPositionsFilledFromTimetable() = runBlocking {
+        val efa = StopTime("it:1:2", "B", null, null, at, null, lat = 46.25, lon = 11.25)
+        val address = StopTime(null, "Home", null, null, at, null)
+        val leg = Leg("221", Mode.BUS, "D", StopTime("it:1:1", "A", null, null, at, null), StopTime("it:1:4", "D", at, null, null, null))
+        val (filled, stops) = repo.withCoords(listOf(leg to listOf(efa, address, StopTime("it:1:3", "C", at, null, null, null)))).single()
+        assertEquals(46.1 to 11.1, filled.from.lat to filled.from.lon)
+        assertEquals(46.4 to 11.4, filled.to.lat to filled.to.lon)
+        assertEquals(listOf(46.25 to 11.25, null to null, 46.3 to 11.3), stops.map { it.lat to it.lon }, "EFA's own position kept; unknown stays unknown")
+    }
 
     @Test fun offlineBoardShowsStoredAlerts() = runBlocking {
         bodies["service-alerts"] = alertsFeed(stopAlertC, routeAlertR, routeAlertR2, stopAlertE)

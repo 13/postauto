@@ -45,7 +45,11 @@ class EfaClient(
      */
     suspend fun connections(fromId: String, toId: String, at: LocalDateTime?, count: Int = 6, arriveBy: Boolean = false): Live<Connection> {
         val p = tripParams(fromId, toId, arriveBy).toMutableMap()
-        p += mapOf("useRealtime" to "1", "calcNumberOfTrips" to count.toString(), "language" to language)
+        p += mapOf(
+            "useRealtime" to "1", "calcNumberOfTrips" to count.toString(), "language" to language,
+            // Stop coordinates for the map, as [lat, lon]; EFA's default is a projected grid.
+            "coordOutputFormat" to "WGS84[dd.ddddd]",
+        )
         at?.let { p += dateParams(it) }
         val body = get("XML_TRIP_REQUEST2", p)
         return EfaParser.parseConnectionResponse(body)
@@ -239,6 +243,8 @@ object EfaParser {
         val parentId = o.obj("parent").str("id")
         val platform = platform(o)
         val place = o.str("type") in placeTypes
+        // coordOutputFormat=WGS84[dd.ddddd]: [lat, lon]. The stop point's own, else its stop's; anything else is skipped.
+        val coord = (o.coord() ?: o.obj("parent").coord())
         return StopTime(
             // An address id ("streetID:…", "coord:…") cut like a stop id would look like a (nonexistent) station.
             stationId = if (place) null else (parentId?.takeIf { it.startsWith("it:") || it.startsWith("at:") } ?: id)?.let(::stationOf),
@@ -250,7 +256,14 @@ object EfaParser {
             depEstimated = time(o.str("departureTimeEstimated")),
             platform = platform,
             plannedPlatform = plannedPlatform(o, platform),
+            lat = coord?.first,
+            lon = coord?.second,
         )
+    }
+
+    private fun JsonElement?.coord(): Pair<Double, Double>? {
+        val c = arr("coord")?.map { (it as? JsonPrimitive)?.doubleOrNull } ?: return null
+        return if (c.size == 2) wgs84(c[0], c[1]) else null
     }
 
     fun connections(body: String): List<Connection> = connections(json.parseToJsonElement(body))

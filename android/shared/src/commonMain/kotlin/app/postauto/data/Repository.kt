@@ -325,6 +325,21 @@ class Repository(
         store.read { it.tripStops(ref) }.orEmpty()
     }
 
+    /**
+     * The legs and stop lists with every missing position filled from the timetable's stations (by station id), for
+     * the map; stops the timetable does not know (addresses, no timetable yet) stay without.
+     */
+    suspend fun withCoords(legs: List<Pair<Leg, List<StopTime>>>): List<Pair<Leg, List<StopTime>>> = withContext(IO) {
+        store.read { tt ->
+            fun StopTime.filled(): StopTime {
+                if (lat != null && lon != null) return this
+                val (la, lo) = stationId?.let(tt::coordOf) ?: return this
+                return copy(lat = la, lon = lo)
+            }
+            legs.map { (leg, stops) -> leg.copy(from = leg.from.filled(), to = leg.to.filled()) to stops.map { it.filled() } }
+        } ?: legs
+    }
+
     // ---------------------------------------------------------------- realtime extras (GTFS-RT)
 
     /** Fetches the stored service alerts if they are older than an hour. Never throws. */

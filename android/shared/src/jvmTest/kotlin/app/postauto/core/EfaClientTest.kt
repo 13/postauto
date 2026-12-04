@@ -30,6 +30,7 @@ class EfaClientTest {
         assertEquals(listOf("dep", "arr"), asked.map { it["itdTripDateTimeDepArr"] })
         assertEquals(listOf("20261203", "20261203"), asked.map { it["itdDate"] })
         assertEquals(listOf("0805", "0805"), asked.map { it["itdTime"] })
+        assertEquals(listOf("WGS84[dd.ddddd]", "WGS84[dd.ddddd]"), asked.map { it["coordOutputFormat"] }, "stop positions for the map")
     }
 
     @Test fun tripRequestForAddressAndCoordinate() = runBlocking {

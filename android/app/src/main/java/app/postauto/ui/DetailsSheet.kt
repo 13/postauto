@@ -18,6 +18,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.clickable
@@ -96,6 +97,12 @@ fun DetailsSheet(
             onToggleReminder(r)
         }
     }
+    // Positions come with the stops; the button appears once two of them are known.
+    val map = remember(d) { rideMap(d) }
+    var showMap by remember { mutableStateOf(false) }
+    if (showMap && map != null) {
+        RideMapDialog(map, stringResource(R.string.map)) { showMap = false }
+    }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
             item(key = "actions") {
@@ -114,6 +121,15 @@ fun DetailsSheet(
                         Icon(Icons.Default.DateRange, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.add_to_calendar), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            if (map != null) {
+                item(key = "map") {
+                    OutlinedButton(onClick = { showMap = true }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                        Icon(Icons.Default.Place, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.map))
                     }
                 }
             }
