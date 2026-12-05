@@ -183,7 +183,10 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
         },
     ) { padding ->
         PullToRefreshBox(
-            isRefreshing = s.loading && (s.departures.isNotEmpty() || s.connections.isNotEmpty()),
+            // Not while live data follows the timetable board on screen: the source badge says "loading live data",
+            // and a second spinner made opening the app look like it loaded twice.
+            isRefreshing = s.loading && (s.departures.isNotEmpty() || s.connections.isNotEmpty()) &&
+                !(s.liveLoading && s.source == Source.OFFLINE),
             onRefresh = vm::refresh,
             modifier = Modifier.padding(padding).fillMaxSize(),
         ) {
@@ -276,7 +279,7 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
                 }
                 if (s.loading && s.departures.isEmpty() && s.connections.isEmpty()) {
                     item {
-                        Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                        Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { DelayedProgress() }
                     }
                 }
                 val empty = s.departures.isEmpty() && s.connections.isEmpty()
@@ -849,3 +852,19 @@ private fun TimeSheet(
         ) { DatePicker(dps) }
     }
 }
+
+/**
+ * A spinner that only shows once loading has taken [SPINNER_DELAY_MS]: the timetable board usually comes sooner, and a
+ * spinner flashing for a moment on every app start looks like a load of its own. Takes its room from the start.
+ */
+@Composable
+private fun DelayedProgress() {
+    var show by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(SPINNER_DELAY_MS)
+        show = true
+    }
+    if (show) CircularProgressIndicator() else Spacer(Modifier.size(40.dp))
+}
+
+private const val SPINNER_DELAY_MS = 250L

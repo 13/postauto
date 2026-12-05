@@ -9,7 +9,7 @@ import okio.use
  * words may also match inside a word as a weaker hit ("bahnhof" → "Busbahnhof"), and longer words may carry
  * one typo ("brixem" → "Brixen"), weakest of all.
  */
-class StationIndex(stations: Collection<Station>) {
+class StationIndex(private val stations: Collection<Station>) {
 
     private class Name(val tokens: Array<String>, val full: String)
 
@@ -18,16 +18,27 @@ class StationIndex(stations: Collection<Station>) {
 
     private class Hit(val score: Int, val matchedLength: Int, val station: Station)
 
-    private val entries: List<Entry> = stations.map { st ->
-        val names = (listOf(st.name, st.altName) + ladinAliases(st)).map { n ->
-            val full = normalize(n)
-            Name(full.split(' ').filter(String::isNotEmpty).toTypedArray(), full)
+    /**
+     * The normalized names for [search], made on its first call (or [warm]): about 90 ms on a mid-range phone, which
+     * opening the app need not wait for, as names by id ([get]) are all a first board needs.
+     */
+    private val entries: List<Entry> by lazy {
+        stations.map { st ->
+            val names = (listOf(st.name, st.altName) + ladinAliases(st)).map { n ->
+                val full = normalize(n)
+                Name(full.split(' ').filter(String::isNotEmpty).toTypedArray(), full)
+            }
+            Entry(st, names.toTypedArray())
         }
-        Entry(st, names.toTypedArray())
     }
     private val byId: Map<String, Station> = stations.associateBy { it.id }
 
-    val size get() = entries.size
+    val size get() = stations.size
+
+    /** Prepares [search] now (a background thread after opening), so the first keystroke does not wait for it. */
+    fun warm() {
+        entries
+    }
 
     operator fun get(id: String): Station? = byId[id]
 

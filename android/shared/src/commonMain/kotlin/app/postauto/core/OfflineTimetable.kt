@@ -50,10 +50,12 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
         val weekly = sql.query("SELECT id, days, start, end_ FROM service") {
             it.int(0) to ServiceCalendar.Weekly(it.int(1), it.int(2), it.int(3))
         }.toMap()
-        val ex = sql.query("SELECT date, service, type FROM service_date") {
-            it.int(0) to ServiceCalendar.Exception(it.int(1), it.int(2))
-        }.groupBy({ it.first }, { it.second })
-        ServiceCalendar(weekly, ex)
+        // One date's exceptions when it is first needed (service_date_date index), not all of them at opening.
+        ServiceCalendar(weekly) { ymd ->
+            sql.query("SELECT service, type FROM service_date WHERE date = $ymd") {
+                ServiceCalendar.Exception(it.int(0), it.int(1))
+            }
+        }
     }
 
     /** Display name for a station id; set by the app to prefer German names. */
@@ -281,9 +283,18 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
         if (!hasRealtimeIds) null
         else sql.query("SELECT r.gid FROM trip t JOIN route r ON r.id = t.route WHERE t.id = ${ref.trip}") { it.str(0) }.firstOrNull()
 
-    fun routeShortByGid(gid: String): String? =
-        if (!hasRealtimeIds) null
-        else sql.query("SELECT short FROM route WHERE gid = ?", listOf(gid)) { it.str(0) }.firstOrNull()
+    fun routeShortByGid(gid: String): String? = routeShorts[gid]
+
+    /**
+     * GTFS route_id → short name, read once: an alert names up to hundreds of routes, and one query each (route.gid
+     * has no index) cost a phone 80 ms per board.
+     */
+    private val routeShorts: Map<String, String?> by lazy {
+        if (!hasRealtimeIds) emptyMap()
+        else HashMap<String, String?>().apply {
+            sql.query("SELECT gid, short FROM route WHERE gid IS NOT NULL") { it.str(0)!! to it.str(1) }.forEach { (g, s) -> put(g, s) }
+        }
+    }
 
     /**
      * GTFS route_ids that count as line [line] of a ride through [stationGids] (its stops), all directions and

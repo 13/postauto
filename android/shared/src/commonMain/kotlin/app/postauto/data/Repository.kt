@@ -121,14 +121,23 @@ class Repository(
         store.onOpened = { tt -> rebuildIndex(tt) }
     }
 
-    /** Opens the timetable, then reads the stored alerts; a first board only waits for the timetable. */
+    /**
+     * Opens the timetable (which builds the station index, see [TimetableStore.onOpened]), then reads the stored
+     * alerts; a first board only waits for the timetable. Without one, the index has the bundled names only. The
+     * index is built once: building it from the bundled names first and again with the timetable's cost a phone about
+     * 100 ms of app start.
+     */
     suspend fun init() = withContext(IO) {
         try {
-            rebuildIndex(null)
-            store.open()
+            try {
+                store.open()
+            } finally {
+                if (_index.value == null) rebuildIndex(null)
+            }
         } finally {
             ready.complete(Unit)
             alertStore.load() // never throws; also when the timetable could not be opened
+            runCatching { _index.value?.warm() } // the search, off the first board's path (a failure shows there)
         }
     }
 
