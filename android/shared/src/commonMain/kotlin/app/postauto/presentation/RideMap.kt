@@ -140,7 +140,16 @@ private fun List<Pair<Double, Double>>.points(): List<GeoPoint> = map { (la, lo)
  * change of the ride (legs, ways, runs), off the main thread: cutting a long street geometry to the ride is the
  * costly part, while the map is redrawn every second ([rideMap]).
  */
-data class RideGeometry(val lines: List<MapLine>, val stops: List<MapStop>, val measures: Map<Int, PathMeasure>) {
+data class RideGeometry(
+    val lines: List<MapLine>,
+    val stops: List<MapStop>,
+    val measures: Map<Int, PathMeasure>,
+    /** What it was worked out from ([geometryKey]); see [fits]. */
+    val key: GeometryKey? = null,
+) {
+    /** Worked out from details like [d]: its [measures] belong to [d]'s legs (not to the ones before a change). */
+    fun fits(d: Details): Boolean = key == d.geometryKey()
+
     /** At least two distinct places: there is something to draw (else no map). */
     internal val drawable: Boolean
 
@@ -156,6 +165,17 @@ data class RideGeometry(val lines: List<MapLine>, val stops: List<MapStop>, val 
         )
     }
 }
+
+/** The parts of [Details] that [rideGeometry] reads: equal keys, equal geometry. */
+data class GeometryKey(
+    val legs: List<Pair<app.postauto.core.Leg, List<StopTime>>>,
+    val title: app.postauto.core.Leg?,
+    val departure: Boolean,
+    val paths: Map<Int, List<Pair<Double, Double>>>,
+    val runs: Map<Int, RideRun>,
+)
+
+fun Details.geometryKey(): GeometryKey = GeometryKey(legs, title, departure != null, paths, runs)
 
 /**
  * The ride's stops as lines and markers (see [rideGeometry]), plus the known vehicle positions; null when fewer than
@@ -207,15 +227,18 @@ fun rideGeometry(d: Details): RideGeometry {
             stops += MapStop(st.name, p, kind, color, li, i)
         }
     }
-    return RideGeometry(lines, stops, measures)
+    return RideGeometry(lines, stops, measures, d.geometryKey())
 }
 
 /**
  * The ride's map at [now] from its static part [g] (worked out from [d] by [rideGeometry]): only the vehicles, their
- * ages and the others are worked out here, so this is cheap enough for every second the map is open.
+ * ages and the others are worked out here, so this is cheap enough for every second the map is open. A [g] that does
+ * not [fit][RideGeometry.fits] [d] (its legs changed, a new one is still being worked out) has no measures for them:
+ * its lines are not used to place or turn the vehicles.
  */
 fun rideMap(g: RideGeometry, d: Details, now: LocalDateTime): RideMap? {
     if (!g.drawable) return null
+    val measures = if (g.fits(d)) g.measures else emptyMap()
     val legs = d.shownLegs()
     val vehicles = ArrayList<MapVehicle>()
     legs.forEachIndexed { li, (leg, loaded) ->
@@ -244,7 +267,7 @@ fun rideMap(g: RideGeometry, d: Details, now: LocalDateTime): RideMap? {
         val at = if (gps == null && standing) stopIndex?.let { points[it] } else null
         val pos = gps ?: at ?: return@forEachIndexed
         val age = ageSeconds(v.state.at, v.state.feedAt, d.polledAt, now)
-        val measure = g.measures[li]
+        val measure = measures[li]
         // Driving to a stop of the ride; before the ride's stops (map open), to the stop of its trip it drives to, as
         // worked out for the line's vehicles; else (still before the rider's stop) towards that first stop.
         val asLineVehicle = d.lineVehicles?.firstNotNullOfOrNull { l -> l.vehicles.firstOrNull { it.key == v.state.vehicleKey } }

@@ -425,10 +425,14 @@ private fun RideMapView(
     AndroidView(factory = { mapView }, modifier = modifier)
 }
 
-/** What a vehicle source shows now: each marker's drawn place (for gliding on from it) and the markers last set. */
+/**
+ * What a vehicle source shows now: each marker's drawn place (for gliding on from it) and the markers last set, on
+ * [style]. A new style's sources start empty: then nothing is drawn yet (see [glide]).
+ */
 private class Drawn {
     val at = HashMap<String, GeoPoint>()
     var markers: List<Marker> = emptyList()
+    var style: Style? = null
 }
 
 /** The badge and chevron images of [markers] on [s] (made once per look). */
@@ -465,6 +469,12 @@ private suspend fun glide(
         val pa = m.projection.toScreenLocation(LatLng(a.lat, a.lon))
         val pb = m.projection.toScreenLocation(LatLng(b.lat, b.lon))
         return sqrt(distanceSq(pa, pb)) / density
+    }
+    if (drawn.style !== s) {
+        // A new style (the plain one after a failed load): its source is empty, so everything is set at once.
+        drawn.at.clear()
+        drawn.markers = emptyList()
+        drawn.style = s
     }
     val from = HashMap(drawn.at)
     val moving = markers.filter { mk ->
