@@ -62,8 +62,9 @@ apk="android/app/build/outputs/apk/release/app-release.apk"
 aab="android/app/build/outputs/bundle/release/app-release.aab"
 aapt2="$(ls -d "${ANDROID_HOME:-$HOME/Android/Sdk}"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -1 || true)"
 [[ -x "$aapt2" ]] || die "aapt2 not found (set ANDROID_HOME)"
-"$aapt2" dump badging "$apk" | grep -q "versionCode='$version_code'" \
-  || die "$apk does not have versionCode $version_code"
+# Capture first: with pipefail, `| grep -q` would exit at the first match and fail the pipeline through SIGPIPE.
+badging="$("$aapt2" dump badging "$apk")" || die "aapt2 could not read $apk"
+[[ "$badging" == *"versionCode='$version_code'"* ]] || die "$apk does not have versionCode $version_code"
 [[ -f "$aab" ]] || die "$aab was not built"
 
 name="postauto-${tag#v}.apk"
