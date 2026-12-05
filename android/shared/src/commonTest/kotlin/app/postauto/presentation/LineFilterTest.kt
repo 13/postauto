@@ -45,6 +45,28 @@ class LineFilterTest {
         assertEquals(0, filterDepartures(listOf(d), setOf(lineKey("201", "Bahnhof Untermais"))).size)
     }
 
+    @Test fun ambiguousFallbackMatchesNothing() {
+        val deps = listOf(dep(0, "10A", "Bozen, Bahnhof"), dep(5, "10A", "Bozen, Waltherplatz"))
+        assertEquals(0, filterDepartures(deps, setOf(lineKey("10A", "Bozen"))).size)
+    }
+
+    @Test fun exactMatchDisablesFallback() {
+        val deps = listOf(dep(0, "201", "Bozen"), dep(5, "201", "Bozen, Bahnhof"))
+        assertEquals(listOf(0), filterDepartures(deps, setOf(lineKey("201", "Bozen"))).map { it.planned.minute })
+    }
+
+    @Test fun bestFallbackWins() {
+        val deps = listOf(dep(0, "201", "Meran, Bahnhof Meran Untermais"), dep(5, "201", "Meran, Untermais"))
+        val shown = filterDepartures(deps, setOf(lineKey("201", "Bahnhof Untermais")))
+        assertEquals(listOf(0), shown.map { it.planned.minute })
+    }
+
+    @Test fun destinationMatchesRejectsEmptyWords() {
+        assertEquals(false, destinationMatches("", "Bozen"))
+        assertEquals(false, destinationMatches(", -", "Bozen"))
+        assertEquals(true, destinationMatches("Bozen", "Bozen, Bahnhof"))
+    }
+
     @Test fun chipsOnePerLineAndDirectionSortedByLine() {
         val chips = lineChips(board, setOf(lineKey("201", "Bozen")))
         assertEquals(
