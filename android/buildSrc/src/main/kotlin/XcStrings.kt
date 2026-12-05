@@ -16,9 +16,14 @@ object XcStrings {
         val untranslatable = parsed[sourceLanguage].orEmpty().filterValues { it.second }.keys
         val keys = parsed.values.flatMap { it.keys }.toSortedSet()
         val strings = keys.associateWith { key ->
+            // Every language gets an entry: iOS does not fall back to the source language for a single missing key
+            // (it shows the key, e.g. "app_name"), unlike Android. Untranslatable or not yet translated → source text.
+            val source = parsed[sourceLanguage]?.get(key)
             val locs = parsed.keys.sorted()
-                .filter { lang -> key !in untranslatable || lang == sourceLanguage }
-                .mapNotNull { lang -> parsed.getValue(lang)[key]?.let { lang to localization(it.first) } }
+                .mapNotNull { lang ->
+                    val own = if (key in untranslatable) null else parsed.getValue(lang)[key]
+                    (own ?: source)?.let { lang to localization(it.first) }
+                }
                 .toMap()
             buildMap<String, Any> {
                 // Looked up through a variable key in Swift: Xcode cannot see the use, "manual" keeps it from going stale.

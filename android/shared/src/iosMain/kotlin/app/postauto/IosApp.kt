@@ -14,6 +14,9 @@ import app.postauto.presentation.RideActivity
 import app.postauto.presentation.UiState
 import app.postauto.presentation.WidgetSnapshot
 import app.postauto.presentation.reminderLiveTimes
+import app.postauto.presentation.reminderTime
+import app.postauto.core.secondsUntil
+import kotlin.time.Clock
 import app.postauto.presentation.widgetFavorite
 import app.postauto.presentation.widgetSnapshot
 import kotlinx.coroutines.CancellationException
@@ -198,8 +201,34 @@ object IosApp {
     /** After the user answered the notification permission prompt. */
     fun notificationPermissionChanged() = alarms.refreshAuthorization()
 
-    /** The disruption-alerts setting, for scheduling the background refresh at launch. */
-    val disruptionAlertsOn: Boolean get() = graph.prefs.disruptionAlerts.value
+    /**
+     * Seconds until the next background refresh should run, or -1 for none: in an hour for disruption alerts, sooner
+     * when a reminder rings within the next hour or two (20 minutes before it, when live data is meaningful). iOS
+     * treats it as "not before" and decides itself.
+     */
+    fun backgroundRefreshDelay(): Long {
+        val now = nowLocal()
+        val hour = 60L * 60
+        val reminder = graph.reminders.all().map { reminderTime(it) }.filter { it > now }.minOrNull()
+            ?.let { maxOf(5L * 60, secondsUntil(Clock.System.now(), it) - 20L * 60) }
+        val disruptions = if (graph.prefs.disruptionAlerts.value) hour else null
+        return listOfNotNull(reminder, disruptions).minOrNull() ?: -1
+    }
+
+    /**
+     * The background app refresh: live times of reminders due soon (their notifications move with a delay), then
+     * service alerts. Main thread. Never throws (except cancellation, when iOS ends the task).
+     */
+    suspend fun backgroundRefresh() {
+        try {
+            if (graph.reminders.followLive()) ridesChanged?.invoke()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("reminder", "background check failed: $e")
+        }
+        checkDisruptions()
+    }
 
     /**
      * The background app refresh: checks for new service alerts touching a favourite and posts one notification for

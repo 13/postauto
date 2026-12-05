@@ -1,8 +1,7 @@
 # postauto for iOS (SwiftUI)
 
-> **Unbuilt.** The Swift code was written on Linux, where Swift for iOS cannot be compiled. The Kotlin side
-> compiles for `iosArm64` and `iosSimulatorArm64`; the first Xcode build is the first time the Swift is compiled.
-> Expect a handful of small compile fixes (most likely: a Kotlin name as Swift sees it). See the checklist below.
+> **Built and running on an iPhone 14** (Xcode, free Apple ID). The widget and the Live Activity need the App Group,
+> so a paid developer account on a device; on the simulator (ad-hoc signed) both work: see the checklist at the end.
 
 Native SwiftUI screens over the shared Kotlin code in `../shared`: the view model, live data, offline timetable,
 journey planner, favourites and reminder planning all live there. Swift only draws and forwards taps.
@@ -19,14 +18,21 @@ journey planner, favourites and reminder planning all live there. Swift only dra
 | `Common/*` | In both targets: App Group id, `RideAttributes` (the Live Activity's data) |
 | `Entitlements/*` | App Group `group.app.postauto` for the app and the widget extension |
 | `iosApp/Localizable.xcstrings`, `InfoPlist.xcstrings` | **Generated** from `../shared/strings` by `./gradlew :shared:generateIosStrings` — edit the XML there (a buildSrc test fails when they are out of date) |
+| `iosApp/Assets.xcassets` | App icon and About logo, **rendered** from the Android launcher icon by `python3 iosApp/Icon/make_icon.py` (run from `android/` after changing `ic_launcher_foreground.xml`) |
+| `UITests/*` | Launch smoke test on the simulator (CI): the app starts, Home shows, a stop can be picked |
 | `project.yml` | XcodeGen project (the `.xcodeproj` is generated, not committed) |
+| `make_free_project.py` | Writes the local `project.free.yml` (free Apple ID: no widget, no App Group) from `project.yml` |
 
-## First build (Mac with Xcode 16 or later, JDK 25)
+## Build (Mac with Xcode 16 or later, JDK 25)
 
 1. `brew install xcodegen`, then in this folder: `xcodegen` → opens as `postauto.xcodeproj`.
 2. Set your signing team (target *postauto* → *Signing & Capabilities*).
+   With a free Apple ID: `python3 make_free_project.py free1a2b3c` (any suffix of your own for the bundle id;
+   later runs reuse it), then `xcodegen --spec project.free.yml` → `postauto-free.xcodeproj`, without the widget.
+   Run it again after every change to `project.yml`.
 3. Build for an iOS 17+ simulator. The pre-build script runs `./gradlew :shared:embedAndSignAppleFrameworkForXcode`
-   (JDK 25 must be on Xcode's `PATH`, or set `JAVA_HOME` in the script).
+   (JDK 25 must be on Xcode's `PATH`, or set `JAVA_HOME` in the script). `xcodebuild test -scheme postauto`
+   runs the UI smoke test.
 4. After the first build, `git status` should show no change to the two `.xcstrings` files (keys are marked
    "manual", so Xcode does not rewrite them).
 5. If Swift reports an unknown Kotlin name: open `Shared.h` from the built framework
@@ -54,14 +60,17 @@ journey planner, favourites and reminder planning all live there. Swift only dra
 ## How it differs from Android
 
 - **Reminders** are one local notification at departure minus the lead time. iOS gives no way to wake the app at a
-  chosen moment to check live data, so a delayed bus is not followed (Android re-checks and shifts the reminder).
+  chosen moment to check live data, so the notification moves with a delay only when the app learns of it: the
+  departure board on screen, or a background refresh (best effort, see below). Android re-checks live data shortly
+  before every reminder.
 - **Timetable updates** run when the app starts or comes back to the foreground (if missing or older than 6 days)
   and from Settings → "Update now".
   There is no background download, so there is no Wi-Fi-only switch.
-- **Disruption alerts** (Settings) use Background App Refresh: iOS decides when (about hourly at best, never
-  after the app was swiped away or with Background App Refresh off). Android checks hourly with WorkManager.
-  Debug a run in Xcode: pause, then `e -l objc -- (void)[[BGTaskScheduler sharedScheduler]
-  _simulateLaunchForTaskWithIdentifier:@"app.postauto.disruptions"]`.
+- **Background App Refresh** (`BackgroundRefresh.swift`) checks live times of reminders due within 90 minutes
+  (asked for 20 minutes before the first one rings) and **disruption alerts** (Settings; about hourly). iOS
+  decides when, and never after the app was swiped away or with Background App Refresh off. Android uses exact
+  alarms and WorkManager. Debug a run in Xcode: pause, then `e -l objc -- (void)[[BGTaskScheduler sharedScheduler]
+  _simulateLaunchForTaskWithIdentifier:@"app.postauto.refresh"]`.
 - **Home-screen widget**: shows the first favourite (or the last search), like Android's automatic choice, but is
   not configurable and does not fetch by itself: the app writes its data (launch, return to the foreground,
   favourites change, and whenever the board on screen is that favourite). Between, it counts down from what it has
@@ -71,7 +80,11 @@ journey planner, favourites and reminder planning all live there. Swift only dra
 
 ## First build checklist: widget and Live Activity
 
-Written on Linux and never compiled (like the rest of the Swift). On the Mac:
+Checked on the iPhone 18 Pro simulator (iOS 27.2), not yet on a device (that needs the App Group, so a paid account).
+On the simulator, build ad-hoc signed so the App Group works: `xcodebuild build -scheme postauto -destination
+'platform=iOS Simulator,name=iPhone 18 Pro' CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=`.
+Seen working there: the snapshot in the App Group, small and medium widget with live rows, tapping the widget
+opens the board, the Live Activity on the lock screen and in the Dynamic Island. On the Mac:
 
 1. `xcodegen` again: the project now has a second target, **PostautoWidgets** (app extension, embedded in the app).
 2. *Signing & Capabilities*: set your team for **both** targets (`postauto` and `PostautoWidgets`).
@@ -92,14 +105,9 @@ Written on Linux and never compiled (like the rest of the Swift). On the Mac:
 7. German and Italian: the widget uses the app's `Localizable.xcstrings` (in both targets), so it follows the
    phone's language too.
 
-Not verified (most likely to need a fix on the first build):
-- `Kotlin` names as Swift sees them: `IosApp.shared.widgetSink` / `ridesChanged` (Kotlin function-type
-  properties → Swift closures), `IosApp.shared.rideActivities()` → `[RideActivity]`, `RideActivity.color`
-  (`Int64`) and `delayMinutes` (`Int32`).
-- `Localizable.xcstrings` in two targets: if Xcode complains, keep it in the app and add it to the extension's
-  *Copy Bundle Resources* by hand.
-- Live Activity layout in the Dynamic Island (the width of the `Text(timerInterval:)` countdown in the compact
-  trailing region) and the widget's row heights in the small family.
-- `Activity.activities` may still list an ended activity; `RideActivities.sync()` only updates/ends what it finds,
-  and remembers which reminders got one so a swiped-away activity is not started again.
-
+Still open:
+- On a device: the same, with a paid account (App Group on both App IDs).
+- The Dynamic Island's compact countdown ("20 Minuten", iOS 18+) is scaled down to fit its 56 pt; iOS 17 shows
+  a minutes:seconds timer there.
+- Reinstalling the app ends its Live Activities, and `RideActivities.sync()` does not start one again for the
+  same reminder (it takes it for swiped away): turn the reminder off and on to get a new one.

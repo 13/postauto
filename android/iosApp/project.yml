@@ -22,11 +22,17 @@ targets:
         buildPhase: resources
     dependencies:
       - target: PostautoWidgets # embedded in the app (PlugIns)
+    scheme:
+      testTargets: [postautoUITests] # xcodebuild test -scheme postauto
     entitlements:
       path: Entitlements/postauto.entitlements # App Group shared with the widget
+      properties: # xcodegen writes the file from these
+        com.apple.security.application-groups: [group.app.postauto]
     info:
       path: iosApp/Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION) # 0.5.8, as Android's versionName
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION) # as Android's versionCode
         CFBundleDisplayName: postauto
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [en, de, it]
@@ -35,12 +41,13 @@ targets:
         NSLocationWhenInUseUsageDescription: Shows the stops near you. # de/it: InfoPlist.xcstrings (generated)
         NSCalendarsWriteOnlyAccessUsageDescription: Adds your rides to your calendar. # de/it: InfoPlist.xcstrings (generated)
         CADisableMinimumFrameDurationOnPhone: true
-        UIBackgroundModes: [fetch] # background app refresh: disruption alerts (DisruptionRefresh.swift)
-        BGTaskSchedulerPermittedIdentifiers: [app.postauto.disruptions]
+        UIBackgroundModes: [fetch] # background app refresh: reminders follow delays, disruption alerts (BackgroundRefresh.swift)
+        BGTaskSchedulerPermittedIdentifiers: [app.postauto.refresh]
         NSSupportsLiveActivities: true # rides with a reminder (RideActivities.swift)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.postauto
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon # iosApp/Assets.xcassets, rendered from the Android icon by Icon/make_icon.py
         TARGETED_DEVICE_FAMILY: "1"
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         FRAMEWORK_SEARCH_PATHS: $(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
@@ -50,6 +57,11 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           cd "$SRCROOT/.."
+          # Xcode's PATH has no JDK: use JAVA_HOME, a registered JDK 25, or Homebrew's openjdk@25.
+          if [ -z "$JAVA_HOME" ]; then
+            JAVA_HOME=$(/usr/libexec/java_home -v 25 2>/dev/null) || JAVA_HOME=/opt/homebrew/opt/openjdk@25
+            export JAVA_HOME
+          fi
           ./gradlew :shared:embedAndSignAppleFrameworkForXcode
     postBuildScripts:
       - name: Build info
@@ -75,6 +87,8 @@ targets:
     info:
       path: Widgets/Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION) # 0.5.8, as Android's versionName
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION) # as Android's versionCode
         CFBundleDisplayName: postauto
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [en, de, it]
@@ -82,8 +96,23 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
       path: Entitlements/PostautoWidgets.entitlements
+      properties: # xcodegen writes the file from these
+        com.apple.security.application-groups: [group.app.postauto]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.postauto.widgets
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES
+  # Launch smoke test on the simulator (CI): the app starts, Home shows, a stop can be picked from the search.
+  postautoUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: postauto
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.postauto.uitests
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES

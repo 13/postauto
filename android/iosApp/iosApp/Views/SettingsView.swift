@@ -24,7 +24,7 @@ struct SettingsView: View {
                 }
                 .foregroundStyle(.primary)
                 Picker(L("stop_names"), selection: Binding(get: { model.stopNames }, set: { model.vm.setStopNames(v: $0) })) {
-                    Text(L("stop_names_auto")).tag(StopNames.auto)
+                    Text(L("stop_names_auto")).tag(StopNames.auto_)
                     Text(L("stop_names_de")).tag(StopNames.german)
                     Text(L("stop_names_it")).tag(StopNames.italian)
                 }
@@ -52,7 +52,7 @@ struct SettingsView: View {
                         Task { await enableDisruptionAlerts() }
                     } else {
                         model.vm.setDisruptionAlerts(on: false)
-                        DisruptionRefresh.sync(on: false)
+                        BackgroundRefresh.sync() // reminders may still need it
                     }
                 }))
                 if notificationsDenied {
@@ -77,7 +77,7 @@ struct SettingsView: View {
                 }
                 if let p = model.dataProgress {
                     VStack(alignment: .leading) {
-                        Text(L(p.phase == TimetableStorePhase.downloading ? "offline_downloading" : "offline_importing"))
+                        Text(L(p.phase == TimetableStore.Phase.downloading ? "offline_downloading" : "offline_importing"))
                         if let f = p.fraction { ProgressView(value: f.floatValue) } else { ProgressView() }
                     }
                 }
@@ -114,7 +114,7 @@ struct SettingsView: View {
         notificationsDenied = !granted
         guard granted else { return }
         model.vm.setDisruptionAlerts(on: true)
-        DisruptionRefresh.sync(on: true)
+        BackgroundRefresh.sync()
         try? await IosApp.shared.checkDisruptions()
     }
 

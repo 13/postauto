@@ -6,6 +6,14 @@ struct StationPickerView: View {
     @Environment(AppModel.self) private var model
     let target: PickTarget
     @State private var query = ""
+    /// The search field is active (cursor in it, Cancel shown).
+    @State private var searchActive = false
+    /// A stop was chosen: the list keeps showing what it showed for [leavingQuery] while the search closes and the
+    /// view slides away (closing the search empties [query]).
+    @State private var leaving = false
+    @State private var leavingQuery = ""
+    /// The pick that waits for the search to close (cancelled if the view goes away first).
+    @State private var pickDelay: Task<Void, Never>?
     @State private var results: [Station] = []
     @State private var pending: (any Shared.Cancellable)?
     @State private var searching = false
@@ -15,6 +23,7 @@ struct StationPickerView: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
+        let query = leaving ? leavingQuery : self.query
         List {
             if query.trimmingCharacters(in: .whitespaces).isEmpty {
                 // Nothing that the other field holds; for To no "Current location" and no nearby stops (shared logic).
@@ -51,13 +60,15 @@ struct StationPickerView: View {
         }
         .navigationTitle(L(target == PickTarget.from ? "from" : "to"))
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: L(target == PickTarget.from ? "search_from" : "search_to"))
-        .onSubmit(of: .search) { if let first = shownResults.first ?? shownPlaces.first { model.vm.pick(target: target, station: first) } }
-        .onChange(of: query) { _, q in
+        .searchable(text: $query, isPresented: $searchActive, placement: .navigationBarDrawer(displayMode: .always), prompt: L(target == PickTarget.from ? "search_from" : "search_to"))
+        .onSubmit(of: .search) { if let first = shownResults.first ?? shownPlaces.first { choose(first) } }
+        .onChange(of: self.query) { _, q in
+            guard !leaving else { return }
             search(q)
             searchPlaces(q)
         }
         .onAppear {
+            leaving = false
             // Permission already given earlier: show nearby stops right away (only From shows them).
             if target == PickTarget.from && model.locator.authorized { model.locator.locate(model.vm, pickFor: nil) }
         }
@@ -68,6 +79,7 @@ struct StationPickerView: View {
             }
         }
         .onDisappear {
+            pickDelay?.cancel()
             pending?.cancel()
             placesDelay?.cancel()
             pendingPlaces?.cancel()
@@ -113,15 +125,35 @@ struct StationPickerView: View {
     }
 
     private func pickRow(_ st: Station, symbol: String, trailing: String? = nil, detail: String? = nil) -> some View {
-        Button { model.vm.pick(target: target, station: st) } label: {
+        Button { choose(st) } label: {
             StationRow(station: st, symbol: symbol, trailing: trailing, alert: Texts.stationAlert(model.vm, st, now: model.now), detail: detail)
         }
         .foregroundStyle(.primary)
+        .accessibilityIdentifier("station-row") // UITests
     }
 
-    private func uniqueStations(_ list: [Station]) -> [Station] {
-        var seen = Set<String>()
-        return list.filter { seen.insert($0.id).inserted }
+    /// Picking pops this view. If the search is still active then, UIKit's search controller stays active with it
+    /// and takes the keyboard back on a later update of Home (e.g. when the timetable has loaded): close the search
+    /// first, not only the keyboard, and pop once it has closed.
+    private func choose(_ st: Station) {
+        guard !leaving else { return } // a second tap while the first pick waits
+        guard searchActive else {
+            model.vm.pick(target: target, station: st)
+            return
+        }
+        leavingQuery = query
+        leaving = true
+        hideKeyboard()
+        searchActive = false
+        pickDelay = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            model.vm.pick(target: target, station: st)
+        }
+    }
+
+    private func hideKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     /// "Current location": the position itself becomes From or To.
@@ -130,7 +162,13 @@ struct StationPickerView: View {
             if model.here == .locating {
                 Label { Text(L("nearby_locating")) } icon: { ProgressView() }
             } else {
-                Button { model.locator.locateHere(model.vm, target: target, name: L("current_location")) } label: {
+                Button {
+                    // The position becomes the stop and pops this view: close the search (its query is empty
+                    // here) so it does not take the keyboard back on Home, as in choose().
+                    hideKeyboard()
+                    searchActive = false
+                    model.locator.locateHere(model.vm, target: target, name: L("current_location"))
+                } label: {
                     switch model.here {
                     case .noLocation: Label(Texts.nearbyProblem(.noLocation), systemImage: "location.circle")
                     case .denied: Label(Texts.nearbyProblem(.denied), systemImage: "location.circle")

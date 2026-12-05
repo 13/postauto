@@ -139,16 +139,13 @@ private struct NextRide: View {
             }
             if row.cancelled {
                 Text(L("cancelled")).font(.headline).foregroundStyle(.red)
-            } else if row.leaves > now, row.leaves.timeIntervalSince(now) < 3600 {
-                // Counts down by itself between timeline entries.
-                Text(timerInterval: now...row.leaves, countsDown: true)
-                    .font(.title2.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle((row.delay ?? 0) > 0 ? Color.late : Color.primary)
             } else {
+                // "24 min", as in the medium widget and the app (the timeline has an entry every minute). Not a
+                // minutes:seconds timer: "23:07" read as a clock time next to the other rows' clock times.
                 Text(countdown(from: now, to: row.leaves) ?? hm(row.leaves))
                     .font(.title2.weight(.semibold))
                     .monospacedDigit()
+                    .foregroundStyle((row.delay ?? 0) > 0 ? Color.late : Color.primary)
             }
         }
     }

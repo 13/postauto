@@ -26,7 +26,7 @@ struct RideMapView: View {
     /// Lines whose other vehicles are switched off.
     @State private var hidden: Set<String> = []
     /// The tapped stop or vehicle (its card is open).
-    @State private var selection: MapSelection?
+    @State private var selection: (any Shared.MapSelection)?
     /// The map follows the rider's bus.
     @State private var following = false
     /// The map's rotation, so the heading chevrons point the right way on a turned map; its span, kept when centring.

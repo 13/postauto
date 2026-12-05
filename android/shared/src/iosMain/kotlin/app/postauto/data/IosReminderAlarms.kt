@@ -17,9 +17,10 @@ import platform.UserNotifications.UNUserNotificationCenter
 import kotlin.concurrent.Volatile
 
 /**
- * iOS cannot wake the app at a chosen time to check live data, so each reminder becomes one local notification at
- * the departure (or arrival, for a get-off alarm) minus the lead time, from the live time known when it was set. Later
- * delays are therefore not followed (Android does follow them).
+ * iOS cannot wake the app at a chosen time to check live data, so each reminder is one local notification at the
+ * departure (or arrival, for a get-off alarm) minus the lead time, from the last live time known. A later delay moves
+ * it only when the app learns of it: the board on screen, or a background refresh (iOS decides when; see
+ * [Reminders.followLive]). Android checks live data shortly before each reminder.
  */
 class IosReminderAlarms : ReminderAlarms {
     /** Set once the reminder list exists (it is created after the alarms). */
@@ -50,12 +51,16 @@ class IosReminderAlarms : ReminderAlarms {
 
     override fun cancel(key: String) = center.removePendingNotificationRequestsWithIdentifiers(listOf(key))
 
+    /** Under its own identifier: the forget() that follows cancels the pending request for the key. */
     override suspend fun notify(r: Reminder, departure: LocalDateTime, cancelled: Boolean) = post(r, null, departure, cancelled)
 
     override fun withdraw(key: String) {
         cancel(key)
-        center.removeDeliveredNotificationsWithIdentifiers(listOf(key))
+        center.removePendingNotificationRequestsWithIdentifiers(listOf(nowId(key)))
+        center.removeDeliveredNotificationsWithIdentifiers(listOf(key, nowId(key)))
     }
+
+    private fun nowId(key: String) = "$key|now"
 
     override fun canNotify(): Boolean = authorized
 
@@ -73,9 +78,10 @@ class IosReminderAlarms : ReminderAlarms {
             setBody(text)
             setSound(UNNotificationSound.defaultSound)
         }
-        // Same identifier = replaces an earlier request for this trip.
+        // Same identifier = replaces an earlier request for this trip. One posted now ([notify]) has its own.
         val seconds = at?.let { secondsUntil(Clock.System.now(), it) } ?: 0L
         val trigger = UNTimeIntervalNotificationTrigger.triggerWithTimeInterval(maxOf(1L, seconds).toDouble(), repeats = false)
-        center.addNotificationRequest(UNNotificationRequest.requestWithIdentifier(r.key, content, trigger), withCompletionHandler = null)
+        val id = if (at == null) nowId(r.key) else r.key
+        center.addNotificationRequest(UNNotificationRequest.requestWithIdentifier(id, content, trigger), withCompletionHandler = null)
     }
 }
