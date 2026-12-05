@@ -35,6 +35,10 @@ fun disruptionsToNotify(
     }.distinctBy { it.alert.id }
 }
 
+/** Mirrors [touches]: a favourite matches through a stop (not a place) at either end, or through a line filter. */
+private fun canMatchAlert(f: Favorite): Boolean =
+    f.lines.isNotEmpty() || listOfNotNull(f.from, f.to).any { !it.isPlace }
+
 private fun touches(a: Alert, f: Favorite, routeLines: Map<String, String>): Boolean {
     val stations = listOfNotNull(f.from, f.to).filterNot { it.isPlace }.map { it.id }.toSet()
     if (stations.isNotEmpty() && a.stopIds.any { stationOf(it) in stations }) return true
@@ -75,6 +79,8 @@ class DisruptionWatch(
     /** Refreshes the alerts (unless fetched in the last few minutes), then returns and records the new hits. Never throws (except cancellation). */
     suspend fun check(): List<DisruptionHit> = mutex.withLock {
         if (!prefs.disruptionAlerts.value) return@withLock emptyList()
+        // An alert can only match a stop favourite or a line filter; without either the download (and the wake-up) is wasted.
+        if (prefs.favorites.value.none { canMatchAlert(it) }) return@withLock emptyList()
         repo.awaitReady()
         repo.refreshAlerts(maxAge = FRESH)
         val alerts = repo.alertStore.alerts.value

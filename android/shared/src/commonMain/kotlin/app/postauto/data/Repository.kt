@@ -382,7 +382,7 @@ class Repository(
     private companion object {
         const val LIVE_DEADLINE_MS = 10_000L
         const val PLACES_DEADLINE_MS = 4_000L
-        const val TRIP_UPDATES_DEADLINE_MS = 5_000L
+        const val TRIP_UPDATES_DEADLINE_MS = 12_000L
         val VEHICLE_CACHE = 20.seconds
         /** A failed vehicle download is retried sooner: the legs of one poll share it, a poll after reconnecting recovers. */
         val VEHICLE_FAILURE_CACHE = 5.seconds

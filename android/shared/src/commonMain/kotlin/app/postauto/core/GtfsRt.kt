@@ -3,7 +3,10 @@ package app.postauto.core
 import io.ktor.client.HttpClient
 import io.ktor.client.request.prepareGet
 import io.ktor.client.request.header
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.toLocalDateTime
@@ -73,24 +76,67 @@ data class Alert(
 
 data class Feed<T>(val at: LocalDateTime, val items: List<T>)
 
-/** Client for the GTFS-RT JSON feeds of the open data hub. Gzip is negotiated by the HTTP engine. */
+/**
+ * Client for the GTFS-RT JSON feeds of the open data hub. Gzip is negotiated by the HTTP engine.
+ *
+ * The server sends a weak ETag and answers `If-None-Match` with an empty 304, while the feeds change only about every
+ * 30 s: each feed's last parsed value is kept with its ETag, so an unchanged feed costs a few hundred bytes, not the
+ * 140 to 640 KB body (and no parsing).
+ */
 class RealtimeClient(
     private val http: HttpClient = sharedHttpClient,
     private val baseUrl: String = "https://gtfs.api.opendatahub.com/v1/realtime/sta-time-tables/",
 ) {
-    suspend fun vehicles(): Feed<VehiclePosition> = GtfsRtParser.vehicles(get("vehicle-positions"))
-    suspend fun tripUpdates(): Feed<TripUpdate> = GtfsRtParser.tripUpdates(get("trip-updates"))
+    /** What a feed's last 200 gave: its ETag and the value made from the body (a parsed [Feed] or the raw text). */
+    private class Cached<T>(val etag: String, val value: T)
+
+    // One lock per feed: a slow trip-updates download must not hold up the 10 s vehicle poll.
+    private val vehiclesLock = Mutex()
+    private val tripUpdatesLock = Mutex()
+    private val alertsLock = Mutex()
+    private var vehiclesCache: Cached<Feed<VehiclePosition>>? = null
+    private var tripUpdatesCache: Cached<Feed<TripUpdate>>? = null
+    private var alertsCache: Cached<String>? = null
+
+    suspend fun vehicles(): Feed<VehiclePosition> = vehiclesLock.withLock {
+        conditional("vehicle-positions", vehiclesCache, GtfsRtParser::vehicles) { vehiclesCache = it }
+    }
+
+    suspend fun tripUpdates(): Feed<TripUpdate> = tripUpdatesLock.withLock {
+        conditional("trip-updates", tripUpdatesCache, GtfsRtParser::tripUpdates) { tripUpdatesCache = it }
+    }
 
     /** The raw service-alerts body; the store keeps it and parses it. */
-    suspend fun alertsRaw(): String = get("service-alerts")
+    suspend fun alertsRaw(): String = alertsLock.withLock {
+        conditional("service-alerts", alertsCache, { it }) { alertsCache = it }
+    }
 
-    private suspend fun get(feed: String): String {
+    /**
+     * Fetches [feed] with `If-None-Match` when [cached] has an ETag. A 304 returns the cached value; a 200 is parsed
+     * and cached when it carries an ETag (else the entry is dropped, as nothing could revalidate it). A parse failure
+     * also drops the entry, so the next fetch is unconditional. Anything else is an [IOException]. The lock is held
+     * across the request: two refreshes of one feed would only fetch it twice.
+     */
+    private suspend fun <T> conditional(
+        feed: String,
+        cached: Cached<T>?,
+        parse: (String) -> T,
+        store: (Cached<T>?) -> Unit,
+    ): T {
         // prepareGet + execute streams the body; a plain get() would first save all of it in memory.
         return http.prepareGet("$baseUrl$feed") {
             header("Accept", "application/json")
+            if (cached != null) header(HttpHeaders.IfNoneMatch, cached.etag)
         }.execute { res ->
+            if (res.status == HttpStatusCode.NotModified) {
+                // Without a cached copy (never asked for one) a 304 has nothing to show.
+                return@execute cached?.value ?: throw IOException("GTFS-RT HTTP 304 without a cached copy")
+            }
             if (res.status != HttpStatusCode.OK) throw IOException("GTFS-RT HTTP ${res.status.value}")
-            res.boundedText()
+            store(null)
+            val value = parse(res.boundedText())
+            res.headers[HttpHeaders.ETag]?.let { store(Cached(it, value)) }
+            value
         }
     }
 }

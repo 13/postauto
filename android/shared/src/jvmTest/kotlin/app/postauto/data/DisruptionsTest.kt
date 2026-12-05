@@ -5,6 +5,18 @@ import app.postauto.core.PlaceKind
 import app.postauto.core.Station
 import app.postauto.core.minusDays
 import app.postauto.core.minusMinutes
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import kotlinx.coroutines.runBlocking
+import okio.Buffer
+import okio.BufferedSource
+import okio.Path
+import okio.Path.Companion.toPath
+import org.junit.jupiter.api.io.TempDir
+import com.russhwolf.settings.Settings
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import com.russhwolf.settings.MapSettings
 import kotlinx.datetime.LocalDateTime
 import kotlin.test.Test
@@ -162,6 +174,36 @@ class DisruptionsTest {
         assertEquals(NOTIFIED_MAX, kept.size)
         assertTrue("id0" in kept)
         assertFalse("id${NOTIFIED_MAX + 49}" in kept)
+    }
+
+    // ---------------------------------------------------------------- the check itself
+
+    @TempDir lateinit var dir: File
+
+    private class TestPlatform(root: Path) : Platform {
+        private val stores = mutableMapOf<String, Settings>()
+        override val dataDir = root / "data"
+        override val cacheDir = root / "cache"
+        override fun settings(name: String) = stores.getOrPut(name) { MapSettings() }
+        override fun language() = "de"
+        override fun isOnline() = true
+        override fun bundledStations(): BufferedSource = Buffer()
+    }
+
+    @Test fun checkWithoutMatchableFavoritesDoesNotFetch() = runBlocking {
+        val alertFetches = AtomicInteger()
+        val http = HttpClient(MockEngine {
+            if (it.url.encodedPath.endsWith("service-alerts")) alertFetches.incrementAndGet()
+            respond("{\"entity\":[]}")
+        })
+        val graph = AppGraph(TestPlatform(dir.path.toPath()), ReminderAlarms.None, http = http)
+        graph.prefs.setDisruptionAlerts(true)
+        graph.prefs.toggleFavorite(address, null)
+        assertEquals(emptyList(), graph.disruptions.check())
+        assertEquals(0, alertFetches.get(), "an address favourite can match no alert")
+        graph.prefs.toggleFavorite(meran, null)
+        graph.disruptions.check()
+        assertEquals(1, alertFetches.get(), "a stop favourite needs the alerts")
     }
 
     // ---------------------------------------------------------------- stored state
