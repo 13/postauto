@@ -177,7 +177,8 @@ class TimetableStore(
 
     /**
      * A timetable imported before wheelchair and bike info was kept. It stays in use (that info shows as unknown); the
-     * next scheduled update re-imports even if the feed is unchanged on the server, so no extra download is forced.
+     * next scheduled update re-imports even if the feed is unchanged on the server (but not a feed it rejected), so
+     * no extra download is forced.
      */
     val needsTripAccess: Boolean
         get() = status.value is Status.Ready && timetable?.hasTripAccess == false
@@ -185,7 +186,8 @@ class TimetableStore(
     /**
      * A timetable imported before the trips' street geometry was kept (format [GtfsImporter.SHAPES_VERSION]). It stays
      * in use (the ride map draws straight lines offline), but counts as stale, so the next update (on Wi-Fi unless
-     * asked otherwise) downloads and re-imports it even if the feed is unchanged on the server.
+     * asked otherwise) downloads and re-imports it even if the feed is unchanged on the server (but never a feed it
+     * rejected: see [unchangedOnServer]).
      */
     val needsShapes: Boolean
         get() = status.value is Status.Ready && timetable?.hasShapes == false
@@ -195,6 +197,7 @@ class TimetableStore(
      * [maxAge] ago. While the timetable ends within [ENDING_SOON_DAYS] days the provider may publish the next one
      * any day (STA dropped the next timetable year from the feed a week before the December change, 2026), so then
      * a day is enough: the check is a size request, the 155 MB download only happens once the feed changed.
+     * An import or check time in the future (the clock was wrong then, or is now) proves nothing: stale.
      */
     fun isStale(maxAge: Duration = 6.days): Boolean {
         if (needsRealtimeIds || needsShapes) return true
@@ -202,6 +205,7 @@ class TimetableStore(
         val now = nowLocal()
         if (s.validTo.let { it != null && it < now.date }) return true
         val last = listOfNotNull(s.importedAt, checkedAt).maxOrNull() ?: return true
+        if (last > now) return true
         val age = if (endsSoon(s.validTo, now.date)) minOf(maxAge, DAILY_CHECK) else maxAge
         return between(last, now) > age
     }
@@ -210,10 +214,14 @@ class TimetableStore(
      * The server sends neither ETag nor Last-Modified, but it does send the size. A feed of exactly the same size
      * as the last one is (practically) the same feed, so the scheduled update can skip the 155 MB download.
      * (Resuming an interrupted download only activates if the server ever sends a validator; today it does not.)
+     *
+     * With [formatUpgrade] the current timetable lacks something a re-import adds ([needsShapes] etc.), so a feed of
+     * the current size is worth downloading once; a feed of the remembered rejected size still is not, or every
+     * scheduled run would download it again just to reject it again.
      */
-    private suspend fun unchangedOnServer(url: String): Boolean {
+    private suspend fun unchangedOnServer(url: String, formatUpgrade: Boolean): Boolean {
         val current = timetable ?: return false
-        val known = sp.getLongOrNull(KEY_FEED_SIZE)?.takeIf { it > 0 }
+        val known = sp.getLongOrNull(KEY_FEED_SIZE)?.takeIf { it > 0 && !formatUpgrade }
         // A feed that was rejected is not downloaded again automatically; only a forced (user) update retries it,
         // which is also how the shrink rule's third attempt (KEY_SHRINK_REJECTS) is ever reached. Once the current
         // timetable has expired a feed rejected for shrinking may well pass (the shrink check is skipped then), so it
@@ -244,7 +252,7 @@ class TimetableStore(
         mutex.withLock {
             // Checked under the lock: a job that waited for a concurrent update must not download again.
             if (!force && !isStale()) return@withLock
-            if (!force && !needsRealtimeIds && !needsTripAccess && !needsShapes && unchangedOnServer(url)) {
+            if (!force && unchangedOnServer(url, formatUpgrade = needsRealtimeIds || needsTripAccess || needsShapes)) {
                 Log.i("timetable", "unchanged on server")
                 sp.putString(KEY_CHECKED_AT, nowSeconds().toString())
                 // Nothing new to fetch, so a partial left by a stopped download is of a feed we have or rejected.
@@ -266,11 +274,13 @@ class TimetableStore(
                 fs.delete(tmp)
                 fs.delete(dataDir / "timetable.tmp.db-journal")
                 // No shrink check against a database that is expired (or absent): a smaller feed beats no data. A feed
-                // of the same size already rejected twice for shrinking is accepted on the third attempt, so a
-                // permanent cut by the provider cannot lock updates out forever.
+                // of the same size already rejected twice for shrinking by the user's own updates is accepted on the
+                // third, so a permanent cut by the provider cannot lock updates out forever. Only a forced update may
+                // replace the timetable with a much smaller one: a scheduled update (which still downloads when the
+                // size check fails) never accepts it, even with a count left over from older versions.
                 val today = nowLocal().date
                 var previousStRows = read { tt -> tt.meta["st_rows"]?.toLongOrNull()?.takeUnless { tt.validTo.let { it != null && it < today } } }
-                if (sp.getLongOrNull(KEY_SHRINK_SIZE) == size && (sp.getIntOrNull(KEY_SHRINK_REJECTS) ?: 0) >= 2) previousStRows = null
+                if (force && sp.getLongOrNull(KEY_SHRINK_SIZE) == size && (sp.getIntOrNull(KEY_SHRINK_REJECTS) ?: 0) >= 2) previousStRows = null
                 openSql(tmp.toString()).use { sql ->
                     // Through execute (one step), not query: androidx.sqlite's Android driver (2.7.1) wraps journal_mode
                     // statements and crashes when stepped past their single row.
@@ -302,7 +312,13 @@ class TimetableStore(
                     if (e is ShrinkRejected) {
                         val same = sp.getLongOrNull(KEY_SHRINK_SIZE) == size
                         sp.putLong(KEY_SHRINK_SIZE, size)
-                        sp.putInt(KEY_SHRINK_REJECTS, if (same) (sp.getIntOrNull(KEY_SHRINK_REJECTS) ?: 0) + 1 else 1)
+                        // Only the user's own (forced) attempts count toward accepting the shrink; a scheduled one
+                        // records the size (so it is not fetched again) but never brings acceptance closer.
+                        if (force) {
+                            sp.putInt(KEY_SHRINK_REJECTS, if (same) (sp.getIntOrNull(KEY_SHRINK_REJECTS) ?: 0) + 1 else 1)
+                        } else if (!same) {
+                            sp.remove(KEY_SHRINK_REJECTS) // counted for another size
+                        }
                     } else {
                         // Failed for another reason: no longer a shrink case, so the expiry bypass must not fetch it.
                         sp.remove(KEY_SHRINK_SIZE)

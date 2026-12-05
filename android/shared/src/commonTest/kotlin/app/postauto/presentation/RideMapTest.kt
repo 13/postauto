@@ -161,4 +161,100 @@ class RideMapTest {
         assertTrue(plain.others.isEmpty())
         assertTrue(plain.lineCounts.isEmpty())
     }
+
+    // ---------------------------------------------------------------- static geometry once, the moving part per tick
+
+    /** Three rides for the geometry split, each with its vehicle: see [splitGeometryMatchesTheFullRebuildBeforeIt]. */
+    private fun splitRides(): List<Details> {
+        val home = stop(null, "Home", t(6, 50), 46.49, 11.29)
+        val walk = Leg(null, Mode.WALK, "", home, a)
+        // A walk and a ride along its way, the bus reported between A and C (moved on between reports), others around.
+        val lines = listOf(LineVehicles("201", Mode.BUS, listOf(lv("v:1", 46.51, "D", 20, own = true), lv("v:2", 46.90, "A", 20))))
+        val walking = connection(
+            walk to emptyList(), ride.copy(path = way) to listOf(a, c, d),
+            vehicles = mapOf(1 to vehicle(VehicleStatus.IN_TRANSIT_TO, "it:1:3", 3, 46.50, 11.33)),
+        ).copy(lineVehicles = lines, polledAt = t(7, 6), moved = mapOf("v:2" to 90.0))
+        // A departure along the way fetched for the map, its bus standing at C.
+        val dep = Departure(t(7, 0), null, "201", Mode.BUS, "D", stationId = "it:1:1")
+        val departure = Details(
+            ride, dep, listOf(ride to listOf(a, c, d)), loading = false,
+            vehicles = mapOf(0 to vehicle(VehicleStatus.STOPPED_AT, "it:1:3", 3)), paths = mapOf(0 to way),
+        )
+        // No GPS: the bus placed by the run's live times along its shape.
+        val live = listOf(a.copy(depEstimated = t(7, 1)), c.copy(arrEstimated = t(7, 11)), d.copy(arrEstimated = t(7, 16)))
+        val timed = connection(ride to live, vehicles = mapOf(0 to VehicleView(VehicleState("it:1:1", 1, "A", VehicleStatus.IN_TRANSIT_TO, t(7, 2), t(7, 2)), 0, fromTimes = true)))
+            .copy(runs = mapOf(0 to RideRun(live, way)))
+        return listOf(walking, departure, timed)
+    }
+
+    private val splitTimes = listOf(t(7, 6), t(7, 6).plusSeconds(10), t(7, 6).plusSeconds(45), t(7, 9), t(7, 14))
+
+    /** Coordinates in 1e-7 degrees and bearings in 1e-6 degrees, so the text is the same on every platform. */
+    private fun e7(x: Double) = kotlin.math.round(x * 1e7).toLong()
+    private fun e6(x: Double?) = x?.let { kotlin.math.round(it * 1e6).toLong() }
+    private fun e7(p: GeoPoint) = "${e7(p.lat)},${e7(p.lon)}"
+
+    /** What a map shows, as text: its bounds, lines (size, first and last point), stops, vehicles and others. */
+    private fun summary(m: RideMap?): String {
+        m ?: return "null"
+        val b = m.bounds
+        return "bounds=${e7(b.south)},${e7(b.west)},${e7(b.north)},${e7(b.east)}" +
+            " lines=" + m.lines.joinToString(";") { "${it.points.size}:${e7(it.points.first())}>${e7(it.points.last())}:${it.walk}" } +
+            " stops=" + m.stops.joinToString(";") { "${it.name}:${it.kind}:${e7(it.point)}:${it.leg}:${it.index}" } +
+            " vehicles=" + m.vehicles.joinToString(";") { "${e7(it.point)}:${e6(it.bearing)}:${it.estimated}:${it.ageSeconds}:${it.towards}:${it.stopIndex}" } +
+            " others=" + m.others.joinToString(";") { "${it.key}:${e6(it.bearing)}:${it.ageSeconds}" } +
+            " updated=${m.updatedSeconds}"
+    }
+
+    /**
+     * [summary] of [splitRides] at [splitTimes], as `rideMap(d, now)` drew them before static geometry was split off
+     * (captured from 2d48e95, ride by ride, time by time).
+     */
+    private val golden = listOf(
+        "bounds=464900000,112900000,465400000,113600000 lines=2:464900000,112900000>465000000,113000000:true;4:465000000,113000000>465400000,113600000:false stops=Home:PLACE:464900000,112900000:0:-1;A:BOARD:465000000,113000000:1:0;C:STOP:465200000,113400000:1:1;D:ALIGHT:465400000,113600000:1:2 vehicles=465000000,113300000:89978239:false:0:C:1 others=v:2:90000000:20 updated=0",
+        "bounds=464900000,112900000,465400000,113600000 lines=2:464900000,112900000>465000000,113000000:true;4:465000000,113000000>465400000,113600000:false stops=Home:PLACE:464900000,112900000:0:-1;A:BOARD:465000000,113000000:1:0;C:STOP:465200000,113400000:1:1;D:ALIGHT:465400000,113600000:1:2 vehicles=465000000,113327197:89978239:true:10:C:1 others=v:2:90000000:30 updated=10",
+        "bounds=464900000,112900000,465400000,113600000 lines=2:464900000,112900000>465000000,113000000:true;4:465000000,113000000>465400000,113600000:false stops=Home:PLACE:464900000,112900000:0:-1;A:BOARD:465000000,113000000:1:0;C:STOP:465200000,113400000:1:1;D:ALIGHT:465400000,113600000:1:2 vehicles=465000000,113422387:89978239:true:45:C:1 others=v:2:90000000:65 updated=45",
+        "bounds=464900000,112900000,465400000,113600000 lines=2:464900000,112900000>465000000,113000000:true;4:465000000,113000000>465400000,113600000:false stops=Home:PLACE:464900000,112900000:0:-1;A:BOARD:465000000,113000000:1:0;C:STOP:465200000,113400000:1:1;D:ALIGHT:465400000,113600000:1:2 vehicles=465000000,113463182:89978239:true:180:C:1 others=v:2:90000000:200 updated=180",
+        "bounds=464900000,112900000,465400000,113600000 lines=2:464900000,112900000>465000000,113000000:true;4:465000000,113000000>465400000,113600000:false stops=Home:PLACE:464900000,112900000:0:-1;A:BOARD:465000000,113000000:1:0;C:STOP:465200000,113400000:1:1;D:ALIGHT:465400000,113600000:1:2 vehicles=465000000,113463182:89978239:true:480:C:1 others=v:2:90000000:500 updated=480",
+        "bounds=465000000,113000000,465400000,113600000 lines=4:465000000,113000000>465400000,113600000:false stops=A:BOARD:465000000,113000000:0:0;C:STOP:465200000,113400000:0:1;D:STOP:465400000,113600000:0:2 vehicles=465200000,113400000:325470419:false:0:C:1 others= updated=null",
+        "bounds=465000000,113000000,465400000,113600000 lines=4:465000000,113000000>465400000,113600000:false stops=A:BOARD:465000000,113000000:0:0;C:STOP:465200000,113400000:0:1;D:STOP:465400000,113600000:0:2 vehicles=465200000,113400000:325470419:false:0:C:1 others= updated=null",
+        "bounds=465000000,113000000,465400000,113600000 lines=4:465000000,113000000>465400000,113600000:false stops=A:BOARD:465000000,113000000:0:0;C:STOP:465200000,113400000:0:1;D:STOP:465400000,113600000:0:2 vehicles=465200000,113400000:325470419:false:0:C:1 others= updated=null",
+        "bounds=465000000,113000000,465400000,113600000 lines=4:465000000,113000000>465400000,113600000:false stops=A:BOARD:465000000,113000000:0:0;C:STOP:465200000,113400000:0:1;D:STOP:465400000,113600000:0:2 vehicles=465200000,113400000:325470419:false:0:C:1 others= updated=null",
+        "bounds=465000000,113000000,465400000,113600000 lines=4:465000000,113000000>465400000,113600000:false stops=A:BOARD:465000000,113000000:0:0;C:STOP:465200000,113400000:0:1;D:STOP:465400000,113600000:0:2 vehicles=465200000,113400000:325470419:false:0:C:1 others= updated=null",
+        "bounds=465000000,113000000,465400000,113600000 lines=4:465000000,113000000>465400000,113600000:false stops=A:BOARD:465000000,113000000:0:0;C:STOP:465200000,113400000:0:1;D:ALIGHT:465400000,113600000:0:2 vehicles=465000000,113476365:89978239:false:0:C:1 others= updated=null",
+        "bounds=465000000,113000000,465400000,113600000 lines=4:465000000,113000000>465400000,113600000:false stops=A:BOARD:465000000,113000000:0:0;C:STOP:465200000,113400000:0:1;D:ALIGHT:465400000,113600000:0:2 vehicles=465000000,113492244:89978239:false:0:C:1 others= updated=null",
+        "bounds=465000000,113000000,465400000,113600000 lines=4:465000000,113000000>465400000,113600000:false stops=A:BOARD:465000000,113000000:0:0;C:STOP:465200000,113400000:0:1;D:ALIGHT:465400000,113600000:0:2 vehicles=465000000,113547819:89978239:false:0:C:1 others= updated=null",
+        "bounds=465000000,113000000,465400000,113600000 lines=4:465000000,113000000>465400000,113600000:false stops=A:BOARD:465000000,113000000:0:0;C:STOP:465200000,113400000:0:1;D:ALIGHT:465400000,113600000:0:2 vehicles=465091959,113508041:325470419:false:0:C:1 others= updated=null",
+        "bounds=465000000,113000000,465400000,113600000 lines=4:465000000,113000000>465400000,113600000:false stops=A:BOARD:465000000,113000000:0:0;C:STOP:465200000,113400000:0:1;D:ALIGHT:465400000,113600000:0:2 vehicles=465320000,113520000:34519730:false:0:D:2 others= updated=null",
+    )
+
+    @Test fun splitGeometryMatchesTheFullRebuildBeforeIt() {
+        val rides = splitRides()
+        for ((r, d) in rides.withIndex()) {
+            // One geometry for every second, as the map open uses it.
+            val g = rideGeometry(d)
+            for ((i, now) in splitTimes.withIndex()) {
+                val expected = golden[r * splitTimes.size + i]
+                assertEquals(expected, summary(rideMap(g, d, now)), "ride $r at $now (reused geometry)")
+                assertEquals(expected, summary(rideMap(rideGeometry(d), d, now)), "ride $r at $now (fresh geometry)")
+                assertEquals(rideMap(rideGeometry(d), d, now), rideMap(g, d, now))
+            }
+        }
+    }
+
+    @Test fun geometryOfOtherLegsDoesNotPlaceTheVehicles() {
+        val walking = splitRides().first()
+        val g = rideGeometry(walking)
+        val now = splitTimes[1]
+        // A new poll (vehicles, time) keeps the geometry: the bus is moved on along its way.
+        val polled = walking.copy(polledAt = t(7, 6).plusSeconds(5))
+        assertTrue(g.fits(polled))
+        assertTrue(rideMap(g, polled, now)!!.vehicles.single().estimated)
+        // The legs changed (the stops reloaded) and the new geometry is not there yet: the old one's way is not used.
+        val reloaded = walking.copy(legs = walking.legs.mapIndexed { i, l -> if (i == 1) l.first to listOf(a, b, c, d) else l })
+        assertFalse(g.fits(reloaded))
+        val stale = assertNotNull(rideMap(g, reloaded, now))
+        assertFalse(stale.vehicles.single().estimated)
+        assertTrue(rideGeometry(reloaded).fits(reloaded))
+    }
 }

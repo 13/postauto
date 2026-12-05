@@ -276,9 +276,9 @@ private fun Leg.marked(notices: List<Notice>) = mode != Mode.WALK && noticeMarks
 
 // ---- The board on the home screen ----
 
-/** Something is on the board to share: a stop's departures or a connection list with rows (after the line filter). */
+/** Something is on the board to share: a stop's departures or a connection list with timed rows (after the line filter). */
 val UiState.canShareBoard: Boolean
-    get() = from != null && !needsDestination && (if (to == null) shownDepartures.isNotEmpty() else shownConnections.isNotEmpty())
+    get() = from != null && !needsDestination && (if (to == null) shownDepartures.isNotEmpty() else timedShownConnections().isNotEmpty())
 
 /**
  * The departures of the image and text: from the first row on screen on, the loaded ones of the chosen lines (also
@@ -295,10 +295,13 @@ fun UiState.shareDepartures(now: LocalDateTime): List<Departure> =
  * [shareDepartures], at most [SHARE_CONNECTION_ROWS].
  */
 fun UiState.shareConnections(now: LocalDateTime): List<Connection> =
-    shownConnections
-        .filter { it.departure.planned != null && it.arrival.planned != null }
+    timedShownConnections()
         .let { rows -> rows.filter { c -> !departed(now, c.departure.estimated ?: c.departure.planned!!) }.ifEmpty { rows } }
         .take(SHARE_CONNECTION_ROWS)
+
+/** The shown connections that have planned departure and arrival times: only those can be drawn or written down. */
+private fun UiState.timedShownConnections(): List<Connection> =
+    shownConnections.filter { it.departure.planned != null && it.arrival.planned != null }
 
 /** [rows] from [first] on (none without it: nothing is shown). */
 private fun <T> fromFirstShown(rows: List<T>, first: T?): List<T> {

@@ -48,7 +48,6 @@
     <string name="offline_importing">Setting up…</string>
     <string name="offline_missing_title">Offline timetable missing</string>
     <string name="offline_missing_body">It downloads automatically on Wi-Fi (about 70 MB). Then postauto also works without a connection.</string>
-    <string name="timetable_ends">Offline timetable ends %1$s. The next one isn\'t on this device yet; after that, departures need internet.</string>
     <string name="timetable_ended">Offline timetable ended %1$s. Until the next one is downloaded, departures need internet.</string>
     <string name="download_now">Download now</string>
     <string name="problem_offline_title">No connection</string>
@@ -311,7 +310,7 @@
     <string name="offline_map_paused">Paused</string>
     <string name="offline_map_error_connection">No connection to the map server.</string>
     <string name="offline_map_error_server">The map server is not answering properly.</string>
-    <string name="offline_map_error_storage">Not enough free storage.</string>
+    <string name="offline_map_error_storage">Not enough free storage. About %1$d MB must be free.</string>
     <string name="offline_map_error_other">The download failed.</string>
     <string name="offline_map_error_retrying">%1$s Trying again…</string>
     <string name="offline_map_channel">Offline map download</string>

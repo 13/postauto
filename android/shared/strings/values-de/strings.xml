@@ -46,7 +46,6 @@
     <string name="offline_importing">Wird eingerichtet…</string>
     <string name="offline_missing_title">Offline-Fahrplan fehlt</string>
     <string name="offline_missing_body">Er wird automatisch im WLAN geladen (ca. 70 MB). Dann funktioniert postauto auch ohne Netz.</string>
-    <string name="timetable_ends">Der Offline-Fahrplan endet am %1$s. Der nächste ist noch nicht auf dem Gerät; danach braucht es für Abfahrten Internet.</string>
     <string name="timetable_ended">Der Offline-Fahrplan ist am %1$s abgelaufen. Bis der nächste geladen ist, braucht es für Abfahrten Internet.</string>
     <string name="download_now">Jetzt laden</string>
     <string name="problem_offline_title">Keine Verbindung</string>
@@ -304,7 +303,7 @@
     <string name="offline_map_paused">Pausiert</string>
     <string name="offline_map_error_connection">Keine Verbindung zum Kartenserver.</string>
     <string name="offline_map_error_server">Der Kartenserver antwortet nicht richtig.</string>
-    <string name="offline_map_error_storage">Nicht genug freier Speicher.</string>
+    <string name="offline_map_error_storage">Nicht genug freier Speicher. Es müssen etwa %1$d MB frei sein.</string>
     <string name="offline_map_error_other">Der Download ist fehlgeschlagen.</string>
     <string name="offline_map_error_retrying">%1$s Neuer Versuch…</string>
     <string name="offline_map_channel">Download der Offline-Karte</string>

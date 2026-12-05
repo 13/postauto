@@ -67,8 +67,11 @@ class TimetableStoreTest {
     private var feed: ByteArray = feed(baseFiles())
 
     private val requests = mutableListOf<HttpMethod>()
+    /** The size check (HEAD) fails, as it may on a flaky network: a scheduled update then downloads the feed. */
+    private var headFails = false
     private val http = HttpClient(MockEngine { req ->
         requests += req.method
+        if (headFails && req.method == HttpMethod.Head) return@MockEngine respond(ByteArray(0), HttpStatusCode.InternalServerError)
         respond(if (req.method == HttpMethod.Head) ByteArray(0) else feed, HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, feed.size.toString()))
     })
     private val settings = MapSettings()
@@ -472,6 +475,98 @@ class TimetableStoreTest {
         val second = runCatching { s.update(force = false) }
         assertEquals(listOf(HttpMethod.Head, HttpMethod.Get, HttpMethod.Head), requests, "one download, then skipped")
         assertTrue(second.isSuccess, "a skipped update does not fail: ${second.exceptionOrNull()}")
+    }
+
+    /** Turns the database into one from before shapes were kept (a format upgrade is due), then reopens the store. */
+    private suspend fun withoutShapesMarker(): TimetableStore {
+        openSql((dir.path.toPath() / "data" / TimetableStore.DB_NAME).toString()).use { it.execute("DELETE FROM meta WHERE key='shapes'") }
+        return store().also { it.open() }
+    }
+
+    private fun TimetableStore.stRows() = read { it.meta["st_rows"] }
+
+    /**
+     * A format upgrade makes the timetable stale, but must not bypass the remembered rejected size: otherwise every
+     * scheduled run downloads the rejected 155 MB feed again, and (before the fix) its shrink rejects counted until
+     * the third one replaced the timetable without the user ever asking.
+     */
+    @Test fun formatUpgradeDoesNotRedownloadRejectedFeed() = runBlocking {
+        storeWithBigHistory().also { s -> assertThrows<FeedRejected> { s.update(force = true) } }
+        val s2 = withoutShapesMarker()
+        assertTrue(s2.needsShapes)
+        requests.clear()
+        repeat(3) { runCatching { s2.update(force = false) } }
+        assertEquals(0, requests.count { it == HttpMethod.Get }, "the rejected feed is not downloaded again: $requests")
+        assertEquals(listOf("221"), s2.lines())
+        assertEquals("1000", s2.stRows(), "old database kept")
+        assertTrue(s2.lastError.value.let { it == null || it.contains("shrank") }, s2.lastError.value)
+    }
+
+    /**
+     * Only the user's own retries count toward accepting a feed that shrank: a shrink reject found by a scheduled
+     * update (here the first download of a format upgrade) neither replaces the timetable nor brings that closer.
+     */
+    @Test fun automaticUpdatesNeverCountShrinkRejects() = runBlocking {
+        store().update(force = true)
+        meta("st_rows" to "1000", "imported_at" to nowLocal().date.minus(7, kotlinx.datetime.DateTimeUnit.DAY).let {
+            kotlinx.datetime.LocalDateTime(it, kotlinx.datetime.LocalTime(0, 0)).toString()
+        })
+        val s = withoutShapesMarker()
+        assertTrue(s.isStale())
+        repeat(3) { runCatching { s.update(force = false) } }
+        assertEquals(listOf("221"), s.lines())
+        assertEquals("1000", s.stRows(), "old database kept after three scheduled updates")
+        assertTrue(s.needsShapes, "old database kept after three scheduled updates")
+        // The user's first and second retries are still rejected; the third accepts.
+        repeat(2) { assertThrows<FeedRejected> { s.update(force = true) } }
+        assertEquals("1000", s.stRows())
+        s.update(force = true)
+        assertEquals(null, s.lastError.value)
+        assertFalse(s.needsShapes)
+    }
+
+    /**
+     * Shrink rejects counted before 0.5.6 may have come from scheduled runs, and a scheduled update still downloads
+     * when the size check fails. Such an update must never accept the shrunk feed, whatever the remembered count:
+     * only the user's own (forced) update may replace the timetable with a much smaller one.
+     */
+    @Test fun automaticUpdateNeverAcceptsShrinkEvenWithTwoRejectsCounted() = runBlocking {
+        store().update(force = true)
+        meta("st_rows" to "1000", "imported_at" to "2020-01-01T00:00:00") // stale: the scheduled update runs
+        settings.putLong("shrink_size", feed.size.toLong())
+        settings.putInt("shrink_rejects", 2)
+        val s = store().also { it.open() }
+        headFails = true
+        requests.clear()
+        assertThrows<FeedRejected> { s.update(force = false) }
+        assertEquals(1, requests.count { it == HttpMethod.Get }, "the failed size check let it download: $requests")
+        assertEquals("1000", s.stRows(), "old database kept")
+        assertTrue(s.lastError.value!!.contains("shrank"), s.lastError.value)
+        s.update(force = true)
+        assertEquals(null, s.lastError.value)
+        assertEquals(null, s.stRows().takeIf { it == "1000" }, "the user's update accepts the shrunk feed")
+    }
+
+    /** A format upgrade of a feed that is unchanged on the server downloads it once, not on every scheduled run. */
+    @Test fun formatUpgradeDownloadsOnceWhenFeedUnchanged() = runBlocking {
+        store().update(force = true)
+        val s = withoutShapesMarker()
+        requests.clear()
+        s.update(force = false)
+        assertEquals(1, requests.count { it == HttpMethod.Get })
+        assertFalse(s.needsShapes)
+    }
+
+    /** A clock that was set wrong (or an import stamped in the future) must not keep the timetable fresh for a year. */
+    @Test fun futureImportTimeIsStale() = runBlocking {
+        store().update(force = true)
+        val future = nowLocal().let {
+            kotlinx.datetime.LocalDateTime(it.date.plus(400, kotlinx.datetime.DateTimeUnit.DAY), kotlinx.datetime.LocalTime(it.hour, it.minute, it.second))
+        }
+        meta("imported_at" to future.toString())
+        val s = store().also { it.open() }
+        assertEquals(future, (s.status.value as TimetableStore.Status.Ready).importedAt, "parsed as the importer writes it")
+        assertTrue(s.isStale())
     }
 
     @Test fun expiredFeedRejected() = runBlocking {

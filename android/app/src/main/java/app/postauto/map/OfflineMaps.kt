@@ -15,6 +15,8 @@ import app.postauto.core.OfflineMapState
 import app.postauto.core.PinnedStyle
 import app.postauto.core.fetchPinnedStyle
 import app.postauto.core.offlineMapError
+import app.postauto.core.offlineMapSpaceError
+import app.postauto.core.offlineMapSpaceNeeded
 import app.postauto.core.sharedHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -87,8 +89,14 @@ object OfflineMaps {
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
-    /** The last job failed with [e] (shown until the next start). */
-    fun failed(e: OfflineMapError) = _state.update { it.failed(e) }
+    /** The last job failed with [e] (shown until the next start); [neededBytes]: the free space it lacked. */
+    fun failed(e: OfflineMapError, neededBytes: Long? = null) = _state.update { it.failed(e, neededBytes) }
+
+    private fun checkSpace(context: Context, missingBytes: Long, updating: Boolean) {
+        if (offlineMapSpaceError(context.filesDir.usableSpace, missingBytes, updating) != null) {
+            throw NotEnoughSpaceException(offlineMapSpaceNeeded(missingBytes, updating))
+        }
+    }
 
     /** Reads the regions from MapLibre's database (Settings opens). */
     suspend fun load(context: Context) = withContext(Dispatchers.Main) {
@@ -110,6 +118,7 @@ object OfflineMaps {
     suspend fun download(context: Context, onProgress: (OfflineMapProgress) -> Unit) {
         // This build's style and TileJSON: decide the tile version before MapLibre does.
         val pinned = withContext(Dispatchers.IO) { fetchPinnedStyle(sharedHttpClient) }
+        var updating = false
         val region = withContext(Dispatchers.Main) {
             lock.withLock {
                 val mgr = manager(context)
@@ -120,6 +129,11 @@ object OfflineMaps {
                     pending.first.remove()
                     pending = null
                 }
+                // Check the disk before MapLibre starts writing: it would fill it up to 0 (an update holds two
+                // regions). A resume needs only what is still missing. After the stale region is gone: its space is free.
+                updating = ours.any { it.second.completedAt != null }
+                val missing = (OfflineMapArea.estimatedBytes - (pending?.first?.status()?.completedResourceSize ?: 0L)).coerceAtLeast(0L)
+                checkSpace(context, missing, updating)
                 // An offline download takes any row already in the database as done, however old. Put the fresh
                 // style and TileJSON there first, so the region gets exactly the tiles the pinned style names.
                 mgr.putFresh(pinned)
@@ -140,7 +154,7 @@ object OfflineMaps {
             }
         }
         val done = try {
-            withContext(Dispatchers.Main) { region.awaitComplete(onProgress) }
+            withContext(Dispatchers.Main) { region.awaitComplete(context, onProgress) }
         } finally {
             withContext(NonCancellable + Dispatchers.Main) {
                 region.setObserver(null)
@@ -287,15 +301,20 @@ object OfflineMaps {
 
     /**
      * Activates the download and suspends until it is complete. MapLibre retries failed requests itself; a
-     * download that makes no progress for [STALL_MS] fails with [StalledException] (the worker retries later).
+     * download that makes no progress for [STALL_MS] fails with [StalledException] (the worker retries later), or,
+     * when the disk has no room left for it (MapLibre stalls on a full disk), with [NotEnoughSpaceException]. That
+     * check is never doubled for an update: the old region already sits on the disk, so the bytes still missing are
+     * all that has to fit; doubling them reported a server stall as a full disk (not retried) with 350 MB free.
      */
-    private suspend fun OfflineRegion.awaitComplete(onProgress: (OfflineMapProgress) -> Unit): OfflineRegionStatus = coroutineScope {
+    private suspend fun OfflineRegion.awaitComplete(context: Context, onProgress: (OfflineMapProgress) -> Unit): OfflineRegionStatus = coroutineScope {
         var lastChange = System.currentTimeMillis()
         var lastCount = -1L
         val watchdog = launch {
             while (true) {
                 delay(30_000)
                 if (System.currentTimeMillis() - lastChange > STALL_MS) {
+                    val missing = (OfflineMapArea.estimatedBytes - status().completedResourceSize).coerceAtLeast(0L)
+                    checkSpace(context, missing, updating = false)
                     throw StalledException()
                 }
             }
@@ -332,6 +351,9 @@ object OfflineMaps {
 
     private const val STALL_MS = 5 * 60_000L
 }
+
+/** Too little free storage for the download (or the disk filled up while it ran): retrying cannot help. */
+class NotEnoughSpaceException(val neededBytes: Long) : IOException("not enough free storage for the offline map: $neededBytes bytes needed")
 
 /** No progress for minutes although the network is up: the server or MapLibre is stuck; try again later. */
 class StalledException : IOException("offline map download stalled")

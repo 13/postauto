@@ -166,4 +166,38 @@ class OfflineMapTest {
         assertEquals(OfflineMapError.STORAGE, offlineMapError("REASON_OTHER", "database or disk is full (SQLITE_FULL)"))
         assertEquals(OfflineMapError.OTHER, offlineMapError("REASON_OTHER", "boom"))
     }
+
+    @Test
+    fun refusesDownloadWithoutSpace() {
+        val e = OfflineMapArea.estimatedBytes
+        assertEquals(OfflineMapError.STORAGE, offlineMapSpaceError(80_000_000, e, false))
+        assertNull(offlineMapSpaceError(500_000_000, e, false))
+        // An update holds the old and the new region at once.
+        assertEquals(OfflineMapError.STORAGE, offlineMapSpaceError(300_000_000, e, true))
+    }
+
+    @Test
+    fun resumeNeedsOnlyRemainingBytes() {
+        val remaining = OfflineMapArea.estimatedBytes - 60_000_000
+        assertNull(offlineMapSpaceError(250_000_000, remaining, false))
+        assertEquals(OfflineMapError.STORAGE, offlineMapSpaceError(250_000_000, OfflineMapArea.estimatedBytes, false))
+    }
+
+    /**
+     * The stall watchdog checks only the bytes still missing, never doubled, even for an update: the old region is
+     * already on the disk. Doubled, a server stall with 350 MB free was reported as a full disk and not retried.
+     */
+    @Test
+    fun stallWatchdogChecksRemainingBytesOnly() {
+        assertNull(offlineMapSpaceError(300_000_000, 50_000_000, updating = false))
+        assertNull(offlineMapSpaceError(350_000_000, 100_000_000, updating = false))
+        assertEquals(OfflineMapError.STORAGE, offlineMapSpaceError(350_000_000, 100_000_000, updating = true), "what the doubled check said")
+    }
+
+    @Test
+    fun neededSpaceIncludesReserveAndUpdateDoubling() {
+        assertEquals(310_000_000L, offlineMapSpaceNeeded(110_000_000, false))
+        assertEquals(420_000_000L, offlineMapSpaceNeeded(110_000_000, true))
+        assertEquals(200_000_000L, offlineMapSpaceNeeded(0, true))
+    }
 }

@@ -3,6 +3,7 @@ package app.postauto
 import app.postauto.core.Log
 import app.postauto.core.nowLocal
 import app.postauto.data.AppGraph
+import app.postauto.data.WIDGET_LOAD_TIMEOUT_MS
 import app.postauto.data.notificationsAllowed
 import app.postauto.data.postDisruption
 import app.postauto.data.IosPlatform
@@ -128,7 +129,7 @@ object IosApp {
         try {
             graph.repository.awaitReady()
             val f = widgetFavorite(graph.prefs.favorites.value, graph.prefs.lastSearch)
-            val snapshot = if (f == null) WidgetSnapshot.EMPTY else withTimeout(20_000) {
+            val snapshot = if (f == null) WidgetSnapshot.EMPTY else withTimeout(WIDGET_LOAD_TIMEOUT_MS) {
                 val repo = graph.repository
                 val to = f.to
                 if (to == null) {

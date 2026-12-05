@@ -261,6 +261,16 @@ class ShareCardTest {
         notices = listOf(Notice("Diversion", "…", listOf("211"))),
     )
 
+    @Test fun boardWithOnlyUntimedConnectionsIsNotShareable() {
+        val untimed = connections.copy(
+            connections = listOf(Connection(listOf(bus.copy(from = stop("Bozen, Bahnhof", null, null), to = stop("Meran, Bahnhof", null, null))))),
+        )
+        assertTrue(untimed.shownConnections.isNotEmpty())
+        assertFalse(untimed.canShareBoard)
+        assertNull(boardCard(untimed, t(7, 0), null, words))
+        assertEquals("", boardShareText(untimed, t(7, 0), words))
+    }
+
     @Test fun connectionRows() {
         val c = assertNotNull(boardCard(connections, t(7, 0), "Live · 07:00", words))
         assertEquals("Connections · Sat 5.12.", c.kicker)

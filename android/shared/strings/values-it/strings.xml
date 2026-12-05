@@ -47,7 +47,6 @@
     <string name="offline_importing">Preparazione…</string>
     <string name="offline_missing_title">Orario offline mancante</string>
     <string name="offline_missing_body">Viene scaricato automaticamente con il Wi-Fi (circa 70 MB). Poi postauto funziona anche senza connessione.</string>
-    <string name="timetable_ends">L\'orario offline finisce il %1$s. Il prossimo non è ancora sul dispositivo; dopo servirà internet per le partenze.</string>
     <string name="timetable_ended">L\'orario offline è finito il %1$s. Finché non viene scaricato il prossimo, per le partenze serve internet.</string>
     <string name="download_now">Scarica ora</string>
     <string name="problem_offline_title">Nessuna connessione</string>
@@ -307,7 +306,7 @@
     <string name="offline_map_paused">In pausa</string>
     <string name="offline_map_error_connection">Nessuna connessione al server della mappa.</string>
     <string name="offline_map_error_server">Il server della mappa non risponde correttamente.</string>
-    <string name="offline_map_error_storage">Spazio libero insufficiente.</string>
+    <string name="offline_map_error_storage">Spazio libero insufficiente. Servono circa %1$d MB liberi.</string>
     <string name="offline_map_error_other">Il download non è riuscito.</string>
     <string name="offline_map_error_retrying">%1$s Nuovo tentativo…</string>
     <string name="offline_map_channel">Download della mappa offline</string>

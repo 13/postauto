@@ -24,7 +24,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -34,10 +33,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.postauto.PostautoApp
 import app.postauto.R
 import app.postauto.core.Log
 import app.postauto.core.OfflineMapArea
 import app.postauto.core.OfflineMapError
+import app.postauto.core.offlineMapSpaceNeeded
 import app.postauto.core.OfflineMapPhase
 import app.postauto.core.OfflineMapProgress
 import app.postauto.core.OfflineMapRun
@@ -45,6 +46,7 @@ import app.postauto.core.OfflineMapState
 import app.postauto.core.megabytes
 import app.postauto.map.OfflineMapWorker
 import app.postauto.map.OfflineMaps
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
@@ -60,12 +62,13 @@ import java.time.format.FormatStyle
 internal fun OfflineMapCard() {
     val context = LocalContext.current
     val app = context.applicationContext
-    val scope = rememberCoroutineScope()
     val stored by OfflineMaps.state.collectAsStateWithLifecycle()
     val job by remember(app) { OfflineMapWorker.jobs(app) }.collectAsStateWithLifecycle(null)
     LaunchedEffect(Unit) {
         try {
             OfflineMaps.load(app)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w("offlinemap", "cannot read regions: ${e.message}")
         }
@@ -107,7 +110,7 @@ internal fun OfflineMapCard() {
     }
     state.error?.let {
         Spacer(Modifier.height(8.dp))
-        Text(errorText(it, retrying = state.run != OfflineMapRun.IDLE), color = StatusColors.late(), style = MaterialTheme.typography.bodySmall)
+        Text(errorText(it, state, retrying = state.run != OfflineMapRun.IDLE), color = StatusColors.late(), style = MaterialTheme.typography.bodySmall)
     }
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -117,7 +120,7 @@ internal fun OfflineMapCard() {
                 FilledTonalButton(onClick = { OfflineMapWorker.stop(app) }) { Text(stringResource(R.string.offline_map_pause)) }
                 OutlinedButton(onClick = {
                     OfflineMapWorker.stop(app)
-                    scope.launch { OfflineMaps.cancelPending(app) }
+                    runInAppScope(app, "cancel") { OfflineMaps.cancelPending(app) }
                 }) { Text(stringResource(R.string.cancel)) }
             }
             OfflineMapPhase.PAUSED -> {
@@ -151,11 +154,28 @@ internal fun OfflineMapCard() {
                 TextButton(onClick = {
                     askDelete = false
                     OfflineMapWorker.stop(app)
-                    scope.launch { OfflineMaps.delete(app) }
+                    runInAppScope(app, "delete") { OfflineMaps.delete(app) }
                 }) { Text(stringResource(R.string.offline_map_delete)) }
             },
             dismissButton = { TextButton(onClick = { askDelete = false }) { Text(stringResource(R.string.cancel)) } },
         )
+    }
+}
+
+/**
+ * Runs a delete or cancel in the application scope, so leaving Settings does not abort it half way (a composition
+ * scope ends with the screen). Any other failure shows as the card's "other" error instead of crashing the app.
+ */
+private fun runInAppScope(app: Context, what: String, block: suspend () -> Unit) {
+    (app as PostautoApp).appScope.launch {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("offlinemap", "$what failed: ${e::class.simpleName}: ${e.message}")
+            OfflineMaps.failed(OfflineMapError.OTHER)
+        }
     }
 }
 
@@ -209,12 +229,15 @@ private fun progressText(s: OfflineMapState): String {
 }
 
 @Composable
-private fun errorText(e: OfflineMapError, retrying: Boolean): String {
-    val reason = stringResource(
+private fun errorText(e: OfflineMapError, state: OfflineMapState, retrying: Boolean): String {
+    val needed = state.neededBytes ?: offlineMapSpaceNeeded(OfflineMapArea.estimatedBytes, state.ready != null)
+    val reason = if (e == OfflineMapError.STORAGE) {
+        stringResource(R.string.offline_map_error_storage, megabytes(needed))
+    } else stringResource(
         when (e) {
             OfflineMapError.CONNECTION -> R.string.offline_map_error_connection
             OfflineMapError.SERVER -> R.string.offline_map_error_server
-            OfflineMapError.STORAGE -> R.string.offline_map_error_storage
+            OfflineMapError.STORAGE -> R.string.offline_map_error_storage // handled above
             OfflineMapError.OTHER -> R.string.offline_map_error_other
         },
     )

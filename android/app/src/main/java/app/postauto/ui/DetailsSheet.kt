@@ -10,6 +10,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -139,7 +142,8 @@ fun DetailsSheet(
     val strikeNotices = { leg: Leg -> openNotices = rideNotices(notices, listOf(leg), strike = true).ifEmpty { null } }
     openNotices?.let { NoticesDialog(it) { openNotices = null } }
     // Positions come with the stops; the button appears once two of them are known.
-    var showMap by remember { mutableStateOf(false) }
+    // Saved, so a recreation (rotation) with the map open shows it again; the effect below tells the view model either way.
+    var showMap by rememberSaveable { mutableStateOf(false) }
     // While the map is open it is redrawn every second: the ages tick and the rider's bus moves on between reports.
     val tick by androidx.compose.runtime.produceState(nowLocal(), showMap) {
         while (showMap) {
@@ -147,10 +151,34 @@ fun DetailsSheet(
             value = nowLocal()
         }
     }
-    val map = remember(d, tick) { rideMap(d, tick) }
-    if (showMap && map != null) {
+    // The lines and stops (cutting a long street way to the ride) only when the ride itself changes, off the main
+    // thread; each second only the vehicles are worked out. Null only until the first is ready (no Map button yet).
+    val geometry by androidx.compose.runtime.produceState<RideGeometry?>(null, d.geometryKey()) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { rideGeometry(d) }
+    }
+    // While a new geometry is worked out for changed legs, the last map stays: never null meanwhile (which would close
+    // and reopen the map), and the old lines never place the vehicles of the new legs.
+    val last = remember { LastMap() }
+    val map = remember(geometry, d, tick) {
+        val g = geometry
+        when {
+            g == null -> null
+            g.fits(d) -> rideMap(g, d, tick).also { last.map = it }
+            else -> last.map
+        }
+    }
+    val dialogShown = showMap && map != null
+    // The one place the view model hears of the map: polling at the map's rate runs exactly while the dialog is in the
+    // composition (not merely wanted, with no map to show), so leaving it any way (back, sheet closed, activity recreated) ends it.
+    val mapOpened by rememberUpdatedState(onMapOpened)
+    val mapClosed by rememberUpdatedState(onMapClosed)
+    DisposableEffect(dialogShown) {
+        if (dialogShown) mapOpened()
+        onDispose { if (dialogShown) mapClosed() }
+    }
+    if (dialogShown && map != null) {
         RideMapDialog(
-            d, map, stringResource(R.string.map), { showMap = false; onMapClosed() },
+            d, map, stringResource(R.string.map), { showMap = false },
             live = live || d.departure?.tracked == true,
             notices = notices,
             activeReminders = activeReminders,
@@ -171,7 +199,7 @@ fun DetailsSheet(
                 val actions: @Composable () -> Unit = {
                     HeaderActions(
                         hasMap = map != null,
-                        onMap = { showMap = true; onMapOpened() },
+                        onMap = { showMap = true },
                         reminder = reminder,
                         reminderSet = reminder != null && reminder.key in activeReminders,
                         onReminder = { reminder?.let(toggle) },
@@ -602,4 +630,9 @@ private fun StopRow(
         // A get-off alarm is set for this stop.
         if (alarm) Icon(Icons.Default.Notifications, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
     }
+}
+
+/** The map last worked out with a geometry that fit the details (see [DetailsSheet]). */
+private class LastMap {
+    var map: RideMap? = null
 }

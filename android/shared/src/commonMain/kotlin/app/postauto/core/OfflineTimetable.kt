@@ -108,6 +108,26 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
     fun covers(date: LocalDate): Boolean =
         validFrom != null && validTo != null && !date.isBefore(validFrom) && !date.isAfter(validTo)
 
+    /**
+     * The latest departure of any trip, in GTFS seconds after its service day's midnight (≥ 86 400 for night buses).
+     * Read lazily, once: the importer keeps no such value and `st` has no index on `dep`, so it is a full scan,
+     * and only a board right after the last service day needs it.
+     */
+    private val maxGtfsSeconds: Int by lazy { sql.query("SELECT MAX(dep) FROM st") { it.intOrNull(0) }.singleOrNull() ?: 0 }
+
+    /**
+     * Whether the timetable has data at [t]. Besides the days in range, this includes the small hours after the last
+     * day, up to the last night bus of that day: GTFS times can pass 24:00, so a 24:05 trip of the last day runs at
+     * 00:05 of the next calendar day.
+     */
+    fun covers(t: LocalDateTime): Boolean {
+        if (covers(t.date)) return true
+        val to = validTo ?: return false
+        if (validFrom == null || t.date != to.plusDays(1)) return false
+        val seconds = t.hour * 3600 + t.minute * 60 + t.second
+        return seconds < maxGtfsSeconds - 86_400
+    }
+
     private fun inList(svc: IntArray) = svc.joinToString(",")
 
     /** Service days whose trips can depart around [from]: yesterday (after-midnight trips), today, tomorrow. */

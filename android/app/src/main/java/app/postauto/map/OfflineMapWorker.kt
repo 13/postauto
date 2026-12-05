@@ -54,6 +54,11 @@ class OfflineMapWorker(context: Context, params: WorkerParameters) : CoroutineWo
         } catch (e: CancellationException) {
             // Paused by the user, or the network is gone (WorkManager starts us again when it is back).
             throw e
+        } catch (e: NotEnoughSpaceException) {
+            // Retrying would only fill the disk again; Settings says "storage" until the user frees space.
+            OfflineMaps.failed(OfflineMapError.STORAGE, e.neededBytes)
+            Log.w("offlinemap", "download refused: ${e.message}")
+            Result.failure()
         } catch (e: IOException) {
             OfflineMaps.failed(if (e is StalledException) OfflineMapError.SERVER else OfflineMapError.CONNECTION)
             Log.w("offlinemap", "download failed (attempt ${runAttemptCount + 1}): ${e::class.simpleName}: ${e.message}")

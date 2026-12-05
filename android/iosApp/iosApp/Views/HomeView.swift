@@ -181,12 +181,12 @@ struct HomeView: View {
         }
     }
 
-    /// One quiet line while the offline timetable ends within a week, or after it has ended.
+    /// One quiet line once the offline timetable has ended.
     private func timetableEndSection(_ end: TimetableEnd) -> some View {
         Section {
-            Label(L(end.ended ? "timetable_ended" : "timetable_ends", Texts.weekdayDate(end.lastDay)), systemImage: "exclamationmark.triangle")
+            Label(L("timetable_ended", Texts.weekdayDate(end.lastDay)), systemImage: "exclamationmark.triangle")
                 .font(.footnote)
-                .foregroundStyle(end.ended ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
+                .foregroundStyle(.red)
         }
     }
 
