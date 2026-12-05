@@ -160,6 +160,11 @@ fun simplifyE5(lat: IntArray, lon: IntArray, n: Int, toleranceMeters: Double = S
  * The STA feed lists the points of a shape together and in order (checked 2026-12-03: 9,469 shapes, none split).
  * A shape whose points come in several runs anyway is put together by sequence: each later run is added before or
  * after what was read of it (runs that interleave their sequence numbers are not sorted into each other).
+ *
+ * A run too short to make a line (one point) cannot be kept in simplified form, so its raw points wait in [pending]
+ * and later runs of the same id join them; each pending id is simplified once at the end of the file. This is what
+ * keeps a file that is not grouped by shape_id (a, b, a, b) complete. Grouped files never grow [pending] beyond the
+ * odd one-point shape, so memory stays flat.
  */
 class ShapeCollector(private val wanted: Set<String>, private val toleranceMeters: Double = SHAPE_TOLERANCE_METERS) {
     /** The distinct geometries; [shapeIndex] points into it. Some may end up unused (a split shape's first part). */
@@ -170,6 +175,25 @@ class ShapeCollector(private val wanted: Set<String>, private val toleranceMeter
 
     private val dedupe = HashMap<Key, Int>()
     private val seqRange = HashMap<String, Long>()
+
+    /** Raw points (lat, lon, sequence) of ids whose runs so far were too short to keep; see the class comment. */
+    private class Raw {
+        var lat = IntArray(4)
+        var lon = IntArray(4)
+        var seq = IntArray(4)
+        var n = 0
+
+        fun add(la: IntArray, lo: IntArray, sq: IntArray, count: Int) {
+            if (n + count > lat.size) {
+                val size = maxOf(n + count, lat.size * 2)
+                lat = lat.copyOf(size); lon = lon.copyOf(size); seq = seq.copyOf(size)
+            }
+            la.copyInto(lat, n, 0, count); lo.copyInto(lon, n, 0, count); sq.copyInto(seq, n, 0, count)
+            n += count
+        }
+    }
+
+    private val pending = HashMap<String, Raw>()
 
     /** Points read (all rows of wanted shapes) and kept after simplification, for the log. */
     var pointsRead = 0L
@@ -215,6 +239,12 @@ class ShapeCollector(private val wanted: Set<String>, private val toleranceMeter
             row(id, line, start[cLat], end[cLat], line, start[cLon], end[cLon], line, start[cSeq], end[cSeq])
         }
         finishShape()
+        // Ids whose runs never made a line on their own: put each together once, ordered by sequence.
+        for ((id, raw) in pending) {
+            val (la, lo, sq) = sortedBySequence(raw.lat, raw.lon, raw.seq, raw.n)
+            commit(id, la, lo, sq, raw.n)
+        }
+        pending.clear()
     }
 
     private fun row(id: String, la: String, la0: Int, la1: Int, lo: String, lo0: Int, lo1: Int, sq: String, sq0: Int, sq1: Int) {
@@ -245,16 +275,32 @@ class ShapeCollector(private val wanted: Set<String>, private val toleranceMeter
         cur = null
         n = 0
         if (id == null || count == 0) return
-        var la = lat
-        var lo = lon
-        var sq = seq
-        // Out of order within the run: sorted by sequence.
-        if ((1 until count).any { sq[it] < sq[it - 1] }) {
-            val order = (0 until count).sortedBy { sq[it] }
-            la = IntArray(count) { lat[order[it]] }
-            lo = IntArray(count) { lon[order[it]] }
-            sq = IntArray(count) { seq[order[it]] }
+        val waiting = pending[id]
+        if (waiting != null) {
+            waiting.add(lat, lon, seq, count)
+            return
         }
+        val (la, lo, sq) = sortedBySequence(lat, lon, seq, count)
+        if (!commit(id, la, lo, sq, count) && id !in shapeIndex) {
+            pending[id] = Raw().apply { add(la, lo, sq, count) }
+        }
+    }
+
+    /** The first [count] points, ordered by sequence (the arrays themselves when they already are). */
+    private fun sortedBySequence(la: IntArray, lo: IntArray, sq: IntArray, count: Int): Triple<IntArray, IntArray, IntArray> {
+        if ((1 until count).none { sq[it] < sq[it - 1] }) return Triple(la, lo, sq)
+        val order = (0 until count).sortedBy { sq[it] }
+        return Triple(IntArray(count) { la[order[it]] }, IntArray(count) { lo[order[it]] }, IntArray(count) { sq[order[it]] })
+    }
+
+    /**
+     * Joins the sorted run to what was read of [id] before, simplifies, and stores it. False when fewer than two
+     * distinct points came out (nothing stored).
+     */
+    private fun commit(id: String, run: IntArray, runLon: IntArray, runSeq: IntArray, count: Int): Boolean {
+        var la = run
+        var lo = runLon
+        val sq = runSeq
         var first = sq[0]
         var last = sq[count - 1]
         var total = count
@@ -291,13 +337,14 @@ class ShapeCollector(private val wanted: Set<String>, private val toleranceMeter
             dLon[m] = lo[i]
             m++
         }
-        if (m < 2) return
+        if (m < 2) return false
         val keep = simplifyE5(dLat, dLon, m, toleranceMeters)
         val bytes = ShapeCodec.encode(IntArray(keep.size) { dLat[keep[it]] }, IntArray(keep.size) { dLon[keep[it]] })
         val key = Key(bytes)
         val index = dedupe.getOrPut(key) { geometries.add(bytes); geometries.size - 1 }
         shapeIndex[id] = index
         seqRange[id] = (first.toLong() shl 32) or (last.toLong() and 0xffffffffL)
+        return true
     }
 
     /**
@@ -335,7 +382,10 @@ class ShapeCollector(private val wanted: Set<String>, private val toleranceMeter
     }
 }
 
-/** A decimal number ("46.49747354", "-11.3") in 1e-5 units, rounded; null when it is not a plain decimal. */
+/** No latitude or longitude is beyond this many degrees; anything larger is a bad value, not a point. */
+private const val MAX_COORD = 180.0
+
+/** A decimal number ("46.49747354", "-11.3") in 1e-5 units, rounded; null when it is not a finite number within ±180. */
 internal fun parseE5(s: String, from: Int, to: Int): Int? {
     var i = from
     var end = to
@@ -366,9 +416,13 @@ internal fun parseE5(s: String, from: Int, to: Int): Int? {
             i++
         }
     }
-    if (i != end) return s.substring(from, to).trim().toDoubleOrNull()?.let { (it * ShapeCodec.SCALE).roundToInt() }
+    // Not a plain decimal ("1e-3", "NaN", "Infinity"): the general parser, but only finite coordinates count.
+    if (i != end) {
+        val d = s.substring(from, to).trim().toDoubleOrNull() ?: return null
+        return if (d.isFinite() && abs(d) <= MAX_COORD) (d * ShapeCodec.SCALE).roundToInt() else null
+    }
     val v = whole * 100_000 + (frac * 100_000 * 2 + scale) / (2 * scale)
-    return (if (neg) -v else v).toInt()
+    return if (v <= MAX_COORD * ShapeCodec.SCALE) (if (neg) -v else v).toInt() else null
 }
 
 private fun parseIntOrNull(s: String, from: Int, to: Int): Int? {

@@ -92,6 +92,45 @@ class ShapesTest {
         assertEquals(listOf(46.69, 46.70, 46.71, 46.72), a)
     }
 
+    private fun badPointIsSkipped(badLat: String) {
+        val c = collect(
+            """
+            shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence
+            s,$badLat,11.1,1
+            s,46.0,11.0,2
+            s,46.1,11.1,3
+            """,
+            setOf("s"),
+        )
+        val pts = ShapeCodec.decode(c.geometries[c.shapeIndex["s"]!!])
+        assertEquals(2, pts.size)
+        assertTrue(pts.all { it.first in -90.0..90.0 })
+    }
+
+    @Test fun nanPointIsSkipped() = badPointIsSkipped("NaN")
+
+    @Test fun infiniteAndOverflowingPointsAreSkipped() {
+        badPointIsSkipped("Infinity")
+        badPointIsSkipped("-Infinity")
+        badPointIsSkipped("123456789")
+        badPointIsSkipped("1e300")
+    }
+
+    @Test fun interleavedShapesAreKept() {
+        val c = collect(
+            """
+            shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence
+            s1,46.0,11.0,1
+            s2,46.2,11.2,1
+            s1,46.01,11.0,2
+            s2,46.21,11.2,2
+            """,
+            setOf("s1", "s2"),
+        )
+        assertEquals(setOf("s1", "s2"), c.shapeIndex.keys)
+        for (id in listOf("s1", "s2")) assertEquals(2, ShapeCodec.decode(c.geometries[c.shapeIndex[id]!!]).size)
+    }
+
     private val zipFile = File.createTempFile("gtfs", ".zip")
 
     @AfterEach fun cleanup() {
