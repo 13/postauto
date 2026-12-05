@@ -144,6 +144,11 @@ data class RideGeometry(
     val lines: List<MapLine>,
     val stops: List<MapStop>,
     val measures: Map<Int, PathMeasure>,
+    /**
+     * Per ride leg with a measure: how far along it each of its shown stops lies (null when it has no position), so a
+     * vehicle is placed on the stretch it is on (see [PathMeasure.project]).
+     */
+    val stopsAlong: Map<Int, List<Double?>> = emptyMap(),
     /** What it was worked out from ([geometryKey]); see [fits]. */
     val key: GeometryKey? = null,
 ) {
@@ -193,6 +198,7 @@ fun rideGeometry(d: Details): RideGeometry {
     val lines = ArrayList<MapLine>()
     val stops = ArrayList<MapStop>()
     val measures = HashMap<Int, PathMeasure>()
+    val alongs = HashMap<Int, List<Double?>>()
     legs.forEachIndexed { li, (leg, loaded) ->
         if (leg.mode == Mode.WALK) {
             val a = leg.from.point()
@@ -215,7 +221,13 @@ fun rideGeometry(d: Details): RideGeometry {
             ?: d.runs[li]?.let { ridePath(it.shape.points(), known, toEnd = d.departure != null) }
             ?: known.takeIf { it.size >= 2 }
         line?.let { lines += MapLine(it, color, walk = false) }
-        line?.takeIf { it.size >= 2 }?.let { measures[li] = PathMeasure(it) }
+        line?.takeIf { it.size >= 2 }?.let { way ->
+            measures[li] = PathMeasure(way)
+            stopsAlong(way, known)?.let { placed ->
+                var k = 0
+                alongs[li] = points.map { p -> if (p == null) null else placed[k++] }
+            }
+        }
         shown.forEachIndexed { i, st ->
             val p = points[i] ?: return@forEachIndexed
             val kind = when {
@@ -227,7 +239,7 @@ fun rideGeometry(d: Details): RideGeometry {
             stops += MapStop(st.name, p, kind, color, li, i)
         }
     }
-    return RideGeometry(lines, stops, measures, d.geometryKey())
+    return RideGeometry(lines, stops, measures, alongs, d.geometryKey())
 }
 
 /**
@@ -239,6 +251,7 @@ fun rideGeometry(d: Details): RideGeometry {
 fun rideMap(g: RideGeometry, d: Details, now: LocalDateTime): RideMap? {
     if (!g.drawable) return null
     val measures = if (g.fits(d)) g.measures else emptyMap()
+    val alongs = if (g.fits(d)) g.stopsAlong else emptyMap()
     val legs = d.shownLegs()
     val vehicles = ArrayList<MapVehicle>()
     legs.forEachIndexed { li, (leg, loaded) ->
@@ -274,16 +287,17 @@ fun rideMap(g: RideGeometry, d: Details, now: LocalDateTime): RideMap? {
         val nextStop = stopIndex?.let { points[it] }
             ?: asLineVehicle?.stop?.let { st -> wgs84(st.lat, st.lon)?.let { (la, lo) -> GeoPoint(la, lo) } }
             ?: points.firstOrNull { it != null }.takeIf { v.stopsAway > 0 }
-        val bearing = vehicleHeading(pos, measure, nextStop.takeIf { !standing }, d.moved[v.state.vehicleKey])
+        val window = alongs[li]?.let { stretchOf(it, stopIndex, standing, v.stopsAway > 0) }
+        val bearing = vehicleHeading(pos, measure, nextStop.takeIf { !standing }, d.moved[v.state.vehicleKey], window)
         // Between reports: moved on along the way towards the stop it drives to, at the pace the timetable needs.
         val estimate = if (gps != null && !standing && measure != null && stopIndex != null) {
-            estimatePosition(measure, gps, points[stopIndex], shown[stopIndex], v.state.at, now)
+            estimatePosition(measure, gps, points[stopIndex], shown[stopIndex], v.state.at, now, window)
         } else {
             null
         }
         vehicles += MapVehicle(
             estimate ?: pos, leg.mode, color, gps = gps != null, key = v.state.vehicleKey, line = leg.line.orEmpty(), leg = li,
-            bearing = estimate?.let { e -> measure?.let { m -> m.bearingAt(m.project(e).along) } } ?: bearing,
+            bearing = estimate?.let { e -> measure?.let { m -> m.bearingAt(m.project(e, window).along) } } ?: bearing,
             ageSeconds = age, estimated = estimate != null,
             towards = stopIndex?.let { shown[it].name } ?: asLineVehicle?.stop?.name ?: v.state.name, atStop = standing, stopIndex = stopIndex,
         )
@@ -292,6 +306,22 @@ fun rideMap(g: RideGeometry, d: Details, now: LocalDateTime): RideMap? {
     return RideMap(g.lines, g.stops, vehicles, bounds(g.extent + vehicles.map { it.point }), otherVehicles(lv, d.moved, d.polledAt, now), lineCounts(lv),
         d.polledAt?.let { between(it, now).inWholeSeconds.coerceAtLeast(0) },
     )
+}
+
+/** Slack around a vehicle's stretch of the way ([stretchOf]): reports lag, and a stop's place on the way is approximate. */
+const val STRETCH_SLACK_METERS = 50.0
+
+/**
+ * The stretch of a leg's way a vehicle can be on (metres along it, see [PathMeasure.project]), from where its shown
+ * stops lie ([along], null = unknown): driving to stop [stopIndex], from the stop before to it; standing there, around
+ * it; not yet at the first stop ([before]), the way's start. Null when unknown: the whole way.
+ */
+fun stretchOf(along: List<Double?>, stopIndex: Int?, standing: Boolean, before: Boolean): ClosedFloatingPointRange<Double>? {
+    if (stopIndex == null) return if (before) 0.0..0.0 else null
+    val at = along.getOrNull(stopIndex) ?: return null
+    val prev = (stopIndex - 1 downTo 0).firstNotNullOfOrNull { along[it] } ?: 0.0
+    val next = if (standing) (stopIndex + 1..along.lastIndex).firstNotNullOfOrNull { along[it] } ?: at else at
+    return (prev - STRETCH_SLACK_METERS).coerceAtLeast(0.0)..(next + STRETCH_SLACK_METERS)
 }
 
 /** The stops a ride leg shows (in the sheet and on the map): the loaded ones, else its own ends that have a time. */
@@ -313,11 +343,20 @@ fun ageSeconds(at: LocalDateTime, feedAt: LocalDateTime, polledAt: LocalDateTime
  * driving to ([stopPoint], [stop]), at the pace that brings it there at the stop's expected time (estimate, else
  * timetable): never past that stop and for at most [MAX_ESTIMATE_SECONDS]. Null when there is nothing sensible to
  * estimate (off the way, the stop behind it, the expected time already passed, no time, or not moved by 5 m).
+ * [window]: the stretch of the way it is on ([stretchOf]).
  */
-fun estimatePosition(path: PathMeasure, reported: GeoPoint, stopPoint: GeoPoint?, stop: StopTime, reportedAt: LocalDateTime, now: LocalDateTime): GeoPoint? {
+fun estimatePosition(
+    path: PathMeasure,
+    reported: GeoPoint,
+    stopPoint: GeoPoint?,
+    stop: StopTime,
+    reportedAt: LocalDateTime,
+    now: LocalDateTime,
+    window: ClosedFloatingPointRange<Double>? = null,
+): GeoPoint? {
     stopPoint ?: return null
-    val from = path.project(reported)
-    val to = path.project(stopPoint)
+    val from = path.project(reported, window)
+    val to = path.project(stopPoint, window)
     if (from.off > ON_PATH_METERS || to.off > ON_PATH_METERS || to.along <= from.along) return null
     val due = stop.arrEstimated ?: stop.depEstimated ?: stop.arrPlanned ?: stop.depPlanned ?: return null
     val left = between(reportedAt, due).inWholeSeconds

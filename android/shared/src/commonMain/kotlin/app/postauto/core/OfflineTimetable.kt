@@ -370,15 +370,18 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
         }.toMap()
     }
 
-    /** The station gids of the trips [tripGids] (GTFS trip_ids) in stop order, by trip_id; unknown trips left out. */
-    fun tripStationGids(tripGids: Collection<String>): Map<String, List<String>> {
+    /**
+     * The station gids of the trips [tripGids] (GTFS trip_ids) in stop order, each with its planned time in seconds
+     * from the service day (departure, else arrival; null when it has none), by trip_id; unknown trips left out.
+     */
+    fun tripStationGids(tripGids: Collection<String>): Map<String, List<Pair<String, Int?>>> {
         if (!hasRealtimeIds || tripGids.isEmpty()) return emptyMap()
         return tripGids.distinct().chunked(500).flatMap { chunk ->
             sql.query(
-                """SELECT t.gid, st.station FROM st JOIN trip t ON t.id = st.trip
+                """SELECT t.gid, st.station, st.dep, st.arr FROM st JOIN trip t ON t.id = st.trip
                    WHERE t.gid IN (${chunk.joinToString(",") { "?" }}) ORDER BY t.gid, st.seq""",
                 chunk,
-            ) { r -> r.str(0)?.let { it to stationGids.getOrElse(r.int(1)) { "" } } }.filterNotNull()
+            ) { r -> r.str(0)?.let { it to (stationGids.getOrElse(r.int(1)) { "" } to (r.intOrNull(2) ?: r.intOrNull(3))) } }.filterNotNull()
         }.groupBy({ it.first }, { it.second })
     }
 

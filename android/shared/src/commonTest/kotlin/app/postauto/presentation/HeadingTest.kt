@@ -61,7 +61,23 @@ class HeadingTest {
         near(0.0, vehicleHeading(GeoPoint(north(-300.0).lat, meran.lon), path, meran, 90.0), 0.5)
         // Right beside the stop: its last move.
         assertEquals(270.0, vehicleHeading(meran, null, east(10.0), 270.0))
+        // 2026-12-05: within about 80 m the stop is mostly one it is just passing (its reports are a minute apart).
+        assertEquals(270.0, vehicleHeading(meran, null, east(60.0), 270.0))
+        near(90.0, vehicleHeading(meran, null, east(100.0), 270.0))
         assertNull(vehicleHeading(meran, null, null, null))
+    }
+
+    @Test fun outAndBackWayTurnsTheBusByWhereItIsOnItsTrip() {
+        // Out east 400 m and back on the same road (10 m apart): a bus at 200 m east is on either pass.
+        val back = north(10.0).lat
+        val path = PathMeasure(listOf(meran, east(400.0), GeoPoint(back, east(400.0).lon), GeoPoint(back, meran.lon)))
+        val bus = GeoPoint(north(6.0).lat, east(200.0).lon)
+        // Between the stops of the way back (along 410 m to 810 m): westwards.
+        near(270.0, vehicleHeading(bus, path, null, null, 410.0..810.0))
+        near(90.0, vehicleHeading(bus, path, null, null, 0.0..400.0))
+        assertEquals(610.0, path.project(bus, 410.0..810.0).along, 1.0)
+        // Before the ride's first stop (window at its start), far from it: not on the way, the stop decides.
+        near(0.0, vehicleHeading(GeoPoint(north(-300.0).lat, east(200.0).lon), path, GeoPoint(meran.lat, east(200.0).lon), null, 0.0..0.0), 0.5)
     }
 
     @Test fun pathMeasure() {

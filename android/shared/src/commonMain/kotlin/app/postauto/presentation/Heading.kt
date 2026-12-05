@@ -20,8 +20,11 @@ private const val EARTH_RADIUS = 6_371_000.0
 /** A vehicle must have moved this far since its last known position for that move to give a heading. */
 const val MIN_MOVE_METERS = 15.0
 
-/** Closer to the stop it drives to than this, the direction to that stop says little (it may be beside it). */
-const val MIN_TO_STOP_METERS = 20.0
+/**
+ * Closer to the stop it drives to than this, the direction to that stop says little: it may be beside or already past
+ * it, as reports come a minute apart (2026-12-05: 6 of 14 arrows more than 90° off were within 20 to 60 m).
+ */
+const val MIN_TO_STOP_METERS = 80.0
 
 /** The rider's bus counts as on its way when it is this close to the drawn way. */
 const val ON_PATH_METERS = 40.0
@@ -78,9 +81,16 @@ class PathMeasure(private val path: List<GeoPoint>) {
     /** Where [p] falls on the path: metres along it, and how far [p] is from it. */
     data class Projection(val along: Double, val off: Double)
 
-    fun project(p: GeoPoint): Projection {
+    /**
+     * Where [p] falls on the path, only within [window] (metres along it): where the vehicle can be on its trip, so a
+     * way that passes a road twice (out and back, a loop) does not put it on the other pass.
+     */
+    fun project(p: GeoPoint, window: ClosedFloatingPointRange<Double>? = null): Projection {
         var best = Projection(0.0, Double.MAX_VALUE)
+        val from = window?.start?.coerceIn(0.0, length) ?: 0.0
+        val to = window?.endInclusive?.coerceIn(from, length) ?: length
         for (i in 0 until path.lastIndex) {
+            if (cumulative[i + 1] < from || cumulative[i] > to) continue
             val a = path[i]
             val b = path[i + 1]
             val dx = (b.lon - a.lon) * kx
@@ -88,7 +98,10 @@ class PathMeasure(private val path: List<GeoPoint>) {
             val px = (p.lon - a.lon) * kx
             val py = (p.lat - a.lat) * ky
             val len2 = dx * dx + dy * dy
-            val t = if (len2 == 0.0) 0.0 else ((px * dx + py * dy) / len2).coerceIn(0.0, 1.0)
+            val seg = cumulative[i + 1] - cumulative[i]
+            val tMin = if (seg == 0.0) 0.0 else ((from - cumulative[i]) / seg).coerceIn(0.0, 1.0)
+            val tMax = if (seg == 0.0) 1.0 else ((to - cumulative[i]) / seg).coerceIn(tMin, 1.0)
+            val t = if (len2 == 0.0) 0.0 else ((px * dx + py * dy) / len2).coerceIn(tMin, tMax)
             val qx = t * dx - px
             val qy = t * dy - py
             val off = sqrt(qx * qx + qy * qy)
@@ -176,13 +189,13 @@ class HeadingTracker {
 
 /**
  * The heading of a vehicle at [at] (degrees clockwise from north), from the best source there is: the direction of
- * the ride's way where the vehicle is on it ([path], the rider's own bus), the direction to the stop it is driving
- * to ([nextStop], when in transit and not right beside it), else the direction of its last move ([moved]). Null
- * when none is known: no arrow then.
+ * the ride's way where the vehicle is on it ([path], the rider's own bus; within [window], see [PathMeasure.project]),
+ * the direction to the stop it is driving to ([nextStop], when in transit and not within [MIN_TO_STOP_METERS]), else
+ * the direction of its last move ([moved]). Null when none is known: no arrow then.
  */
-fun vehicleHeading(at: GeoPoint, path: PathMeasure?, nextStop: GeoPoint?, moved: Double?): Double? {
+fun vehicleHeading(at: GeoPoint, path: PathMeasure?, nextStop: GeoPoint?, moved: Double?, window: ClosedFloatingPointRange<Double>? = null): Double? {
     if (path != null) {
-        val p = path.project(at)
+        val p = path.project(at, window)
         if (p.off <= ON_PATH_METERS && p.along < path.length) path.bearingAt(p.along)?.let { return it }
     }
     if (nextStop != null && distanceMeters(at, nextStop) >= MIN_TO_STOP_METERS) bearingDegrees(at, nextStop)?.let { return it }

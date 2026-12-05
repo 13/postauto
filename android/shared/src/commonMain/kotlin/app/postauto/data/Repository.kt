@@ -645,10 +645,16 @@ class Repository(
      */
     private suspend fun vehicles(maxAge: Duration = VEHICLE_CACHE): Feed<VehiclePosition>? = vehicleMutex.withLock {
         vehicleCache?.let { (mark, feed) -> if (mark.elapsedNow() < (if (feed != null) maxAge else VEHICLE_FAILURE_CACHE)) return@withLock feed }
-        val feed = fetchRealtime("vehicle positions", LIVE_DEADLINE_MS) { realtime.vehicles() }
+        val fetched = fetchRealtime("vehicle positions", LIVE_DEADLINE_MS) { realtime.vehicles() }
+        // A bus the feed drops for a download or two stays (see keepMissingVehicles).
+        val feed = fetched?.let { keepMissingVehicles(lastVehicles, it) }
+        if (feed != null) lastVehicles = feed
         vehicleCache = TimeSource.Monotonic.markNow() to feed
         feed
     }
+
+    /** The last vehicle download, with the vehicles kept from before it (see [keepMissingVehicles]). */
+    private var lastVehicles: Feed<VehiclePosition>? = null
 
     /** Forgets the cached vehicle download or failure, so the next lookup asks again (tests do not wait 20 s). */
     internal suspend fun expireVehicleCache() = vehicleMutex.withLock { vehicleCache = null }
@@ -717,7 +723,7 @@ class Repository(
                 store.read { tt ->
                     // The stations of each vehicle's trip: its feed stop is mostly one it has passed (see drivingTo).
                     val trips = tt.tripStationGids(all.map { it.tripId })
-                    val gids = (all.mapNotNull { it.stopId?.let(::stationOf) } + trips.values.flatten()).distinct()
+                    val gids = (all.mapNotNull { it.stopId?.let(::stationOf) } + trips.values.flatten().map { it.first }).distinct()
                     val stops = gids.mapNotNull { gid ->
                         tt.stationName(gid)?.let { name -> val c = tt.coordOf(gid); gid to StopPlace(gid, name, c?.first, c?.second) }
                     }.toMap()

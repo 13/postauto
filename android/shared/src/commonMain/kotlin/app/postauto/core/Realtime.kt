@@ -2,6 +2,9 @@ package app.postauto.core
 
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.LocalTime
+import kotlinx.datetime.offsetAt
+import kotlinx.datetime.toInstant
 import kotlin.math.abs
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -148,6 +151,20 @@ fun vehiclesOnRoutes(routeIds: Set<String>, feed: Feed<VehiclePosition>): List<V
         .values.map { same -> same.maxBy { it.at } }
         .sortedBy { it.vehicleKey }
 
+/**
+ * The vehicles of [next] plus those of [previous] (the download before, itself kept this way) that [next] lacks, while
+ * their last report is no older than [MAX_VEHICLE_AGE] by [next]'s clock. The feed drops buses in transit for a few
+ * downloads (2026-12-05: absent for 90 to 210 s, then back 800 m on): without this they vanish from the sheet and map.
+ * Their age keeps growing, so the map fades them ([app.postauto.presentation.STALE_SECONDS]) as for any old report.
+ */
+fun keepMissingVehicles(previous: Feed<VehiclePosition>?, next: Feed<VehiclePosition>): Feed<VehiclePosition> {
+    if (previous == null || previous === next) return next
+    val present = next.items.mapTo(HashSet()) { it.vehicleKey }
+    // Not newer than the new feed either: its clock may go back (another server's copy).
+    val kept = previous.items.filter { it.vehicleKey !in present && between(it.at, next.at) in Duration.ZERO..MAX_VEHICLE_AGE }
+    return if (kept.isEmpty()) next else Feed(next.at, next.items + kept)
+}
+
 /** Whether [p] is the vehicle found for the rider's own ride ([own], see [vehicleOn]): same feed id, else same trip label. */
 fun isSameVehicle(p: VehiclePosition, own: VehicleState): Boolean =
     if (p.vehicleId != null && own.vehicleId != null) p.vehicleId == own.vehicleId else p.tripId == own.tripLabel
@@ -201,7 +218,7 @@ fun lineVehicles(
     destinations: Map<String, String>,
     own: Collection<VehicleState>,
     stops: Map<String, StopPlace> = emptyMap(),
-    tripStations: Map<String, List<String>> = emptyMap(),
+    tripStations: Map<String, List<Pair<String, Int?>>> = emptyMap(),
 ): LineVehicles = LineVehicles(
     line.line,
     line.mode,
@@ -213,12 +230,29 @@ fun lineVehicles(
 
 /**
  * The stop a vehicle drives to or stands at: the feed's stop_id when it stands there, else (it is mostly the stop
- * just served, see `drivingTo`) the one of its trip's [trip] stations it is on the way to. [stops]: places by gid.
+ * just served, see `drivingTo`) the one of its trip's [trip] stations (gid and planned seconds from the service day)
+ * it is on the way to. [stops]: places by gid.
  */
-private fun drivenTo(p: VehiclePosition, stops: Map<String, StopPlace>, trip: List<String>?): Pair<VehicleStatus, StopPlace?> {
+private fun drivenTo(p: VehiclePosition, stops: Map<String, StopPlace>, trip: List<Pair<String, Int?>>?): Pair<VehicleStatus, StopPlace?> {
     val gid = p.stopId?.let(::stationOf) ?: return p.status to null
     val named = stops[gid]
-    val list = trip?.takeIf { gid in it } ?: listOf(gid)
-    val (i, status) = vehiclePlace(p.lat, p.lon, list.map { stops[it]?.lat to stops[it]?.lon }, list.indexOf(gid), p.status)
-    return status to (stops[list[i]] ?: named)
+    val list = trip?.takeIf { t -> t.any { it.first == gid } } ?: listOf(gid to null)
+    val (i, status) = vehiclePlace(p.lat, p.lon, list.map { stops[it.first]?.lat to stops[it.first]?.lon }, passOf(p, list, gid), p.status)
+    return status to (stops[list[i].first] ?: named)
+}
+
+/**
+ * Which pass of station [gid] on its trip [trip] the vehicle [p] reports: a loop or out-and-back trip passes some
+ * stations twice (2026-12-05: 3 of 14 wrong arrows), and the pass after it decides where the bus drives on to. The
+ * one whose planned time is nearest the report, also counting the label an hour (the UTC offset) off (see [vehicleOn]).
+ */
+private fun passOf(p: VehiclePosition, trip: List<Pair<String, Int?>>, gid: String): Int {
+    val passes = trip.indices.filter { trip[it].first == gid }
+    if (passes.size < 2) return passes.firstOrNull() ?: 0
+    val at = between(LocalDateTime(p.startDate, LocalTime(0, 0)), p.at).inWholeSeconds
+    val offset = ZONE.offsetAt(p.at.toInstant(ZONE)).totalSeconds.toLong()
+    return passes.minBy { i ->
+        val planned = trip[i].second ?: return@minBy Long.MAX_VALUE
+        minOf(abs(at - planned), abs(at - 3600 - planned), abs(at - offset - planned))
+    }
 }

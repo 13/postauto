@@ -227,7 +227,7 @@ class RealtimeTest {
             "it:1:2" to StopPlace("it:1:2", "B", 46.51, 11.30),
             "it:1:3" to StopPlace("it:1:3", "C", 46.52, 11.30),
         )
-        val trip = mapOf("T1" to listOf("it:1:1", "it:1:2", "it:1:3"))
+        val trip = mapOf("T1" to listOf("it:1:1" to 36000, "it:1:2" to 36300, "it:1:3" to 36600))
         fun at(lat: Double, status: VehicleStatus = VehicleStatus.IN_TRANSIT_TO) =
             VehiclePosition("T1", "R1", day, "it:1:2:0:1", status, t(10, 8), lat = lat, lon = 11.30, vehicleId = "1")
         fun drivesTo(p: VehiclePosition) = lineVehicles(LineRoutes("1", Mode.BUS, setOf("R1")), Feed(t(10, 9), listOf(p)), emptyMap(), emptyList(), places, trip)
@@ -238,6 +238,44 @@ class RealtimeTest {
         assertEquals(VehicleStatus.IN_TRANSIT_TO to "C", drivesTo(at(46.515, VehicleStatus.STOPPED_AT)), "reported standing, but already gone")
         // Without the trip's stops: the feed's stop as it is.
         assertEquals("B", lineVehicles(LineRoutes("1", Mode.BUS, setOf("R1")), Feed(t(10, 9), listOf(at(46.515))), emptyMap(), emptyList(), places).vehicles.single().stop?.name)
+    }
+
+    @Test fun loopLineVehicleDrivesOnFromThePassOfTheStationThatFitsItsTime() {
+        // Out and back (2026-12-05, line 261): the trip passes station X twice. The bus reports X at 10:21, on its way
+        // back: it drives on to Z, not to Y as after the first pass at 10:05.
+        val places = mapOf(
+            "it:1:1" to StopPlace("it:1:1", "W", 46.50, 11.30),
+            "it:1:2" to StopPlace("it:1:2", "X", 46.51, 11.30),
+            "it:1:3" to StopPlace("it:1:3", "Y", 46.52, 11.30),
+            "it:1:4" to StopPlace("it:1:4", "Z", 46.51, 11.31),
+        )
+        val trip = mapOf("T1" to listOf("it:1:1" to 36000, "it:1:2" to 36300, "it:1:3" to 36600, "it:1:2" to 37200, "it:1:4" to 37500))
+        val p = VehiclePosition("T1", "R1", day, "it:1:2:0:1", VehicleStatus.IN_TRANSIT_TO, t(10, 21), lat = 46.51, lon = 11.302, vehicleId = "1")
+        val v = lineVehicles(LineRoutes("1", Mode.BUS, setOf("R1")), Feed(t(10, 22), listOf(p)), emptyMap(), emptyList(), places, trip).vehicles.single()
+        assertEquals("Z", v.stop?.name)
+        // Labelled with the trip an hour earlier (see vehicleOn): its times an hour on.
+        val shifted = p.copy(at = t(11, 21))
+        assertEquals("Z", lineVehicles(LineRoutes("1", Mode.BUS, setOf("R1")), Feed(t(11, 22), listOf(shifted)), emptyMap(), emptyList(), places, trip).vehicles.single().stop?.name)
+    }
+
+    @Test fun vehicleMissingFromOneDownloadIsKeptWhileFresh() {
+        // 2026-12-05: buses in transit left the feed for 90 to 210 s and came back further on.
+        val a = gps("T1", "R1", t(10, 8), id = "1")
+        val b = gps("T2", "R1", t(10, 8), id = "2")
+        val first = Feed(t(10, 9), listOf(a, b))
+        val second = Feed(t(10, 10), listOf(b.copy(at = t(10, 10), lat = 46.7)))
+        val merged = keepMissingVehicles(first, second)
+        assertEquals(t(10, 10), merged.at)
+        assertEquals(listOf(a, second.items.single()).sortedBy { it.vehicleKey }, merged.items.sortedBy { it.vehicleKey })
+        // Its last report older than five minutes by the new feed's clock: gone.
+        assertEquals(second.items, keepMissingVehicles(first, Feed(t(10, 14), second.items)).items)
+        // Back in the feed (here under its next trip): only the new report.
+        val back = Feed(t(10, 11), listOf(a.copy(tripId = "T3", at = t(10, 11))))
+        assertEquals(back.items, keepMissingVehicles(first, back).items.filter { it.vehicleId == "1" })
+        // The feed's clock went back: a report newer than it is not kept.
+        assertEquals(emptyList(), keepMissingVehicles(first, Feed(t(10, 7), emptyList())).items)
+        // Nothing before: the feed as it is.
+        assertEquals(first, keepMissingVehicles(null, first))
     }
 
     // Real-shaped (2026-12-04): IN_TRANSIT_TO with the stop_id of the stop the bus has just served.
