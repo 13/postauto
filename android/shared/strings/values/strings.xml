@@ -317,4 +317,10 @@
     <!-- Estimated bus position (no GPS: placed by its live times) -->
     <string name="estimated_position">estimated position</string>
     <string name="estimated_position_body">No GPS: placed by its live times</string>
+    <!-- Walk row above the connections when From and To are close -->
+    <string name="walk_minutes_approx">~%1$d min</string>
+    <string name="walk_leave_by">leave by %1$s</string>
+    <string name="walk_quicker">Walking is quicker than any bus.</string>
+    <string name="walk_approximate">Approximate: straight line and estimated walking time</string>
+    <string name="walk_exact_desc">%1$d minutes on foot</string>
 </resources>

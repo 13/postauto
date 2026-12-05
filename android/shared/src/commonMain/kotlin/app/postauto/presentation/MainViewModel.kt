@@ -90,6 +90,11 @@ data class UiState(
      * [INITIAL_ROWS], each "Earlier"/"Later" [STEP_ROWS] more. A silent refresh keeps the count.
      */
     val window: RowWindow = RowWindow(),
+    /**
+     * Walking From → To, shown as the first row above [connections] when it is short enough (see [Walk]); null for a
+     * departure board, a long walk, or ends without a known position. [connections] then holds only the ones that beat it.
+     */
+    val walk: Walk? = null,
 ) {
     /** The departure rows to show: [departures] filtered by [lines], within [window]. */
     val shownDepartures: List<Departure> get() = windowed(filterDepartures(departures, lines), { it.planned }, window)
@@ -103,6 +108,23 @@ data class UiState(
     /** Day headers of [shownConnections], as [departureDayHeaders]. */
     val connectionDayHeaders: Map<Int, LocalDate> get() = dayHeaders(shownConnections) { it.departure.planned }
 
+    /** Only the walk is worth it: every connection loaded was slower (the UI says "Walking is quicker than any bus"). */
+    val walkOnly: Boolean get() = to != null && walk != null && connections.isEmpty() && !loading
+
+    /** An "arrive by" search (only with a chosen time and a destination). */
+    private val byArrival: Boolean get() = arriveBy && time != null && to != null
+
+    /**
+     * "Later" can show more: always, except next to a [walk] when departing: rows after the loaded ones leave later
+     * still and so cannot beat walking; then only the loaded rows not yet shown.
+     */
+    val canLoadLater: Boolean
+        get() = to == null || walk == null || byArrival || hiddenAfter(connections, { it.departure.planned }, window) > 0
+
+    /** "Earlier" can show more: as [canLoadLater], for an "arrive by" search next to a [walk] (earlier rows leave earlier). */
+    val canLoadEarlier: Boolean
+        get() = to == null || walk == null || !byArrival || hiddenBefore(connections, { it.departure.planned }, window) > 0
+
     /** The ⚠ of a departure row: a notice attached to its line applies at its time. */
     fun departureNotice(d: Departure): Boolean = noticeMarks(notices, d.line, d.planned)
 
@@ -115,7 +137,8 @@ data class UiState(
      */
     val shownNotices: List<Notice>
         get() {
-            if (notices.isEmpty()) return notices
+            // Only the walk is shown: notices about the buses left out would be noise.
+            if (notices.isEmpty() || walkOnly) return emptyList()
             val times = if (to == null) shownDepartures.map { it.planned } else shownConnections.flatMap { c -> c.legs.mapNotNull { it.from.depPlanned ?: it.from.arrPlanned } }
             val from = times.minOrNull() ?: time ?: fetchedAt ?: return notices
             val until = times.maxOrNull() ?: from
@@ -155,6 +178,8 @@ data class Details(
     /** Heading of each vehicle's last move between polls, by vehicle key (see [HeadingTracker]). */
     val moved: Map<String, Double> = emptyMap(),
     val runs: Map<Int, RideRun> = emptyMap(),
+    /** The details of the walk row ([MainViewModel.showWalk]): its one leg is this walk (approximate when estimated). */
+    val walk: Walk? = null,
 )
 
 class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewModel() {
@@ -471,7 +496,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
             it.copy(
                 arriveBy = it.arriveBy && it.time != null && it.to != null, // e.g. the destination was cleared
                 departures = emptyList(), connections = emptyList(), source = null, problem = null, stale = false, notices = emptyList(), delaysAt = null,
-                window = RowWindow(),
+                window = RowWindow(), walk = null,
             )
         }
         load()
@@ -558,23 +583,47 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
             shown = keepPaged(b, silent, it, it.departures, { d -> d.planned }, ::departureKey)
             it.copy(
                 departures = shown, connections = emptyList(), source = b.source, fetchedAt = b.fetchedAt, problem = null, stale = false, notices = b.notices, delaysAt = b.delaysAt,
-                window = windowFor(b, silent, it) { d -> d.planned },
+                window = windowFor(b, silent, it) { d -> d.planned }, walk = null,
             )
         }
         return shown
     }
 
+    /**
+     * The estimated walk From → To of the newest load ([estimateWalk]); EFA's own walk replaces it when the live answer
+     * has one.
+     */
+    private var walkEstimate: Walk? = null
+
+    /** The estimated walk between [from] and [to] by their positions (places carry theirs, stops from the timetable). */
+    private suspend fun estimateWalk(from: Station, to: Station): Walk? = quietly("walk estimate") {
+        val a = repo.position(from) ?: return@quietly null
+        val b = repo.position(to) ?: return@quietly null
+        estimatedWalk(from.name, a.first, a.second, to.name, b.first, b.second)
+    }
+
+    /**
+     * Publishes connections: the walk (see [walkFor]) above the rows that beat it ([connectionRows]); also rows kept
+     * from before by a silent refresh are checked against it, as time has moved on.
+     */
     private fun publishConnections(b: Board<Connection>, silent: Boolean = false): List<Connection> {
         var shown = b.items
         _state.update {
-            shown = keepPaged(b, silent, it, it.connections, { c -> c.departure.planned }, ::connectionKey)
+            val byArrival = it.arriveBy && it.time != null
+            val walk = walkFor(b.items, walkEstimate, it.time ?: b.fetchedAt, byArrival)
+            val board = b.copy(items = connectionRows(b.items, walk, byArrival))
+            shown = connectionRows(keepPaged(board, silent, it, it.connections, { c -> c.departure.planned }, ::connectionKey), walk, byArrival)
             it.copy(
                 connections = shown, departures = emptyList(), source = b.source, fetchedAt = b.fetchedAt, problem = null, stale = false, notices = b.notices, delaysAt = b.delaysAt,
-                window = windowFor(b, silent, it) { c -> c.departure.planned },
+                window = windowFor(board, silent, it) { c -> c.departure.planned }, walk = walk,
             )
         }
         return shown
     }
+
+    /** Rows of a further page ("Earlier", "Later") as [publishConnections] keeps them, next to the walk on screen. */
+    private fun pageRows(more: List<Connection>, st: UiState): List<Connection> =
+        connectionRows(more, st.walk, st.arriveBy && st.time != null)
 
     /** The loaded rows the window works on: departures after the line filter, or connections. */
     private fun windowRows(s: UiState): List<Any> = if (s.to == null) filterDepartures(s.departures, s.lines) else s.connections
@@ -610,6 +659,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
             if (!silent) _state.update { it.copy(loading = true) }
             try {
                 repo.awaitReady()
+                walkEstimate = if (to != null) estimateWalk(from, to) else null
                 val liveOnScreen = _state.value.source == Source.LIVE
                 var efaFailed = false
                 suspend fun <T> efa(block: suspend () -> T): T = try {
@@ -708,6 +758,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         val from = s.from ?: return
         if (s.loadingMore || s.loading) return
         if (s.departures.isEmpty() && s.connections.isEmpty()) return
+        if (!s.canLoadLater) return
         if (laterReady(windowRows(s), ::plannedOf, s.window)) {
             _state.update { it.copy(window = revealAfter(windowRows(it), ::plannedOf, it.window)) }
             return
@@ -729,7 +780,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
                             val before = _state.value.departures.size
                             _state.updateAndGet { x -> if (!current(x)) x else x.copy(departures = merge(x.departures, more, ::departureKey)) }.departures.size - before
                         } else {
-                            val more = (if (s.source == Source.OFFLINE) repo.offlineConnections(from.id, s.to.id, after) else repo.connections(from.id, s.to.id, after, liveOnly = s.hasPlace)).items
+                            val more = pageRows((if (s.source == Source.OFFLINE) repo.offlineConnections(from.id, s.to.id, after) else repo.connections(from.id, s.to.id, after, liveOnly = s.hasPlace)).items, st)
                             val before = _state.value.connections.size
                             _state.updateAndGet { x -> if (!current(x)) x else x.copy(connections = merge(x.connections, more, ::connectionKey)) }.connections.size - before
                         }
@@ -756,6 +807,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         val from = s.from ?: return
         if (s.loadingEarlier || s.loading) return
         if (s.departures.isEmpty() && s.connections.isEmpty()) return
+        if (!s.canLoadEarlier) return
         if (earlierReady(windowRows(s), ::plannedOf, s.window)) {
             _state.update { it.copy(window = revealBefore(windowRows(it), ::plannedOf, it.window)) }
             return
@@ -781,7 +833,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
                             val first = st.connections.mapNotNull { it.departure.planned }.minOrNull() ?: return@quietly
                             val by = st.connections.mapNotNull { it.arrival.planned }.minOrNull() ?: return@quietly
                             val board = if (offline) repo.offlineConnections(from.id, s.to.id, by, arriveBy = true) else repo.connections(from.id, s.to.id, by, arriveBy = true, liveOnly = s.hasPlace)
-                            val more = board.items.filter { c -> c.departure.planned.let { it != null && it < first } }
+                            val more = pageRows(board.items, st).filter { c -> c.departure.planned.let { it != null && it < first } }
                             val before = st.connections.size
                             _state.updateAndGet { x -> if (!current(x)) x else x.copy(connections = prepend(more, x.connections, ::connectionKey)) }.connections.size - before
                         }
@@ -815,6 +867,16 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
             rides = c.legs.withIndex().filter { it.value.mode != Mode.WALK }.associate { it.index to it.value },
             vehicle = { i, maxAge -> repo.vehicleFor(c.legs[i], maxAge) },
         )
+    }
+
+    /**
+     * The walk row was tapped: its details as a one-leg connection, with EFA's way or a straight line on the map.
+     * Nothing to poll (no vehicle) and no reminder.
+     */
+    fun showWalk() {
+        val w = _state.value.walk ?: return
+        val legs = w.asConnection().legs.map { it to emptyList<StopTime>() }
+        openDetails(Details(null, null, legs, loading = true, walk = w), stops = { legs }, rides = emptyMap(), vehicle = { _, _ -> null })
     }
 
     /** Best-effort work: logs and returns null on failure instead of crashing the scope. */

@@ -406,6 +406,50 @@ fun ConnectionRow(
     }
 }
 
+/**
+ * The walk above the connections: "Walk · ~12 min · 950 m" ("~" when estimated), and for "arrive by" when to set off.
+ * Not a departure: no countdown and no live state. Read out as one item ("12 minutes on foot, 950 m").
+ */
+@Composable
+fun WalkRow(w: Walk, arriveBy: Boolean, onClick: () -> Unit) {
+    val distance = formatDistance(w.meters, stringResource(R.string.decimal_separator))
+    val minutes = if (w.estimated) stringResource(R.string.walk_minutes_approx, w.minutes) else stringResource(R.string.minutes_short, w.minutes)
+    val leaveBy = w.leaves?.takeIf { arriveBy }?.let { stringResource(R.string.walk_leave_by, it.hm()) }
+    val desc = listOfNotNull(
+        stringResource(R.string.walk),
+        if (w.estimated) stringResource(R.string.walk_approx_desc, w.minutes) else stringResource(R.string.walk_exact_desc, w.minutes),
+        distance,
+        leaveBy,
+    ).joinToString(", ")
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = desc }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(40.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(AppIcons.Walk, null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.walk) + " · " + minutes + " · " + distance,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            leaveBy?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
 /** Small wheelchair and bike icons, each only when the ride says yes. */
 @Composable
 fun AccessMarks(wheelchair: Boolean?, bikes: Boolean?, size: androidx.compose.ui.unit.Dp = 16.dp) {

@@ -1,0 +1,687 @@
+{
+ "journeys": [
+  {
+   "legs": [
+    {
+     "duration": 180,
+     "origin": {
+      "isGlobalId": true,
+      "id": "it:22021:210:1:2840",
+      "name": "Meran, Bahnhof Meran",
+      "disassembledName": "M",
+      "type": "platform",
+      "coord": [
+       46.672887,
+       11.149886
+      ],
+      "parent": {
+       "id": "it:22021:210",
+       "name": "Meran, Bahnhof Meran",
+       "type": "stop"
+      },
+      "departureTimePlanned": "2026-12-07T08:56:00Z",
+      "departureTimeEstimated": "2026-12-07T08:56:00Z",
+      "properties": {
+       "platformName": "M",
+       "plannedPlatformName": "M"
+      }
+     },
+     "destination": {
+      "isGlobalId": true,
+      "id": "it:22021:2014:0:535",
+      "name": "Meran, Theaterplatz",
+      "disassembledName": "Theaterplatz",
+      "type": "platform",
+      "coord": [
+       46.670782,
+       11.158876
+      ],
+      "parent": {
+       "id": "it:22021:2014",
+       "name": "Meran, Theaterplatz",
+       "type": "stop"
+      },
+      "arrivalTimePlanned": "2026-12-07T08:59:00Z",
+      "arrivalTimeEstimated": "2026-12-07T08:59:00Z",
+      "properties": {}
+     },
+     "transportation": {
+      "id": "apb:01M01: :H:26a",
+      "name": "Bus 1",
+      "disassembledName": "1ME",
+      "number": "1",
+      "product": {
+       "id": 22,
+       "class": 5,
+       "name": "Bus",
+       "iconId": 3
+      },
+      "destination": {
+       "id": "66002266",
+       "name": "Seilbahn Meran 2000",
+       "type": "stop"
+      },
+      "properties": {
+       "tripCode": 55,
+       "timetablePeriod": "Fahrplan 2026",
+       "lineDisplay": "LINE",
+       "globalId": "it:apb:Line:01M01_.26a",
+       "RealtimeTripId": "it:apb:Line:01M01_.26a.apb-1-M01.1.T0.128.26a"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "legs": [
+    {
+     "duration": 180,
+     "origin": {
+      "isGlobalId": true,
+      "id": "it:22021:210:1:2837",
+      "name": "Meran, Bahnhof Meran",
+      "disassembledName": "G",
+      "type": "platform",
+      "coord": [
+       46.673106,
+       11.149738
+      ],
+      "parent": {
+       "id": "it:22021:210",
+       "name": "Meran, Bahnhof Meran",
+       "type": "stop"
+      },
+      "departureTimePlanned": "2026-12-07T09:00:00Z",
+      "departureTimeEstimated": "2026-12-07T09:00:00Z",
+      "properties": {
+       "platformName": "G",
+       "plannedPlatformName": "G"
+      }
+     },
+     "destination": {
+      "isGlobalId": true,
+      "id": "it:22021:2014:0:535",
+      "name": "Meran, Theaterplatz",
+      "disassembledName": "Theaterplatz",
+      "type": "platform",
+      "coord": [
+       46.670782,
+       11.158876
+      ],
+      "parent": {
+       "id": "it:22021:2014",
+       "name": "Meran, Theaterplatz",
+       "type": "stop"
+      },
+      "arrivalTimePlanned": "2026-12-07T09:03:00Z",
+      "arrivalTimeEstimated": "2026-12-07T09:03:00Z",
+      "properties": {}
+     },
+     "transportation": {
+      "id": "apb:01M05: :H:26a",
+      "name": "Bus 5",
+      "disassembledName": "5ME",
+      "number": "5",
+      "product": {
+       "id": 22,
+       "class": 5,
+       "name": "Bus",
+       "iconId": 3
+      },
+      "destination": {
+       "id": "66000301",
+       "name": "Bahnhof Untermais",
+       "type": "stop"
+      },
+      "properties": {
+       "tripCode": 69,
+       "timetablePeriod": "Fahrplan 2026",
+       "lineDisplay": "LINE",
+       "globalId": "it:apb:Line:01M05_.26a",
+       "RealtimeTripId": "it:apb:Line:01M05_.26a.apb-1-M05.2.T0.12.26a"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "legs": [
+    {
+     "duration": 180,
+     "origin": {
+      "isGlobalId": true,
+      "id": "it:22021:210:1:12",
+      "name": "Meran, Bahnhof Meran",
+      "disassembledName": "F",
+      "type": "platform",
+      "coord": [
+       46.673179,
+       11.149662
+      ],
+      "parent": {
+       "id": "it:22021:210",
+       "name": "Meran, Bahnhof Meran",
+       "type": "stop"
+      },
+      "departureTimePlanned": "2026-12-07T09:04:00Z",
+      "departureTimeEstimated": "2026-12-07T09:04:00Z",
+      "properties": {
+       "platformName": "F",
+       "plannedPlatformName": "F"
+      }
+     },
+     "destination": {
+      "isGlobalId": true,
+      "id": "it:22021:2014:0:535",
+      "name": "Meran, Theaterplatz",
+      "disassembledName": "Theaterplatz",
+      "type": "platform",
+      "coord": [
+       46.670782,
+       11.158876
+      ],
+      "parent": {
+       "id": "it:22021:2014",
+       "name": "Meran, Theaterplatz",
+       "type": "stop"
+      },
+      "arrivalTimePlanned": "2026-12-07T09:07:00Z",
+      "arrivalTimeEstimated": "2026-12-07T09:07:00Z",
+      "properties": {}
+     },
+     "transportation": {
+      "id": "apb:01M04: :H:26a",
+      "name": "Bus 4",
+      "disassembledName": "4",
+      "number": "4",
+      "product": {
+       "id": 22,
+       "class": 5,
+       "name": "Bus",
+       "iconId": 3
+      },
+      "destination": {
+       "id": "66002017",
+       "name": "Trauttmansdorff",
+       "type": "stop"
+      },
+      "properties": {
+       "tripCode": 21,
+       "timetablePeriod": "Fahrplan 2026",
+       "lineDisplay": "LINE",
+       "globalId": "it:apb:Line:01M04_.26a",
+       "RealtimeTripId": "it:apb:Line:01M04_.26a.apb-1-M04.1.T00.59.26a"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "legs": [
+    {
+     "duration": 180,
+     "origin": {
+      "isGlobalId": true,
+      "id": "it:22021:210:1:2063",
+      "name": "Meran, Bahnhof Meran",
+      "disassembledName": "U",
+      "type": "platform",
+      "coord": [
+       46.672511,
+       11.150264
+      ],
+      "parent": {
+       "id": "it:22021:210",
+       "name": "Meran, Bahnhof Meran",
+       "type": "stop"
+      },
+      "departureTimePlanned": "2026-12-07T09:05:00Z",
+      "departureTimeEstimated": "2026-12-07T09:05:00Z",
+      "properties": {
+       "platformName": "U",
+       "plannedPlatformName": "U"
+      }
+     },
+     "destination": {
+      "isGlobalId": true,
+      "id": "it:22021:2014:0:535",
+      "name": "Meran, Theaterplatz",
+      "disassembledName": "Theaterplatz",
+      "type": "platform",
+      "coord": [
+       46.670782,
+       11.158876
+      ],
+      "parent": {
+       "id": "it:22021:2014",
+       "name": "Meran, Theaterplatz",
+       "type": "stop"
+      },
+      "arrivalTimePlanned": "2026-12-07T09:08:00Z",
+      "arrivalTimeEstimated": "2026-12-07T09:08:00Z",
+      "properties": {}
+     },
+     "transportation": {
+      "id": "apb:01201: :H:26a",
+      "name": "Bus 201",
+      "disassembledName": "201",
+      "number": "201",
+      "product": {
+       "id": 22,
+       "class": 5,
+       "name": "Bus",
+       "iconId": 3
+      },
+      "destination": {
+       "id": "66002083",
+       "name": "Bozen Rittner Seilbahn",
+       "type": "stop"
+      },
+      "properties": {
+       "tripCode": 11,
+       "timetablePeriod": "Fahrplan 2026",
+       "lineDisplay": "LINE",
+       "globalId": "it:apb:Line:01201_.26a",
+       "RealtimeTripId": "it:apb:Line:01201_.26a.apb-1-201.5.TA.395.26a"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "legs": [
+    {
+     "duration": 180,
+     "origin": {
+      "isGlobalId": true,
+      "id": "it:22021:210:1:2837",
+      "name": "Meran, Bahnhof Meran",
+      "disassembledName": "G",
+      "type": "platform",
+      "coord": [
+       46.673106,
+       11.149738
+      ],
+      "parent": {
+       "id": "it:22021:210",
+       "name": "Meran, Bahnhof Meran",
+       "type": "stop"
+      },
+      "departureTimePlanned": "2026-12-07T09:07:00Z",
+      "departureTimeEstimated": "2026-12-07T09:07:00Z",
+      "properties": {
+       "platformName": "G",
+       "plannedPlatformName": "G"
+      }
+     },
+     "destination": {
+      "isGlobalId": true,
+      "id": "it:22021:2014:0:535",
+      "name": "Meran, Theaterplatz",
+      "disassembledName": "Theaterplatz",
+      "type": "platform",
+      "coord": [
+       46.670782,
+       11.158876
+      ],
+      "parent": {
+       "id": "it:22021:2014",
+       "name": "Meran, Theaterplatz",
+       "type": "stop"
+      },
+      "arrivalTimePlanned": "2026-12-07T09:10:00Z",
+      "arrivalTimeEstimated": "2026-12-07T09:10:00Z",
+      "properties": {}
+     },
+     "transportation": {
+      "id": "apb:01212: :H:26a",
+      "name": "Bus 212",
+      "disassembledName": "212",
+      "number": "212",
+      "product": {
+       "id": 22,
+       "class": 5,
+       "name": "Bus",
+       "iconId": 3
+      },
+      "destination": {
+       "id": "66002374",
+       "name": "Marling",
+       "type": "stop"
+      },
+      "properties": {
+       "tripCode": 11,
+       "timetablePeriod": "Fahrplan 2026",
+       "lineDisplay": "LINE",
+       "globalId": "it:apb:Line:01212_.26a",
+       "RealtimeTripId": "it:apb:Line:01212_.26a.apb-1-212.4.TA.10.26a"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "legs": [
+    {
+     "duration": 180,
+     "origin": {
+      "isGlobalId": true,
+      "id": "it:22021:210:1:2565",
+      "name": "Meran, Bahnhof Meran",
+      "disassembledName": "C",
+      "type": "platform",
+      "coord": [
+       46.673854,
+       11.149166
+      ],
+      "parent": {
+       "id": "it:22021:210",
+       "name": "Meran, Bahnhof Meran",
+       "type": "stop"
+      },
+      "departureTimePlanned": "2026-12-07T09:10:00Z",
+      "departureTimeEstimated": "2026-12-07T09:10:00Z",
+      "properties": {
+       "platformName": "C",
+       "plannedPlatformName": "C"
+      }
+     },
+     "destination": {
+      "isGlobalId": true,
+      "id": "it:22021:2014:0:535",
+      "name": "Meran, Theaterplatz",
+      "disassembledName": "Theaterplatz",
+      "type": "platform",
+      "coord": [
+       46.670782,
+       11.158876
+      ],
+      "parent": {
+       "id": "it:22021:2014",
+       "name": "Meran, Theaterplatz",
+       "type": "stop"
+      },
+      "arrivalTimePlanned": "2026-12-07T09:13:00Z",
+      "arrivalTimeEstimated": "2026-12-07T09:13:00Z",
+      "properties": {}
+     },
+     "transportation": {
+      "id": "apb:01211: :H:26a",
+      "name": "Bus 211",
+      "disassembledName": "211",
+      "number": "211",
+      "product": {
+       "id": 22,
+       "class": 5,
+       "name": "Bus",
+       "iconId": 3
+      },
+      "destination": {
+       "id": "66002294",
+       "name": "Lana - Burgstall",
+       "type": "stop"
+      },
+      "properties": {
+       "tripCode": 341,
+       "timetablePeriod": "Fahrplan 2026",
+       "lineDisplay": "LINE",
+       "globalId": "it:apb:Line:01211_.26a",
+       "RealtimeTripId": "it:apb:Line:01211_.26a.apb-1-211.1.T1.148.26a"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "legs": [
+    {
+     "duration": 717,
+     "distance": 798,
+     "origin": {
+      "isGlobalId": true,
+      "id": "it:22021:210",
+      "name": "Meran, Bahnhof Meran",
+      "disassembledName": "Bahnhof Meran",
+      "type": "stop",
+      "coord": [
+       46.672767,
+       11.149555
+      ],
+      "parent": {
+       "id": "placeID:22021051:1",
+       "name": "Meran",
+       "type": "locality"
+      },
+      "departureTimePlanned": "2026-12-07T09:00:00Z",
+      "departureTimeEstimated": "2026-12-07T09:00:00Z",
+      "properties": {}
+     },
+     "destination": {
+      "isGlobalId": true,
+      "id": "it:22021:2014",
+      "name": "Meran, Theaterplatz",
+      "disassembledName": "Theaterplatz",
+      "type": "stop",
+      "coord": [
+       46.670877,
+       11.158631
+      ],
+      "parent": {
+       "id": "placeID:22021051:1",
+       "name": "Meran",
+       "type": "locality"
+      },
+      "arrivalTimePlanned": "2026-12-07T09:11:57Z",
+      "arrivalTimeEstimated": "2026-12-07T09:11:57Z",
+      "properties": {}
+     },
+     "transportation": {
+      "product": {
+       "class": 100,
+       "name": "footpath",
+       "iconId": 100
+      },
+      "properties": {
+       "tripCode": 0,
+       "lineDisplay": "LINE"
+      }
+     },
+     "coords": [
+      [
+       46.672767,
+       11.149555
+      ],
+      [
+       46.672755,
+       11.149566
+      ],
+      [
+       46.672798,
+       11.149629
+      ],
+      [
+       46.672607,
+       11.149862
+      ],
+      [
+       46.672515,
+       11.149997
+      ],
+      [
+       46.67241,
+       11.150141
+      ],
+      [
+       46.672435,
+       11.150186
+      ],
+      [
+       46.672404,
+       11.150231
+      ],
+      [
+       46.672416,
+       11.150249
+      ],
+      [
+       46.672385,
+       11.150294
+      ],
+      [
+       46.672441,
+       11.150365
+      ],
+      [
+       46.672213,
+       11.150662
+      ],
+      [
+       46.672287,
+       11.150779
+      ],
+      [
+       46.672324,
+       11.150851
+      ],
+      [
+       46.672126,
+       11.151111
+      ],
+      [
+       46.671886,
+       11.151434
+      ],
+      [
+       46.671824,
+       11.151515
+      ],
+      [
+       46.671615,
+       11.151794
+      ],
+      [
+       46.671695,
+       11.151928
+      ],
+      [
+       46.67172,
+       11.151964
+      ],
+      [
+       46.671578,
+       11.152153
+      ],
+      [
+       46.671485,
+       11.152279
+      ],
+      [
+       46.671362,
+       11.152432
+      ],
+      [
+       46.671362,
+       11.152467
+      ],
+      [
+       46.671356,
+       11.152503
+      ],
+      [
+       46.671337,
+       11.152539
+      ],
+      [
+       46.671344,
+       11.152638
+      ],
+      [
+       46.671319,
+       11.152746
+      ],
+      [
+       46.671288,
+       11.152917
+      ],
+      [
+       46.671263,
+       11.152971
+      ],
+      [
+       46.671257,
+       11.152997
+      ],
+      [
+       46.671239,
+       11.153357
+      ],
+      [
+       46.671233,
+       11.153447
+      ],
+      [
+       46.671202,
+       11.15386
+      ],
+      [
+       46.671146,
+       11.154758
+      ],
+      [
+       46.67114,
+       11.154821
+      ],
+      [
+       46.671134,
+       11.154938
+      ],
+      [
+       46.671109,
+       11.155243
+      ],
+      [
+       46.671097,
+       11.155396
+      ],
+      [
+       46.671041,
+       11.156178
+      ],
+      [
+       46.671035,
+       11.156303
+      ],
+      [
+       46.671029,
+       11.156393
+      ],
+      [
+       46.670943,
+       11.157588
+      ],
+      [
+       46.6709,
+       11.158046
+      ],
+      [
+       46.670869,
+       11.158468
+      ],
+      [
+       46.670863,
+       11.158549
+      ],
+      [
+       46.670857,
+       11.158621
+      ],
+      [
+       46.670877,
+       11.158631
+      ]
+     ]
+    }
+   ]
+  }
+ ]
+}

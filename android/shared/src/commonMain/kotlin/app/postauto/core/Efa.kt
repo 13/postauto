@@ -357,6 +357,7 @@ object EfaParser {
                     tracked = l.bool("isRealtimeControlled"),
                     wheelchair = if (m == Mode.WALK) null else wheelchair(l),
                     path = path(l),
+                    meters = l.int("distance")?.takeIf { it > 0 },
                 )
             }
             if (legs.isEmpty()) null else Connection(legs)

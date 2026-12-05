@@ -237,7 +237,13 @@ struct HomeView: View {
             if chips.count > 1 || !s.lines.isEmpty {
                 lineChipsRow(chips, allSelected: s.lines.isEmpty)
             }
-            if !(s.departures.isEmpty && s.connections.isEmpty) {
+            // Walking From → To when it is short: always the first row, above "Earlier" (it is not a timed row).
+            if s.to != nil, let w = s.walk {
+                WalkRow(w: w, arriveBy: s.arriveBy && s.time != nil)
+                    .onTapGesture { model.vm.showWalk() }
+                    .accessibilityAction { model.vm.showWalk() }
+            }
+            if !(s.departures.isEmpty && s.connections.isEmpty) && s.canLoadEarlier {
                 // Earlier rows are inserted below this one: the list keeps its place, they appear under the button.
                 HStack {
                     Spacer()
@@ -280,9 +286,9 @@ struct HomeView: View {
             }
             let empty = s.departures.isEmpty && s.connections.isEmpty
             if !s.loading && empty && s.problem == nil && s.source != nil {
-                Text(L(s.to == nil ? "no_departures" : "no_connections")).foregroundStyle(.secondary)
+                Text(L(s.to == nil ? "no_departures" : s.walkOnly ? "walk_quicker" : "no_connections")).foregroundStyle(.secondary)
             }
-            if !empty {
+            if !empty && s.canLoadLater {
                 HStack {
                     Spacer()
                     if s.loadingMore { ProgressView() } else { Button(L("later")) { model.vm.loadMore() } }

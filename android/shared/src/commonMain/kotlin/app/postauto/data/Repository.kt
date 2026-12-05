@@ -415,6 +415,10 @@ class Repository(
         if (liveOnly) liveConnections(fromId, toId, at, arriveBy)
         else liveElseOffline({ liveConnections(fromId, toId, at, arriveBy) }, { backupConnections(fromId, toId, at, arriveBy) })
 
+    /** WGS84 position of [st]: a place's own, a stop's from the timetable; null when unknown (no timetable). */
+    suspend fun position(st: Station): Pair<Double, Double>? =
+        wgs84(st.lat, st.lon) ?: if (st.isPlace) null else withContext(IO) { store.read { it.coordOf(st.id) } }
+
     /** Stops near a position with their distance in metres; null without an offline timetable (no coordinates). */
     suspend fun nearby(lat: Double, lon: Double): List<Pair<Station, Int>>? = withContext(IO) {
         ensureLanguage()

@@ -28,6 +28,24 @@ class EfaParserTest {
         assertNull(d[1].estimated)
     }
 
+    /**
+     * Meran Bahnhof → Theaterplatz (720 m): EFA adds a footpath-only journey (product class 100) as the last one. It
+     * must survive parsing as one walk leg with EFA's distance and way: the board turns it into the walk row.
+     */
+    @Test fun walkOnlyJourneyIsKept() {
+        val c = EfaParser.connections(res("trip_meran_walk.json"))
+        assertEquals(7, c.size)
+        val walk = c.last()
+        assertEquals(listOf(Mode.WALK), walk.legs.map { it.mode })
+        assertEquals(798, walk.legs[0].meters)
+        assertEquals(48, walk.legs[0].path.size)
+        assertEquals("it:22021:210", walk.departure.stationId)
+        assertEquals("it:22021:2014", walk.arrival.stationId)
+        assertEquals(LocalDateTime(2026, 12, 7, 10, 0), walk.departure.planned)
+        assertEquals(LocalDateTime(2026, 12, 7, 10, 11, 57), walk.arrival.planned)
+        assertNull(c[0].legs[0].meters, "a ride has no distance from EFA")
+    }
+
     @Test fun connectionsWithTransfer() {
         val c = EfaParser.connections(res("trip_dorf_tirol_brixen.json"))
         assertTrue(c.isNotEmpty())

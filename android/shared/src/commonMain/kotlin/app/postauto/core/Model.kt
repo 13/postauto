@@ -125,6 +125,8 @@ data class Leg(
     val strike: StrikeStatus? = null,
     /** The way the ride takes along the streets or rails, as [lat, lon] pairs (EFA journeys); empty when unknown. */
     val path: List<Pair<Double, Double>> = emptyList(),
+    /** Length in metres as EFA gives it (walks); null when unknown. */
+    val meters: Int? = null,
 )
 
 /**

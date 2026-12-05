@@ -277,6 +277,37 @@ struct ConnectionRow: View {
     }
 }
 
+/// The walk above the connections: "Walk · ~12 min · 950 m" ("~" when estimated), and for "arrive by" when to set off.
+/// Not a departure: no countdown and no live state. Read out as one element.
+struct WalkRow: View {
+    let w: Walk
+    let arriveBy: Bool
+
+    var body: some View {
+        let distance = Texts.distance(w.meters)
+        let minutes = w.estimated ? L("walk_minutes_approx", Int64(w.minutes)) : L("minutes_short", Int64(w.minutes))
+        let leaveBy: String? = arriveBy ? w.leaves.map { L("walk_leave_by", Texts.time($0)) } : nil
+        let desc = [L("walk"), w.estimated ? L("walk_approx_desc", Int64(w.minutes)) : L("walk_exact_desc", Int64(w.minutes)), distance, leaveBy]
+            .compactMap { $0 }.joined(separator: ", ")
+        HStack(spacing: 12) {
+            Image(systemName: "figure.walk")
+                .frame(width: 36, height: 36)
+                .background(Circle().fill(Color.secondary.opacity(0.2)))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L("walk") + " · " + minutes + " · " + distance).font(.headline)
+                if let leaveBy { Text(leaveBy).font(.subheadline).foregroundStyle(.secondary) }
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(desc)
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
 struct StationRow: View {
     let station: Station
     let symbol: String

@@ -48,6 +48,8 @@ data class RideSummary(
     val arrivesLive: LocalDateTime?,
     val duration: DurationParts?,
     val changes: Int,
+    /** Only walking (the walk row's details): no "direct" or changes to show. */
+    val walkOnly: Boolean = false,
 )
 
 /** The summary of a connection's sheet; null for a departure (its header is the line and destination). */
@@ -68,6 +70,7 @@ fun rideSummary(d: Details): RideSummary? {
         arr?.let { it.arrEstimated ?: it.depEstimated },
         if (departs != null && arrives != null) between(departs, arrives).parts() else null,
         (rides.count { it.leg.mode != Mode.WALK } - 1).coerceAtLeast(0),
+        walkOnly = rides.all { it.leg.mode == Mode.WALK },
     )
 }
 

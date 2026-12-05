@@ -33,6 +33,11 @@ struct DetailsSheet: View {
                 // The header with its actions: line and destination of a departure, or the connection's summary.
                 Section {
                     header(shown: shown, words: words, event: event, hasMap: rideMap != nil)
+                    // The walk row's details: its distance, and that an estimate is only the straight line.
+                    if let w = d.walk {
+                        Text(w.estimated ? Texts.distance(w.meters) + " · " + L("walk_approximate") : Texts.distance(w.meters))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
                 if model.vm.remindersAvailable {
                     reminderSection()
@@ -224,7 +229,7 @@ struct DetailsSheet: View {
                     FromToText(from: summary.from, to: summary.to).font(.subheadline)
                     Text(
                         [summary.duration.map { $0.hours == 0 ? L("minutes_short", $0.minutes) : L("hours_minutes", $0.hours, String(format: "%02lld", $0.minutes)) },
-                         Texts.transfers(Int32(summary.changes))].compactMap { $0 }.joined(separator: " · ")
+                         summary.walkOnly ? nil : Texts.transfers(Int32(summary.changes))].compactMap { $0 }.joined(separator: " · ")
                     )
                     .font(.caption).foregroundStyle(.secondary)
                 }

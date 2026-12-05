@@ -189,6 +189,18 @@ fun DetailsSheet(
                     (d.legs.firstOrNull()?.first ?: d.title)?.let { DepartureHeader(it, actions) { strikeNotices(it) } }
                 }
             }
+            d.walk?.let { w ->
+                // The walk row's details: its distance, and that an estimate is only the straight line.
+                item(key = "walk-note") {
+                    val distance = formatDistance(w.meters, stringResource(R.string.decimal_separator))
+                    Text(
+                        if (w.estimated) distance + " · " + stringResource(R.string.walk_approximate) else distance,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                    )
+                }
+            }
             if (denied) {
                 item(key = "denied") {
                     Text(
@@ -412,7 +424,11 @@ private fun SummaryHeader(s: RideSummary, live: Boolean, actions: @Composable ()
             FromToText(s.from, s.to, MaterialTheme.typography.bodyMedium)
             val parts = listOfNotNull(
                 s.duration?.let { durationText(it) },
-                if (s.changes == 0) stringResource(R.string.direct) else pluralStringResource(R.plurals.transfers, s.changes, s.changes),
+                when {
+                    s.walkOnly -> null
+                    s.changes == 0 -> stringResource(R.string.direct)
+                    else -> pluralStringResource(R.plurals.transfers, s.changes, s.changes)
+                },
             )
             Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }

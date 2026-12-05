@@ -273,7 +273,14 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
                 if (chips.size > 1 || s.lines.isNotEmpty()) {
                     item(key = "lines") { LineChipsRow(chips, allSelected = s.lines.isEmpty(), onAll = vm::clearLines, onToggle = vm::toggleLine) }
                 }
-                if (!empty) {
+                // Walking From → To when it is short: always the first row, above "Earlier" (it is not a timed row).
+                if (s.to != null) s.walk?.let { w ->
+                    item(key = "walk") {
+                        WalkRow(w, arriveBy = s.arriveBy && s.time != null, onClick = vm::showWalk)
+                        HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    }
+                }
+                if (!empty && s.canLoadEarlier) {
                     // Earlier rows are inserted below this item: the list stays where it is, they appear under the button.
                     item(key = "earlier") {
                         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), contentAlignment = Alignment.Center) {
@@ -328,6 +335,7 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
                             stringResource(
                                 when {
                                     s.to == null -> R.string.no_departures
+                                    s.walkOnly -> R.string.walk_quicker
                                     else -> R.string.no_connections
                                 },
                             ),
@@ -337,7 +345,7 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
                         )
                     }
                 }
-                if (!empty) {
+                if (!empty && s.canLoadLater) {
                     item {
                         Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                             if (s.loadingMore) {
