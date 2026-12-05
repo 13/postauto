@@ -275,11 +275,12 @@ class TimetableStore(
                 fs.delete(dataDir / "timetable.tmp.db-journal")
                 // No shrink check against a database that is expired (or absent): a smaller feed beats no data. A feed
                 // of the same size already rejected twice for shrinking by the user's own updates is accepted on the
-                // third, so a permanent cut by the provider cannot lock updates out forever (only a forced update may
-                // replace the timetable with a much smaller one).
+                // third, so a permanent cut by the provider cannot lock updates out forever. Only a forced update may
+                // replace the timetable with a much smaller one: a scheduled update (which still downloads when the
+                // size check fails) never accepts it, even with a count left over from older versions.
                 val today = nowLocal().date
                 var previousStRows = read { tt -> tt.meta["st_rows"]?.toLongOrNull()?.takeUnless { tt.validTo.let { it != null && it < today } } }
-                if (sp.getLongOrNull(KEY_SHRINK_SIZE) == size && (sp.getIntOrNull(KEY_SHRINK_REJECTS) ?: 0) >= 2) previousStRows = null
+                if (force && sp.getLongOrNull(KEY_SHRINK_SIZE) == size && (sp.getIntOrNull(KEY_SHRINK_REJECTS) ?: 0) >= 2) previousStRows = null
                 openSql(tmp.toString()).use { sql ->
                     // Through execute (one step), not query: androidx.sqlite's Android driver (2.7.1) wraps journal_mode
                     // statements and crashes when stepped past their single row.

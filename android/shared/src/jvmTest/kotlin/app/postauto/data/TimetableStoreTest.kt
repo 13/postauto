@@ -67,8 +67,11 @@ class TimetableStoreTest {
     private var feed: ByteArray = feed(baseFiles())
 
     private val requests = mutableListOf<HttpMethod>()
+    /** The size check (HEAD) fails, as it may on a flaky network: a scheduled update then downloads the feed. */
+    private var headFails = false
     private val http = HttpClient(MockEngine { req ->
         requests += req.method
+        if (headFails && req.method == HttpMethod.Head) return@MockEngine respond(ByteArray(0), HttpStatusCode.InternalServerError)
         respond(if (req.method == HttpMethod.Head) ByteArray(0) else feed, HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, feed.size.toString()))
     })
     private val settings = MapSettings()
@@ -520,6 +523,28 @@ class TimetableStoreTest {
         s.update(force = true)
         assertEquals(null, s.lastError.value)
         assertFalse(s.needsShapes)
+    }
+
+    /**
+     * Shrink rejects counted before 0.5.6 may have come from scheduled runs, and a scheduled update still downloads
+     * when the size check fails. Such an update must never accept the shrunk feed, whatever the remembered count:
+     * only the user's own (forced) update may replace the timetable with a much smaller one.
+     */
+    @Test fun automaticUpdateNeverAcceptsShrinkEvenWithTwoRejectsCounted() = runBlocking {
+        store().update(force = true)
+        meta("st_rows" to "1000", "imported_at" to "2020-01-01T00:00:00") // stale: the scheduled update runs
+        settings.putLong("shrink_size", feed.size.toLong())
+        settings.putInt("shrink_rejects", 2)
+        val s = store().also { it.open() }
+        headFails = true
+        requests.clear()
+        assertThrows<FeedRejected> { s.update(force = false) }
+        assertEquals(1, requests.count { it == HttpMethod.Get }, "the failed size check let it download: $requests")
+        assertEquals("1000", s.stRows(), "old database kept")
+        assertTrue(s.lastError.value!!.contains("shrank"), s.lastError.value)
+        s.update(force = true)
+        assertEquals(null, s.lastError.value)
+        assertEquals(null, s.stRows().takeIf { it == "1000" }, "the user's update accepts the shrunk feed")
     }
 
     /** A format upgrade of a feed that is unchanged on the server downloads it once, not on every scheduled run. */
