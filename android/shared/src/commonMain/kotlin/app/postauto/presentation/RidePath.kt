@@ -86,22 +86,33 @@ fun stopsAlong(path: List<GeoPoint>, stops: List<GeoPoint>): DoubleArray? {
     }
 }
 
-/** Each of [stops] on [path] in turn (see [ridePath]); null when one is farther than [MAX_STOP_OFF_PATH_METERS]. */
+/**
+ * Each of [stops] on [path] in turn (see [ridePath]); null when one is farther than [MAX_STOP_OFF_PATH_METERS].
+ * One pass per stop keeps the running minimum (and each segment's distance in a reused array), so no candidate is
+ * built per segment: the place is then the earliest segment about as near as the nearest.
+ */
 private fun place(plane: Plane, path: List<GeoPoint>, stops: List<GeoPoint>): List<OnPath>? {
     val placed = ArrayList<OnPath>(stops.size)
+    val meters = DoubleArray(path.lastIndex)
     var from = OnPath(0, 0.0, 0.0)
     for (s in stops) {
-        val candidates = (from.seg until path.lastIndex).map { seg ->
+        // On the segment it shares with the previous stop: not behind that stop.
+        fun on(seg: Int): OnPath {
             val o = project(plane, path, s, seg)
-            if (seg != from.seg || o.t >= from.t) return@map o
-            // On the segment it shares with the previous stop: not behind that stop.
+            if (seg != from.seg || o.t >= from.t) return o
             val c = o.copy(t = from.t)
-            c.copy(meters = distance(plane, pointAt(path, c), s))
+            return c.copy(meters = distance(plane, pointAt(path, c), s))
         }
-        val best = candidates.minOf { it.meters }
+        var best = Double.MAX_VALUE
+        for (seg in from.seg until path.lastIndex) {
+            val m = on(seg).meters
+            meters[seg] = m
+            if (m < best) best = m
+        }
         if (best > MAX_STOP_OFF_PATH_METERS) return null
         // The earliest stretch about as near as the nearest one: a loop's first pass, not its second.
-        from = candidates.first { it.meters <= best + SAME_PLACE_METERS }
+        val seg = (from.seg until path.lastIndex).first { meters[it] <= best + SAME_PLACE_METERS }
+        from = on(seg)
         placed += from
     }
     return placed

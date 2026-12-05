@@ -93,6 +93,7 @@ import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.layers.TransitionOptions
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
@@ -259,6 +260,13 @@ private data class Marker(
 private const val GLIDE_MS = 1000.0
 private const val JUMP_METERS = 2000.0
 
+/** A glide sets its source at most this often a second (the map redraws whole each time). */
+private const val GLIDE_FPS = 30
+
+/** A marker moved by less than this on screen jumps (one frame); a glide steps by at least this much. */
+private const val GLIDE_MIN_DP = 4f
+private const val GLIDE_STEP_DP = 1.5f
+
 /**
  * The MapLibre map. [others]: the other vehicles to draw; [selected]: key of the selected stop or vehicle (drawn
  * larger, a stop ringed); [onTap]: a tap selects what is under the finger (see [chooseHit]), or nothing (null) on
@@ -282,9 +290,8 @@ private fun RideMapView(
     val tapRadius = 24 * density
     val mapView = remember { newMapView(context) }
     var style by remember { mutableStateOf<Style?>(null) }
-    // Badge sizes by image name (for the chevron's distance), and where each marker is drawn now (for gliding).
+    // Badge sizes by image name (for the chevron's distance).
     val badges = remember { HashMap<String, BadgeSize>() }
-    val drawn = remember { HashMap<String, GeoPoint>() }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle, mapView) {
         // Replays the events up to the current state; ON_CREATE was done when the view was made.
@@ -342,6 +349,9 @@ private fun RideMapView(
             var plain = offlineStyle == null && !online
             val loaded = Style.OnStyleLoaded { s ->
                 addLayers(s, text = !plain)
+                // Symbols are not faded in after placement: every update of a vehicle source places its badges anew,
+                // and each fade redrew the whole map for 300 ms (≈16 frames per second the rider's bus moved on).
+                s.transition = TransitionOptions(s.transition.duration, s.transition.delay, false)
                 style = s
             }
             // The style did not load (server down, network gone meanwhile): the plain one, once.
@@ -374,7 +384,7 @@ private fun RideMapView(
     val ownOther = stringResource(R.string.map_your_vehicle)
     val estimated = stringResource(R.string.map_estimated)
     val estimatedPosition = stringResource(R.string.estimated_position)
-    val markers = map.vehicles.map { v ->
+    val own = map.vehicles.map { v ->
         Marker(
             v.key, v.point, v.mode, v.line, v.colorArgb, own = true, v.bearing,
             opacity = if (v.stale) 0.5f else 1f,
@@ -386,7 +396,8 @@ private fun RideMapView(
             selected = v.key == selected,
             hollow = v.fromTimes,
         )
-    } + others.map { v ->
+    }
+    val other = others.map { v ->
         Marker(
             v.key, v.point, v.mode, v.line, v.colorArgb, own = false, v.bearing,
             opacity = when {
@@ -397,42 +408,105 @@ private fun RideMapView(
             label = null, selected = v.key == selected, hollow = v.fromTimes,
         )
     }
-    LaunchedEffect(style, markers) {
+    // Each source is set only when its own markers change: the rider's bus moves on every second, the others only
+    // with a poll (or a tap, or a line switched off).
+    val ownDrawn = remember { Drawn() }
+    val otherDrawn = remember { Drawn() }
+    LaunchedEffect(style, own) {
         val s = style ?: return@LaunchedEffect
-        for (mk in markers) {
-            val name = badgeName(mk.mode, mk.line, mk.argb, mk.own, mk.hollow)
-            if (name !in badges || s.getImage(name) == null) {
-                val b = drawBadge(density, mk.mode, mk.line, mk.argb, mk.own, mk.hollow)
-                s.addImage(name, b.bitmap)
-                badges[name] = b.size
-            }
-            val chevron = chevronName(mk.argb)
-            if (s.getImage(chevron) == null) s.addImage(chevron, drawChevron(density, mk.argb))
-        }
-        // Glide from where each marker is drawn to its new place.
-        val from = HashMap(drawn)
-        val start = withFrameNanos { it }
-        while (true) {
-            val f = withFrameNanos { ((it - start) / 1e6 / GLIDE_MS).coerceIn(0.0, 1.0) }
-            val e = f * (2 - f)
-            val placed = markers.map { mk ->
-                val a = from[mk.key]
-                val p = if (a == null || f >= 1.0 || distanceMeters(a, mk.point) > JUMP_METERS) {
-                    mk.point
-                } else {
-                    GeoPoint(a.lat + (mk.point.lat - a.lat) * e, a.lon + (mk.point.lon - a.lon) * e)
-                }
-                drawn[mk.key] = p
-                mk to p
-            }
-            s.getSourceAs<GeoJsonSource>(VEHICLES)?.setGeoJson(markersOf(placed.filter { it.first.own }, badges))
-            s.getSourceAs<GeoJsonSource>(OTHERS)?.setGeoJson(markersOf(placed.filter { !it.first.own }, badges))
-            if (f >= 1.0) break
-        }
-        drawn.keys.retainAll(markers.map { it.key }.toSet())
+        addImages(s, own, badges, density)
+        glide(s, VEHICLES, own, ownDrawn, badges, camera.map, density)
+    }
+    LaunchedEffect(style, other) {
+        val s = style ?: return@LaunchedEffect
+        addImages(s, other, badges, density)
+        glide(s, OTHERS, other, otherDrawn, badges, camera.map, density)
     }
     AndroidView(factory = { mapView }, modifier = modifier)
 }
+
+/** What a vehicle source shows now: each marker's drawn place (for gliding on from it) and the markers last set. */
+private class Drawn {
+    val at = HashMap<String, GeoPoint>()
+    var markers: List<Marker> = emptyList()
+}
+
+/** The badge and chevron images of [markers] on [s] (made once per look). */
+private fun addImages(s: Style, markers: List<Marker>, badges: MutableMap<String, BadgeSize>, density: Float) {
+    for (mk in markers) {
+        val name = badgeName(mk.mode, mk.line, mk.argb, mk.own, mk.hollow)
+        if (name !in badges || s.getImage(name) == null) {
+            val b = drawBadge(density, mk.mode, mk.line, mk.argb, mk.own, mk.hollow)
+            s.addImage(name, b.bitmap)
+            badges[name] = b.size
+        }
+        val chevron = chevronName(mk.argb)
+        if (s.getImage(chevron) == null) s.addImage(chevron, drawChevron(density, mk.argb))
+    }
+}
+
+/**
+ * Sets [markers] on the source [source], gliding the ones whose place changed from where they are drawn ([drawn]).
+ * Every new frame of the source is a whole redraw of the map, so only what shows: at most [GLIDE_FPS] a second, and
+ * only once a marker has moved by [GLIDE_STEP_DP] on screen ([map]'s projection). A move shorter than [GLIDE_MIN_DP]
+ * (the rider's bus moved on by a few metres in a second, seen from afar) is not glided: one frame, not thirty.
+ */
+private suspend fun glide(
+    s: Style,
+    source: String,
+    markers: List<Marker>,
+    drawn: Drawn,
+    badges: Map<String, BadgeSize>,
+    map: MapLibreMap?,
+    density: Float,
+) {
+    fun dp(a: GeoPoint, b: GeoPoint): Float {
+        val m = map ?: return Float.MAX_VALUE
+        val pa = m.projection.toScreenLocation(LatLng(a.lat, a.lon))
+        val pb = m.projection.toScreenLocation(LatLng(b.lat, b.lon))
+        return sqrt(distanceSq(pa, pb)) / density
+    }
+    val from = HashMap(drawn.at)
+    val moving = markers.filter { mk ->
+        val a = from[mk.key]
+        a != null && a != mk.point && distanceMeters(a, mk.point) <= JUMP_METERS && dp(a, mk.point) >= GLIDE_MIN_DP
+    }.map { it.key }.toSet()
+    fun set(placed: List<Pair<Marker, GeoPoint>>) {
+        s.getSourceAs<GeoJsonSource>(source)?.setGeoJson(markersOf(placed, badges))
+        placed.forEach { (mk, p) -> drawn.at[mk.key] = p }
+        drawn.markers = markers
+    }
+    if (moving.isEmpty()) {
+        set(markers.map { it to it.point })
+    } else {
+        // Anything else changed too (a tap, an age gone stale, a marker come or jumped): shown at once, not with the
+        // first step of the glide.
+        var pending = markers.map { it.copy(point = NOWHERE) } != drawn.markers.map { it.copy(point = NOWHERE) } ||
+            markers.any { it.key !in moving && from[it.key] != it.point }
+        val start = withFrameNanos { it }
+        var last: Long? = null
+        while (true) {
+            val frame = withFrameNanos { it }
+            val f = ((frame - start) / 1e6 / GLIDE_MS).coerceIn(0.0, 1.0)
+            if (f < 1.0 && last != null && frame - last < 1_000_000_000L / GLIDE_FPS) continue
+            val e = f * (2 - f)
+            val placed = markers.map { mk ->
+                val a = from[mk.key]
+                mk to if (a == null || f >= 1.0 || mk.key !in moving) mk.point else GeoPoint(a.lat + (mk.point.lat - a.lat) * e, a.lon + (mk.point.lon - a.lon) * e)
+            }
+            val step = f >= 1.0 || pending || placed.any { (mk, p) -> mk.key in moving && dp(drawn.at[mk.key] ?: p, p) >= GLIDE_STEP_DP }
+            if (step) {
+                set(placed)
+                pending = false
+                last = frame
+            }
+            if (f >= 1.0) break
+        }
+    }
+    drawn.at.keys.retainAll(markers.map { it.key }.toSet())
+}
+
+private val NOWHERE = GeoPoint(0.0, 0.0)
 
 private fun newMapView(context: Context): MapView {
     MapLibre.getInstance(context.applicationContext)

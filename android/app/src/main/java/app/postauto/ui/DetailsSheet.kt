@@ -151,7 +151,13 @@ fun DetailsSheet(
             value = nowLocal()
         }
     }
-    val map = remember(d, tick) { rideMap(d, tick) }
+    // The lines and stops (cutting a long street way to the ride) only when the ride itself changes, off the main
+    // thread; each second only the vehicles are worked out. Null only until the first is ready (no Map button yet). A
+    // new one replaces the last when done, so the map never goes away meanwhile (which would close and reopen it).
+    val geometry by androidx.compose.runtime.produceState<RideGeometry?>(null, d.legs, d.title, d.departure != null, d.paths, d.runs) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { rideGeometry(d) }
+    }
+    val map = remember(geometry, d, tick) { geometry?.let { rideMap(it, d, tick) } }
     val dialogShown = showMap && map != null
     // The one place the view model hears of the map: polling at the map's rate runs exactly while the dialog is in the
     // composition (not merely wanted, with no map to show), so leaving it any way (back, sheet closed, activity recreated) ends it.

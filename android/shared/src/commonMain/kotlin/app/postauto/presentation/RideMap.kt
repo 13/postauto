@@ -135,15 +135,44 @@ private fun StopTime.point(): GeoPoint? = wgs84(lat, lon)?.let { (la, lo) -> Geo
 private fun List<Pair<Double, Double>>.points(): List<GeoPoint> = map { (la, lo) -> GeoPoint(la, lo) }
 
 /**
- * The ride's stops as lines and markers, plus the known vehicle positions; null when fewer than two places have a
- * position (then there is nothing to draw and the Map button is hidden). Stops without a position are skipped.
- * Uses the same stop lists as the sheet: the loaded stops, else the leg's own ends.
+ * The part of a ride's map that does not move: its [lines] and [stops], and per ride leg (index into
+ * [Details.legs]) the [measures] along its line (for placing and turning its vehicle). Worth computing once per
+ * change of the ride (legs, ways, runs), off the main thread: cutting a long street geometry to the ride is the
+ * costly part, while the map is redrawn every second ([rideMap]).
  */
-fun rideMap(d: Details, now: LocalDateTime = nowLocal()): RideMap? {
+data class RideGeometry(val lines: List<MapLine>, val stops: List<MapStop>, val measures: Map<Int, PathMeasure>) {
+    /** At least two distinct places: there is something to draw (else no map). */
+    internal val drawable: Boolean
+
+    /** The south-west and north-east corners around all [lines] and [stops] (empty when there are none). */
+    internal val extent: List<GeoPoint>
+
+    init {
+        val all = stops.map { it.point } + lines.flatMap { it.points }
+        drawable = all.distinct().size >= 2
+        extent = if (all.isEmpty()) emptyList() else listOf(
+            GeoPoint(all.minOf { it.lat }, all.minOf { it.lon }),
+            GeoPoint(all.maxOf { it.lat }, all.maxOf { it.lon }),
+        )
+    }
+}
+
+/**
+ * The ride's stops as lines and markers (see [rideGeometry]), plus the known vehicle positions; null when fewer than
+ * two places have a position (then there is nothing to draw and the Map button is hidden).
+ */
+fun rideMap(d: Details, now: LocalDateTime = nowLocal()): RideMap? = rideMap(rideGeometry(d), d, now)
+
+/**
+ * The ride's lines and stop markers. Stops without a position are skipped. Uses the same stop lists as the sheet:
+ * the loaded stops, else the leg's own ends. Depends on [Details.legs], [Details.title], [Details.departure] (whether
+ * there is one), [Details.paths] and [Details.runs] only.
+ */
+fun rideGeometry(d: Details): RideGeometry {
     val legs = d.shownLegs()
     val lines = ArrayList<MapLine>()
     val stops = ArrayList<MapStop>()
-    val vehicles = ArrayList<MapVehicle>()
+    val measures = HashMap<Int, PathMeasure>()
     legs.forEachIndexed { li, (leg, loaded) ->
         if (leg.mode == Mode.WALK) {
             val a = leg.from.point()
@@ -162,11 +191,11 @@ fun rideMap(d: Details, now: LocalDateTime = nowLocal()): RideMap? {
         // Along the streets where the run's way is known, cut to the ride: EFA's (fetched for the map, or with the
         // journey) when online, else the timetable's (GTFS shape, also offline); else straight from stop to stop.
         val way = (d.paths[li] ?: leg.path).points()
-        val run = d.runs[li]
         val line = ridePath(way, known, toEnd = d.departure != null)
-            ?: run?.let { ridePath(it.shape.points(), known, toEnd = d.departure != null) }
+            ?: d.runs[li]?.let { ridePath(it.shape.points(), known, toEnd = d.departure != null) }
             ?: known.takeIf { it.size >= 2 }
         line?.let { lines += MapLine(it, color, walk = false) }
+        line?.takeIf { it.size >= 2 }?.let { measures[li] = PathMeasure(it) }
         shown.forEachIndexed { i, st ->
             val p = points[i] ?: return@forEachIndexed
             val kind = when {
@@ -177,7 +206,25 @@ fun rideMap(d: Details, now: LocalDateTime = nowLocal()): RideMap? {
             }
             stops += MapStop(st.name, p, kind, color, li, i)
         }
+    }
+    return RideGeometry(lines, stops, measures)
+}
+
+/**
+ * The ride's map at [now] from its static part [g] (worked out from [d] by [rideGeometry]): only the vehicles, their
+ * ages and the others are worked out here, so this is cheap enough for every second the map is open.
+ */
+fun rideMap(g: RideGeometry, d: Details, now: LocalDateTime): RideMap? {
+    if (!g.drawable) return null
+    val legs = d.shownLegs()
+    val vehicles = ArrayList<MapVehicle>()
+    legs.forEachIndexed { li, (leg, loaded) ->
+        if (leg.mode == Mode.WALK) return@forEachIndexed
         val v = d.vehicles[li] ?: return@forEachIndexed
+        val shown = rideStops(leg, loaded)
+        val color = lineColorArgb(leg.line, leg.mode)
+        val points = shown.map { it.point() }
+        val run = d.runs[li]
         if (v.fromTimes) {
             // No GPS: where its live times put it now (moves on every second), along the run's way.
             val e = run?.let { estimatedVehicle(it, now) } ?: return@forEachIndexed
@@ -197,7 +244,7 @@ fun rideMap(d: Details, now: LocalDateTime = nowLocal()): RideMap? {
         val at = if (gps == null && standing) stopIndex?.let { points[it] } else null
         val pos = gps ?: at ?: return@forEachIndexed
         val age = ageSeconds(v.state.at, v.state.feedAt, d.polledAt, now)
-        val measure = line?.takeIf { it.size >= 2 }?.let(::PathMeasure)
+        val measure = g.measures[li]
         // Driving to a stop of the ride; before the ride's stops (map open), to the stop of its trip it drives to, as
         // worked out for the line's vehicles; else (still before the rider's stop) towards that first stop.
         val asLineVehicle = d.lineVehicles?.firstNotNullOfOrNull { l -> l.vehicles.firstOrNull { it.key == v.state.vehicleKey } }
@@ -218,10 +265,8 @@ fun rideMap(d: Details, now: LocalDateTime = nowLocal()): RideMap? {
             towards = stopIndex?.let { shown[it].name } ?: asLineVehicle?.stop?.name ?: v.state.name, atStop = standing, stopIndex = stopIndex,
         )
     }
-    val all = stops.map { it.point } + lines.flatMap { it.points }
-    if (all.distinct().size < 2) return null
     val lv = d.lineVehicles.orEmpty()
-    return RideMap(lines, stops, vehicles, bounds(all + vehicles.map { it.point }), otherVehicles(lv, d.moved, d.polledAt, now), lineCounts(lv),
+    return RideMap(g.lines, g.stops, vehicles, bounds(g.extent + vehicles.map { it.point }), otherVehicles(lv, d.moved, d.polledAt, now), lineCounts(lv),
         d.polledAt?.let { between(it, now).inWholeSeconds.coerceAtLeast(0) },
     )
 }

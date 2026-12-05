@@ -161,4 +161,36 @@ class RideMapTest {
         assertTrue(plain.others.isEmpty())
         assertTrue(plain.lineCounts.isEmpty())
     }
+
+    // ---------------------------------------------------------------- static geometry once, the moving part per tick
+
+    @Test fun splitGeometryEqualsFullRebuild() {
+        val home = stop(null, "Home", t(6, 50), 46.49, 11.29)
+        val walk = Leg(null, Mode.WALK, "", home, a)
+        // A walk and a ride along its way, the bus reported between A and C (moved on between reports), others around.
+        val lines = listOf(LineVehicles("201", Mode.BUS, listOf(lv("v:1", 46.51, "D", 20, own = true), lv("v:2", 46.90, "A", 20))))
+        val walking = connection(
+            walk to emptyList(), ride.copy(path = way) to listOf(a, c, d),
+            vehicles = mapOf(1 to vehicle(VehicleStatus.IN_TRANSIT_TO, "it:1:3", 3, 46.50, 11.33)),
+        ).copy(lineVehicles = lines, polledAt = t(7, 6), moved = mapOf("v:2" to 90.0))
+        // A departure along the way fetched for the map, its bus standing at C.
+        val dep = Departure(t(7, 0), null, "201", Mode.BUS, "D", stationId = "it:1:1")
+        val departure = Details(
+            ride, dep, listOf(ride to listOf(a, c, d)), loading = false,
+            vehicles = mapOf(0 to vehicle(VehicleStatus.STOPPED_AT, "it:1:3", 3)), paths = mapOf(0 to way),
+        )
+        // No GPS: the bus placed by the run's live times along its shape.
+        val live = listOf(a.copy(depEstimated = t(7, 1)), c.copy(arrEstimated = t(7, 11)), d.copy(arrEstimated = t(7, 16)))
+        val timed = connection(ride to live, vehicles = mapOf(0 to VehicleView(VehicleState("it:1:1", 1, "A", VehicleStatus.IN_TRANSIT_TO, t(7, 2), t(7, 2)), 0, fromTimes = true)))
+            .copy(runs = mapOf(0 to RideRun(live, way)))
+        val times = listOf(t(7, 6), t(7, 6).plusSeconds(10), t(7, 6).plusSeconds(45), t(7, 9), t(7, 14))
+        for (d in listOf(walking, departure, timed)) {
+            val g = rideGeometry(d)
+            assertEquals(1, rideMap(g, d, times[0])!!.vehicles.size)
+            for (now in times) assertEquals(rideMap(d, now), rideMap(g, d, now), "at $now")
+        }
+        // The moving part really moves: the estimated bus is elsewhere ten seconds on.
+        val g = rideGeometry(walking)
+        assertTrue(rideMap(g, walking, times[0])!!.vehicles.single().point != rideMap(g, walking, times[1])!!.vehicles.single().point)
+    }
 }
