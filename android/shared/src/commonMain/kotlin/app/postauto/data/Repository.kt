@@ -13,6 +13,7 @@ import app.postauto.core.Station
 import app.postauto.core.StationIndex
 import app.postauto.core.StopTime
 import app.postauto.core.nowLocal
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -36,6 +37,7 @@ import kotlin.jvm.JvmName
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 /** Planned start of a ride's trip from (offline ref, station, line, mode, planned departure there); null when unknown. */
@@ -83,6 +85,8 @@ class Repository(
     val alertStore: AlertStore = AlertStore(platform.dataDir, FileSystem.SYSTEM, realtime),
     /** "de" or "it": language of stop names (a user setting); by default follows the UI language. */
     private val nameLanguage: () -> String = { if (platform.language() == "it") "it" else "de" },
+    /** Measures the pause before a failed index rebuild is tried again (a test advances it). */
+    private val rebuildClock: TimeSource = TimeSource.Monotonic,
 ) {
 
     private val efa get() = EfaClient(http, language = if (italian()) "it" else "de")
@@ -92,6 +96,10 @@ class Repository(
     /** Language the current index was built for; the bundled names are read Italian-first for an Italian UI. */
     @kotlin.concurrent.Volatile
     private var indexItalian = italian()
+
+    /** The language whose index rebuild last failed, and when: not tried again for [REBUILD_RETRY_MS]. */
+    @kotlin.concurrent.Volatile
+    private var failedRebuild: Pair<Boolean, TimeMark>? = null
 
     private fun bundled(italianFirst: Boolean): List<Station> =
         StationIndex.readTsv(platform.bundledStations(), italianFirst)
@@ -133,16 +141,20 @@ class Repository(
 
     /** The phone language or the stop-name setting changed while the app was running: rebuild names in the new language. */
     private fun ensureLanguage() {
-        if (indexItalian != italian()) {
-            // Callers are UI coroutines without a handler: a failed rebuild (unreadable names, a broken timetable)
-            // keeps the old index, whose names are in the old language, and is tried again on the next call.
-            try {
-                if (store.read { rebuildIndex(it) } == null) rebuildIndex(null)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w("index", "rebuild for the new name language failed, keeping the old index: ${e::class.simpleName}: ${e.message}")
-            }
+        val lang = italian()
+        if (indexItalian == lang) return
+        // A persistent failure (a corrupt database) must not cost a rebuild and a log line on every keystroke.
+        failedRebuild?.let { (failedLang, at) -> if (failedLang == lang && at.elapsedNow().inWholeMilliseconds < REBUILD_RETRY_MS) return }
+        // Callers are UI coroutines without a handler: a failed rebuild (unreadable names, a broken timetable)
+        // keeps the old index, whose names are in the old language, and is tried again after a minute.
+        try {
+            if (store.read { rebuildIndex(it) } == null) rebuildIndex(null)
+            failedRebuild = null
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failedRebuild = lang to rebuildClock.markNow()
+            Log.w("index", "rebuild for the new name language failed, keeping the old index: ${e::class.simpleName}: ${e.message}")
         }
     }
 
@@ -170,7 +182,7 @@ class Repository(
         val call = liveScope.async { efa.places(q.trim()) }
         return try {
             withTimeoutOrNull(PLACES_DEADLINE_MS) { call.await() }.orEmpty()
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w("efa", "places search failed: ${e::class.simpleName}: ${e.message}")
@@ -240,7 +252,7 @@ class Repository(
                 }.orEmpty()
                 copy(notices = notices)
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w("alerts", "notices failed: ${e.message}")
@@ -261,7 +273,7 @@ class Repository(
         val call = liveScope.async { ensureLanguage(); block() }
         try {
             return withTimeoutOrNull(LIVE_DEADLINE_MS) { call.await() } ?: throw IOException("live data timed out")
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w("efa", "live request failed: ${e::class.simpleName}: ${e.message}")
@@ -317,7 +329,7 @@ class Repository(
     private fun <T> withTripAccess(items: List<T>, fill: (OfflineTimetable, T) -> T): List<T> =
         try {
             store.read { tt -> if (tt.hasTripAccess) items.map { fill(tt, it) } else items } ?: items
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             log("live: trip access failed (${e.message})")
@@ -361,7 +373,7 @@ class Repository(
                 }
                 board.items.map { mark(rules, start, it) }
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             log("strike: trip starts failed (${e.message})")
@@ -388,6 +400,7 @@ class Repository(
     }
 
     private companion object {
+        const val REBUILD_RETRY_MS = 60_000L
         const val LIVE_DEADLINE_MS = 10_000L
         const val PLACES_DEADLINE_MS = 4_000L
         const val TRIP_UPDATES_DEADLINE_MS = 12_000L
@@ -409,7 +422,7 @@ class Repository(
     private suspend fun <T> liveElseOffline(live: suspend () -> Board<T>, offline: suspend () -> Board<T>): Board<T> =
         try {
             live()
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             offline()
@@ -456,7 +469,7 @@ class Repository(
         if (!isOnline()) return null
         return try {
             withTimeoutOrNull(LIVE_DEADLINE_MS) { efa.tripPath(line, trip, stop, d.planned) }?.takeIf { it.size >= 2 }
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w("map", "trip path failed: ${e::class.simpleName}: ${e.message}")
@@ -496,7 +509,7 @@ class Repository(
                 }.toMap()
             }.orEmpty()
         }
-    } catch (e: kotlinx.coroutines.CancellationException) {
+    } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         Log.w("map", "ride runs failed: ${e::class.simpleName}: ${e.message}")
@@ -536,7 +549,7 @@ class Repository(
             withContext(IO) {
                 store.read { tt -> routeIds.mapNotNull { id -> tt.routeShortByGid(id)?.let { id to it } }.toMap() }.orEmpty()
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w("alerts", "route names failed: ${e.message}")
@@ -575,7 +588,7 @@ class Repository(
         val call = liveScope.async { block() }
         return try {
             withTimeoutOrNull(deadlineMs) { call.await() } ?: run { Log.w("realtime", "$what timed out"); null }
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w("realtime", "$what failed: ${e::class.simpleName}: ${e.message}")
@@ -621,7 +634,7 @@ class Repository(
             val feed = vehicles(maxAge) ?: return null
             val v = vehicleOn(r.key, stations, feed, shifted) ?: return null
             return VehicleView(v, stopsAway(r.ref.fromSeq, v, stations))
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w("realtime", "vehicle lookup failed: ${e::class.simpleName}: ${e.message}")
@@ -646,7 +659,7 @@ class Repository(
                     }
             }.orEmpty()
         }
-    } catch (e: kotlinx.coroutines.CancellationException) {
+    } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
         Log.w("realtime", "line routes failed: ${e::class.simpleName}: ${e.message}")
@@ -677,7 +690,7 @@ class Repository(
             val withGps = lines.map { lineVehicles(it, feed, destinations, own, stops, trips) }
             val estimated = estimatedLineVehicles(lines, feed, own, withGps)
             return withGps.mapIndexed { i, l -> l.copy(vehicles = l.vehicles + estimated[i]) }
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w("realtime", "line vehicles failed: ${e::class.simpleName}: ${e.message}")
@@ -914,7 +927,7 @@ class Repository(
                     }
                 } ?: b
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w("realtime", "backup delays failed: ${e::class.simpleName}: ${e.message}")

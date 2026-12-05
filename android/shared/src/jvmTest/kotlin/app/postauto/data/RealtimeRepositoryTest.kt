@@ -57,6 +57,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.test.fail
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 /** Repository wiring of the GTFS-RT feeds: stored alerts, bus position and backup delays. */
@@ -74,7 +75,9 @@ class RealtimeRepositoryTest {
         override fun isOnline() = online
         /** Set to make the name list fail to read, as a rebuild of the index would on a damaged file. */
         var bundledFails = false
+        val bundledOpened = AtomicInteger()
         override fun bundledStations(): BufferedSource {
+            bundledOpened.incrementAndGet()
             if (bundledFails) throw IllegalStateException("names unreadable")
             return Buffer()
         }
@@ -160,6 +163,28 @@ class RealtimeRepositoryTest {
         assertEquals(before, repo.search("E"))
         repo.refreshNames() // must not throw either
         assertEquals(before, repo.search("E"))
+    }
+
+    @Test fun failedRebuildIsNotRetriedOnEveryCall() = runBlocking {
+        val clock = kotlin.time.TestTimeSource()
+        val again = Repository(
+            platform, TimetableStore(platform.dataDir, platform.cacheDir, platform.settings("timetable_store"), http = http), http,
+            rebuildClock = clock,
+        )
+        again.init()
+        val before = again.search("E")
+        assertTrue(before.isNotEmpty())
+        platform.bundledFails = true
+        platform.lang = "it"
+        val opened = platform.bundledOpened.get()
+        repeat(5) { assertEquals(before, again.search("E")) }
+        assertEquals(opened + 1, platform.bundledOpened.get())
+        clock += 59.seconds
+        again.refreshNames()
+        assertEquals(opened + 1, platform.bundledOpened.get())
+        clock += 2.seconds
+        assertEquals(before, again.search("E"))
+        assertEquals(opened + 2, platform.bundledOpened.get())
     }
 
     @Test fun stationDoesNotWaitForStoreLock() {
