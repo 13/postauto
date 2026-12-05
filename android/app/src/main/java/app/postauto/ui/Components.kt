@@ -38,6 +38,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.remember
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -254,6 +259,42 @@ fun DepartureRow(
             }
         }
         RowClock(cd, gone, d.cancelled)
+    }
+}
+
+/**
+ * "From → To" on one line when it fits; otherwise "From" and "→ To" on two lines, so the break falls between the two
+ * names, never inside one. A name too long for a line by itself takes up to [maxLinesPerName] lines, then ellipsis.
+ * Without [to], just [from].
+ */
+@Composable
+fun FromToText(
+    from: String,
+    to: String?,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    maxLinesPerName: Int = 2,
+) {
+    if (to == null) {
+        Text(from, modifier, color = color, style = style, maxLines = maxLinesPerName, overflow = TextOverflow.Ellipsis)
+        return
+    }
+    val oneLine = "$from → $to"
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        val max = constraints.maxWidth
+        val fits = remember(oneLine, style, max, measurer) {
+            max == Constraints.Infinity || measurer.measure(oneLine, style, softWrap = false, maxLines = 1).size.width <= max
+        }
+        if (fits) {
+            Text(oneLine, color = color, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } else {
+            Column {
+                Text(from, color = color, style = style, maxLines = maxLinesPerName, overflow = TextOverflow.Ellipsis)
+                Text("→\u00A0$to", color = color, style = style, maxLines = maxLinesPerName, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 

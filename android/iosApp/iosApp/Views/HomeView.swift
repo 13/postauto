@@ -145,7 +145,7 @@ struct HomeView: View {
         Section {
             ForEach(model.favorites, id: \.key) { f in
                 Button { model.vm.openFavorite(f: f) } label: {
-                    Label(f.from.name + (f.to.map { " → " + $0.name } ?? ""), systemImage: "star.fill")
+                    Label { FromToText(from: f.from.name, to: f.to?.name) } icon: { Image(systemName: "star.fill") }
                 }
                 .foregroundStyle(.primary)
             }

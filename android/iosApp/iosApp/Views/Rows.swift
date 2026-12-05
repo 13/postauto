@@ -170,6 +170,27 @@ struct DepartureRow: View {
     }
 }
 
+/// "From → To" on one line when it fits; otherwise "From" and "→ To" on two lines, so the break falls between the two
+/// names, never inside one (as on Android). A name too long for a line by itself takes up to two lines.
+struct FromToText: View {
+    let from: String
+    let to: String?
+
+    var body: some View {
+        if let to {
+            ViewThatFits(in: .horizontal) {
+                Text(from + " → " + to).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(from).lineLimit(2)
+                    Text("→\u{00A0}" + to).lineLimit(2)
+                }
+            }
+        } else {
+            Text(from).lineLimit(2)
+        }
+    }
+}
+
 /// A board's day header ("Yesterday, Fri, Dec 4", "Today") above the first row of each day when rows span days.
 struct DayHeader: View {
     let label: String

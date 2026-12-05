@@ -219,7 +219,8 @@ struct DetailsSheet: View {
                         Text("→").font(.title3)
                         if let t = summary.arrives { TimeColumn(planned: t, estimated: model.live ? summary.arrivesLive : nil, cancelled: false) }
                     }
-                    Text(summary.from + " →\u{00A0}" + summary.to).font(.subheadline).lineLimit(2)
+                    // One line when it fits, else from and "→ to" on a line each (never broken inside a name).
+                    FromToText(from: summary.from, to: summary.to).font(.subheadline)
                     Text(
                         [summary.duration.map { $0.hours == 0 ? L("minutes_short", $0.minutes) : L("hours_minutes", $0.hours, String(format: "%02lld", $0.minutes)) },
                          Texts.transfers(Int32(summary.changes))].compactMap { $0 }.joined(separator: " · ")

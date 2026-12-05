@@ -405,13 +405,8 @@ private fun SummaryHeader(s: RideSummary, live: Boolean, actions: @Composable ()
                 Text(" → ", style = MaterialTheme.typography.titleLarge)
                 s.arrives?.let { TimeWithDelay(it, if (live) s.arrivesLive else null, cancelled = false, big = true) }
             }
-            // Two lines when it does not fit in one; the arrow stays with the destination.
-            Text(
-                s.from + " →\u00A0" + s.to,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // One line when it fits, else from and "→ to" on a line each (never broken inside a name).
+            FromToText(s.from, s.to, MaterialTheme.typography.bodyMedium)
             val parts = listOfNotNull(
                 s.duration?.let { durationText(it) },
                 if (s.changes == 0) stringResource(R.string.direct) else pluralStringResource(R.plurals.transfers, s.changes, s.changes),

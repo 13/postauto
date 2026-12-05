@@ -589,7 +589,7 @@ private fun EditFavoritesDialog(
                 itemsIndexed(favorites, key = { _, f -> f.key }) { i, f ->
                     val name = f.from.name + (f.to?.let { " → " + it.name } ?: "")
                     Row(Modifier.fillMaxWidth().animateItem(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+                        FromToText(f.from.name, f.to?.name, MaterialTheme.typography.bodyLarge, Modifier.weight(1f))
                         IconButton(onClick = { onMove(i, i - 1) }, enabled = i > 0) {
                             Icon(Icons.Default.KeyboardArrowUp, stringResource(R.string.move_up, name))
                         }
