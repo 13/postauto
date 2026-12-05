@@ -265,19 +265,23 @@ class DeparturesWidget : GlanceAppWidget() {
          * Loads fresh data (once per distinct target) for these widgets. They show a spinner meanwhile; if nothing
          * can be loaded they keep their old rows and say the update failed.
          */
-        suspend fun refresh(context: Context, ids: Collection<GlanceId>) = refresher(context).refresh(ids)
+        suspend fun refresh(context: Context, ids: Collection<GlanceId>) = sharedRefresher(context).refresh(ids)
 
-        private var refresher: WidgetRefresher<GlanceId>? = null
+        private var sharedRefresher: WidgetRefresher<GlanceId>? = null
 
         /** One per process, so all refreshes (taps, worker, ticker) take turns. */
         @Synchronized
-        private fun refresher(context: Context): WidgetRefresher<GlanceId> = refresher ?: context.applicationContext.let { context -> WidgetRefresher<GlanceId>(
-            state = { getAppWidgetState(context, PreferencesGlanceStateDefinition, it) },
-            resolve = { WidgetState.resolve(context, it) },
-            load = { load(context, it) },
-            edit = { id, block -> edit(context, id, block) },
-            done = { WidgetTicker.schedule(context) },
-        ) }.also { refresher = it }
+        private fun sharedRefresher(context: Context): WidgetRefresher<GlanceId> {
+            sharedRefresher?.let { return it }
+            val app = context.applicationContext
+            return WidgetRefresher<GlanceId>(
+                state = { getAppWidgetState(app, PreferencesGlanceStateDefinition, it) },
+                resolve = { WidgetState.resolve(app, it) },
+                load = { load(app, it) },
+                edit = { id, block -> edit(app, id, block) },
+                done = { WidgetTicker.schedule(app) },
+            ).also { sharedRefresher = it }
+        }
 
         /** Redraws every widget without loading (departed buses drop off); fetches more for those running low. */
         suspend fun redrawAll(context: Context) {

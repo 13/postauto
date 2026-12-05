@@ -9,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 
 class DeparturesWidgetRefreshTest {
@@ -40,7 +41,7 @@ class DeparturesWidgetRefreshTest {
         val first = async { f.refresher.refresh(listOf(1)) } // slow load for filter A
         while (f.loads.isEmpty()) kotlinx.coroutines.yield()
         f.current = ab // the user taps another chip
-        val second = async { f.refresher.refresh(listOf(1)) } // returns at once
+        val second = async { f.refresher.refresh(listOf(1)) } // queued behind A's slow load
         kotlinx.coroutines.yield()
         gateA.complete(Unit)
         first.await(); second.await()
@@ -69,5 +70,60 @@ class DeparturesWidgetRefreshTest {
         assertEquals(false, WidgetState.loading(f.prefs))
         // No backlog: the superseded middle tap (B) is never loaded.
         assertEquals(listOf(a.dataKey, a.dataKey), f.loads)
+    }
+
+    @Test
+    fun cancelledNewerRequestDoesNotDropOlderOne() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val f = Fixture(a, mapOf(a.dataKey to gate))
+        val first = async { f.refresher.refresh(listOf(1)) } // A, running
+        while (f.loads.isEmpty()) kotlinx.coroutines.yield()
+        f.current = b
+        val second = async { f.refresher.refresh(listOf(1)) } // B, queued
+        kotlinx.coroutines.yield()
+        f.current = ab
+        val third = async { f.refresher.refresh(listOf(1)) } // C, queued, then cancelled
+        kotlinx.coroutines.yield()
+        third.cancel()
+        f.current = b
+        gate.complete(Unit)
+        first.await(); second.await()
+        assertEquals(listOf(a.dataKey, b.dataKey), f.loads)
+        assertEquals(b.dataKey, WidgetState.data(f.prefs, f.current)?.targetKey)
+    }
+
+    @Test
+    fun failingLoadDoesNotBlockNextRefresh() = runBlocking {
+        var fail = true
+        val prefs = mutablePreferencesOf()
+        val r = WidgetRefresher<Int>(
+            state = { prefs },
+            resolve = { a },
+            load = { t ->
+                if (fail) error("boom")
+                WidgetData(t.dataKey, emptyList(), Source.LIVE, LocalDateTime(2026, 12, 5, 10, 0))
+            },
+            edit = { _, block -> block(prefs) },
+            done = {},
+        )
+        assertFailsWith<IllegalStateException> { r.refresh(listOf(1)) }
+        fail = false
+        r.refresh(listOf(1)) // lock released, no leftover ticket
+        assertEquals(a.dataKey, WidgetState.data(prefs, a)?.targetKey)
+    }
+
+    @Test
+    fun refreshOfOtherWidgetIsNotDropped() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val f = Fixture(a, mapOf(a.dataKey to gate))
+        val running = async { f.refresher.refresh(listOf(0)) }
+        while (f.loads.isEmpty()) kotlinx.coroutines.yield()
+        val one = async { f.refresher.refresh(listOf(1)) } // queued, widget 1
+        kotlinx.coroutines.yield()
+        val two = async { f.refresher.refresh(listOf(2)) } // queued, widget 2: not a newer request for widget 1
+        kotlinx.coroutines.yield()
+        gate.complete(Unit)
+        running.await(); one.await(); two.await()
+        assertEquals(3, f.loads.size)
     }
 }

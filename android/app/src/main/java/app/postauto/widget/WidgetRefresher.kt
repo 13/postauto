@@ -15,7 +15,7 @@ import kotlinx.coroutines.sync.withLock
  * Every tap on a line chip starts a refresh. Run side by side, an older one that finishes last would store rows
  * for a filter the widget no longer shows, and the widget would stay blank. So refreshes take turns, and each
  * resolves the target only once it has its turn (the newest filter). A request that was overtaken by a newer one
- * for the same widget is dropped instead of queued: the newer one loads the same current target anyway, so
+ * that is still waiting for the same widget is dropped instead of queued: the newer one loads the same current target anyway, so
  * tapping chips quickly never builds up a backlog of 20 s loads. A running load that turns out stale is still
  * discarded when it ends, see [WidgetState.setResult].
  */
@@ -29,17 +29,24 @@ internal class WidgetRefresher<I : Any>(
     private val mutex = Mutex()
     private val lock = Any()
     private var counter = 0L
-    private val newest = HashMap<I, Long>()
+
+    /** Tickets of the requests that are queued or running, per widget; a request removes its own when it ends, however it ends. */
+    private val live = HashMap<I, MutableSet<Long>>()
 
     suspend fun refresh(ids: Collection<I>) {
         if (ids.isEmpty()) return
-        val ticket = synchronized(lock) { ++counter; ids.forEach { newest[it] = counter }; counter }
-        mutex.withLock {
-            val mine = ids.filter { synchronized(lock) { newest[it] == ticket } }
-            if (mine.isEmpty()) return // every widget has a newer request waiting
-            run(mine)
+        val ticket = synchronized(lock) { ++counter; ids.forEach { live.getOrPut(it) { HashSet() }.add(counter) }; counter }
+        try {
+            mutex.withLock {
+                // Dropped only in favour of a newer request that is still alive; one that was cancelled has left [live].
+                val mine = ids.filter { id -> synchronized(lock) { live[id].orEmpty().none { it > ticket } } }
+                if (mine.isNotEmpty()) run(mine)
+            }
+        } finally {
+            synchronized(lock) {
+                ids.forEach { id -> live[id]?.let { it.remove(ticket); if (it.isEmpty()) live.remove(id) } }
+            }
         }
-        synchronized(lock) { ids.forEach { if (newest[it] == ticket) newest.remove(it) } }
         done()
     }
 
