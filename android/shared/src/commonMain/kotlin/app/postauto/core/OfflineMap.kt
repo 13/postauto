@@ -250,6 +250,17 @@ data class OfflineMapState(
     fun deleted(): OfflineMapState = OfflineMapState()
 }
 
+/** Space kept free beyond the download itself, so the system and other apps never run out of storage because of us. */
+private const val OFFLINE_MAP_RESERVE_BYTES = 200_000_000L
+
+/**
+ * [OfflineMapError.STORAGE] when [usableBytes] cannot hold the download plus a reserve, else null. An [updating] map
+ * (a region exists and a newer one is fetched) needs twice the estimate: the old region stays until the new one is
+ * complete. Without this check MapLibre fills the disk to 0 and the failure looks like a server error.
+ */
+fun offlineMapSpaceError(usableBytes: Long, estimateBytes: Long, updating: Boolean): OfflineMapError? =
+    if (usableBytes < estimateBytes * (if (updating) 2 else 1) + OFFLINE_MAP_RESERVE_BYTES) OfflineMapError.STORAGE else null
+
 /** A MapLibre error reason ("REASON_CONNECTION", …) as shown to the user; [message] helps to spot a full disk. */
 fun offlineMapError(reason: String, message: String?): OfflineMapError = when {
     message != null && (message.contains("SQLITE_FULL", true) || message.contains("No space", true) || message.contains("disk is full", true)) ->

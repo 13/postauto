@@ -166,4 +166,13 @@ class OfflineMapTest {
         assertEquals(OfflineMapError.STORAGE, offlineMapError("REASON_OTHER", "database or disk is full (SQLITE_FULL)"))
         assertEquals(OfflineMapError.OTHER, offlineMapError("REASON_OTHER", "boom"))
     }
+
+    @Test
+    fun refusesDownloadWithoutSpace() {
+        val e = OfflineMapArea.estimatedBytes
+        assertEquals(OfflineMapError.STORAGE, offlineMapSpaceError(80_000_000, e, false))
+        assertNull(offlineMapSpaceError(500_000_000, e, false))
+        // An update holds the old and the new region at once.
+        assertEquals(OfflineMapError.STORAGE, offlineMapSpaceError(300_000_000, e, true))
+    }
 }

@@ -15,6 +15,7 @@ import app.postauto.core.OfflineMapState
 import app.postauto.core.PinnedStyle
 import app.postauto.core.fetchPinnedStyle
 import app.postauto.core.offlineMapError
+import app.postauto.core.offlineMapSpaceError
 import app.postauto.core.sharedHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -110,11 +111,17 @@ object OfflineMaps {
     suspend fun download(context: Context, onProgress: (OfflineMapProgress) -> Unit) {
         // This build's style and TileJSON: decide the tile version before MapLibre does.
         val pinned = withContext(Dispatchers.IO) { fetchPinnedStyle(sharedHttpClient) }
+        var updating = false
         val region = withContext(Dispatchers.Main) {
             lock.withLock {
                 val mgr = manager(context)
                 val ours = ours(mgr)
                 var pending = ours.firstOrNull { it.second.completedAt == null }
+                // Check the disk before MapLibre starts writing: it would fill it up to 0 (an update holds two regions).
+                updating = ours.any { it.second.completedAt != null }
+                if (offlineMapSpaceError(context.filesDir.usableSpace, OfflineMapArea.estimatedBytes, updating) != null) {
+                    throw NotEnoughSpaceException()
+                }
                 // Tiles of an older build than the style names now: start again.
                 if (pending != null && pending.second.version != pinned.version) {
                     pending.first.remove()
@@ -140,7 +147,7 @@ object OfflineMaps {
             }
         }
         val done = try {
-            withContext(Dispatchers.Main) { region.awaitComplete(onProgress) }
+            withContext(Dispatchers.Main) { region.awaitComplete(context, updating, onProgress) }
         } finally {
             withContext(NonCancellable + Dispatchers.Main) {
                 region.setObserver(null)
@@ -287,16 +294,21 @@ object OfflineMaps {
 
     /**
      * Activates the download and suspends until it is complete. MapLibre retries failed requests itself; a
-     * download that makes no progress for [STALL_MS] fails with [StalledException] (the worker retries later).
+     * download that makes no progress for [STALL_MS] fails with [StalledException] (the worker retries later), or,
+     * when the disk has no room left for it (MapLibre stalls on a full disk), with [NotEnoughSpaceException].
      */
-    private suspend fun OfflineRegion.awaitComplete(onProgress: (OfflineMapProgress) -> Unit): OfflineRegionStatus = coroutineScope {
+    private suspend fun OfflineRegion.awaitComplete(context: Context, updating: Boolean, onProgress: (OfflineMapProgress) -> Unit): OfflineRegionStatus = coroutineScope {
         var lastChange = System.currentTimeMillis()
         var lastCount = -1L
         val watchdog = launch {
             while (true) {
                 delay(30_000)
                 if (System.currentTimeMillis() - lastChange > STALL_MS) {
-                    throw StalledException()
+                    throw if (offlineMapSpaceError(context.filesDir.usableSpace, OfflineMapArea.estimatedBytes, updating) != null) {
+                        NotEnoughSpaceException()
+                    } else {
+                        StalledException()
+                    }
                 }
             }
         }
@@ -332,6 +344,9 @@ object OfflineMaps {
 
     private const val STALL_MS = 5 * 60_000L
 }
+
+/** Too little free storage for the download (or the disk filled up while it ran): retrying cannot help. */
+class NotEnoughSpaceException : IOException("not enough free storage for the offline map")
 
 /** No progress for minutes although the network is up: the server or MapLibre is stuck; try again later. */
 class StalledException : IOException("offline map download stalled")
