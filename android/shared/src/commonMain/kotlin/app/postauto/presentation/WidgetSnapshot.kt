@@ -18,9 +18,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
 /**
- * What the iOS home-screen widget shows: the next departures (or connections) of the first favourite. The app writes
- * it as JSON into the App Group container; the widget extension does not link this framework and decodes the JSON
- * with Codable (`iosApp/Widgets/Snapshot.swift` — keep the field names in step). Times are seconds since 1970.
+ * What one iOS widget shows: the next departures (or connections) of a favourite. The app writes them as JSON into the
+ * App Group container ([WidgetBundle]); the widget extension does not link this framework and decodes the JSON with
+ * Codable (`iosApp/Widgets/Snapshot.swift` — keep the field names in step). Times are seconds since 1970.
  */
 data class WidgetSnapshot(
     /** "From → To", or the stop; null when there is nothing to show yet (no favourite, no search). */
@@ -31,13 +31,20 @@ data class WidgetSnapshot(
     /** When backup delays applied to an offline timetable were published; null if none were. */
     val delaysAt: LocalDateTime?,
     val rows: List<SnapshotRow>,
+    /** The board's stops (tapping the widget opens it); null with nothing to show. */
+    val fromId: String? = null,
+    val toId: String? = null,
 ) {
-    fun json(zone: TimeZone = ZONE): String {
+    fun json(zone: TimeZone = ZONE): String = jsonObject(zone).toString()
+
+    fun jsonObject(zone: TimeZone = ZONE): JsonObject {
         fun time(t: LocalDateTime?): JsonElement = t?.let { JsonPrimitive(it.toInstant(zone).epochSeconds) } ?: JsonNull
         return JsonObject(
             mapOf(
                 "version" to JsonPrimitive(VERSION),
                 "title" to (title?.let { JsonPrimitive(it) } ?: JsonNull),
+                "fromId" to (fromId?.let { JsonPrimitive(it) } ?: JsonNull),
+                "toId" to (toId?.let { JsonPrimitive(it) } ?: JsonNull),
                 "live" to JsonPrimitive(source == Source.LIVE),
                 "fetchedAt" to time(fetchedAt),
                 "delaysAt" to time(delaysAt),
@@ -58,12 +65,12 @@ data class WidgetSnapshot(
                     },
                 ),
             ),
-        ).toString()
+        )
     }
 
     companion object {
-        /** Bumped when a field changes meaning; the widget ignores a snapshot of another version. */
-        const val VERSION = 1
+        /** Bumped when a field changes meaning; the widget ignores data of another version. */
+        const val VERSION = 2
 
         /** Rows kept: the widget shows at most four, the rest keep it going while the app is not opened. */
         const val ROWS = 8
@@ -130,5 +137,28 @@ fun widgetSnapshot(
     }
     // Like the Android widget: a row stays until a minute after it actually leaves.
     val upcoming = rows.filter { now < it.effective.plusMinutes(1) }.take(WidgetSnapshot.ROWS)
-    return WidgetSnapshot(f.widgetTitle(), source, fetchedAt, delaysAt, upcoming)
+    return WidgetSnapshot(f.widgetTitle(), source, fetchedAt, delaysAt, upcoming, f.from.id, f.to?.id)
+}
+
+/**
+ * Everything the iOS widgets read, one file: [auto] for widgets left on "Automatic" ([widgetFavorite]), [snapshots]
+ * of the favourites widgets are set to (by [Favorite.key]), and [favorites], the choices in a widget's settings.
+ */
+data class WidgetBundle(
+    val auto: WidgetSnapshot,
+    val snapshots: Map<String, WidgetSnapshot>,
+    val favorites: List<Favorite>,
+) {
+    fun json(zone: TimeZone = ZONE): String = JsonObject(
+        mapOf(
+            "version" to JsonPrimitive(WidgetSnapshot.VERSION),
+            "auto" to auto.jsonObject(zone),
+            "snapshots" to JsonObject(snapshots.mapValues { it.value.jsonObject(zone) }),
+            "favorites" to JsonArray(
+                favorites.filter { it.fitsWidget }.map {
+                    JsonObject(mapOf("key" to JsonPrimitive(it.key), "title" to JsonPrimitive(it.widgetTitle())))
+                },
+            ),
+        ),
+    ).toString()
 }

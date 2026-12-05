@@ -506,6 +506,21 @@ class MainViewModel(
         return true
     }
 
+    /**
+     * A board handed over by a widget, a notification or a link. The ids are untrusted: a saved favourite with them
+     * opens (places included), else stops are looked up once the index is ready; an unknown From opens nothing.
+     */
+    fun openBoardByIds(fromId: String, toId: String?) {
+        if (openFavoriteByIds(fromId, toId)) return
+        viewModelScope.launch {
+            repo.awaitReady()
+            val from = repo.station(fromId) ?: return@launch
+            hideDetails()
+            _screen.value = Screen.Home
+            openFavorite(Favorite(from, toId?.let(repo::station)))
+        }
+    }
+
     /** The widget shows the first favourite (or the last search), so it follows these changes. */
     private fun refreshWidgets() = actions.favoritesChanged()
 

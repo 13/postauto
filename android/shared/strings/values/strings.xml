@@ -245,6 +245,8 @@
     <string name="send_debug_log_body">Recent app events for a bug report: versions and errors, never your stops, favorites or location.</string>
     <!-- iOS widget and Live Activity -->
     <string name="ios_widget_open_app" tools:ignore="UnusedResources">Open postauto to update</string>
+    <string name="ios_widget_favorite" tools:ignore="UnusedResources">Favorite</string>
+    <string name="ios_widget_description" tools:ignore="UnusedResources">Next departures of a favorite. Automatic: your first favorite, or the last search</string>
     <string name="ride_departed" tools:ignore="UnusedResources">Departed</string>
     <!-- In-app update (Android, sideloaded APK only) -->
     <string name="updates">Updates</string>

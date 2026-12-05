@@ -3,7 +3,7 @@ import Foundation
 import Shared
 import WidgetKit
 
-/// The home-screen widget's data. Kotlin builds the snapshot (`IosApp.refreshWidget`, `WidgetSnapshot.kt`) and calls
+/// The widgets' data. Kotlin builds it (`IosApp.refreshWidget`, `WidgetBundle` in `WidgetSnapshot.kt`) and calls
 /// this through `IosApp.shared.widgetSink`; it only writes the JSON where the widget extension reads it.
 enum WidgetData {
     static func write(_ json: String) {
@@ -16,6 +16,23 @@ enum WidgetData {
             WidgetCenter.shared.reloadAllTimelines()
         } catch {
             Bridge.shared.logInfo(tag: "widget", message: "write failed")
+        }
+    }
+}
+
+/// Tells Kotlin which widgets are on the home and lock screens: whether there are any (background refreshes keep
+/// them current) and the favourites those set to one show (loaded besides the automatic choice).
+@MainActor
+enum WidgetConfigs {
+    static func report() {
+        WidgetCenter.shared.getCurrentConfigurations { result in
+            guard case .success(let widgets) = result else { return }
+            let keys = widgets.compactMap { $0.widgetConfigurationIntent(of: SelectFavoriteIntent.self)?.favorite?.id }
+            let shown = !widgets.isEmpty
+            Task { @MainActor in
+                IosApp.shared.setWidgets(shown: shown, favoriteKeys: keys)
+                BackgroundRefresh.sync()
+            }
         }
     }
 }
@@ -80,7 +97,8 @@ enum RideActivities {
             color: Int(ride.color),
             destination: ride.destination,
             stop: ride.stop,
-            planned: Date(timeIntervalSince1970: ride.planned)
+            planned: Date(timeIntervalSince1970: ride.planned),
+            stationId: ride.stationId
         )
     }
 

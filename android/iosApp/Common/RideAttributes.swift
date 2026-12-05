@@ -22,4 +22,7 @@ struct RideAttributes: ActivityAttributes {
     /// Where the ride starts.
     var stop: String
     var planned: Date
+    /// The stop the ride leaves from: tapping the activity opens its board. Optional, so an activity started by an
+    /// older build still decodes.
+    var stationId: String?
 }

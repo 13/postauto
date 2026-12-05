@@ -23,6 +23,9 @@ struct RideMapView: View {
     @State private var position: MapCameraPosition
     /// What is drawn: [map], taken over with an animation so the markers glide.
     @State private var shown: RideMap
+    /// [shown]'s lines as coordinates: converted only when the lines change, not with every second's new map (a
+    /// street geometry has thousands of points).
+    @State private var lineCoordinates: [[CLLocationCoordinate2D]]
     /// Lines whose other vehicles are switched off.
     @State private var hidden: Set<String> = []
     /// The tapped stop or vehicle (its card is open).
@@ -48,6 +51,11 @@ struct RideMapView: View {
         self.onDeparturesFrom = onDeparturesFrom
         _position = State(initialValue: .region(Self.region(map.bounds)))
         _shown = State(initialValue: map)
+        _lineCoordinates = State(initialValue: Self.coordinates(map.lines))
+    }
+
+    private static func coordinates(_ lines: [MapLine]) -> [[CLLocationCoordinate2D]] {
+        lines.map { $0.points.map(coordinate) }
     }
 
     var body: some View {
@@ -55,8 +63,9 @@ struct RideMapView: View {
         let card = Bridge.shared.mapCard(d: d, map: shown, hidden: hidden, selection: selection, notices: notices)
         let selectedKey = card?.key
         Map(position: $position) {
-            ForEach(Array(shown.lines.enumerated()), id: \.offset) { _, line in
-                MapPolyline(coordinates: line.points.map(Self.coordinate))
+            ForEach(Array(zip(shown.lines, lineCoordinates).enumerated()), id: \.offset) { _, pair in
+                let (line, coordinates) = pair
+                MapPolyline(coordinates: coordinates)
                     .stroke(
                         Color(argb: line.colorArgb),
                         style: StrokeStyle(lineWidth: line.walk ? 4 : 5, lineCap: .round, lineJoin: .round, dash: line.walk ? [4, 6] : [])
@@ -128,6 +137,7 @@ struct RideMapView: View {
             span = context.region.span
         }
         .onChange(of: map) { _, new in
+            if new.lines != shown.lines { lineCoordinates = Self.coordinates(new.lines) }
             withAnimation(.easeInOut(duration: 1)) { shown = new }
             if following, let p = new.vehicles.first?.point { centre(p) }
         }

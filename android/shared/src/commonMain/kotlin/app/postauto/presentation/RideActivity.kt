@@ -25,6 +25,8 @@ data class RideActivity(
     val expected: Double,
     val delayMinutes: Int,
     val cancelled: Boolean,
+    /** The stop the ride leaves from: tapping the Live Activity opens its board. */
+    val stationId: String,
 )
 
 /**
@@ -47,6 +49,7 @@ fun rideActivities(reminders: List<Reminder>, cancelled: Set<String>, now: Local
                 expected = expected.toInstant(zone).epochSeconds.toDouble(),
                 delayMinutes = between(r.planned, expected).inWholeMinutes.toInt(),
                 cancelled = r.key in cancelled,
+                stationId = r.stationId,
             )
         }
 

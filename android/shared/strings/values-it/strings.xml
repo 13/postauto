@@ -241,6 +241,8 @@
     <string name="send_debug_log_body">Gli ultimi eventi dell’app per una segnalazione: versioni ed errori, mai le tue fermate, i preferiti o la tua posizione.</string>
     <!-- iOS widget and Live Activity -->
     <string name="ios_widget_open_app">Apri postauto per aggiornare</string>
+    <string name="ios_widget_favorite">Preferito</string>
+    <string name="ios_widget_description">Prossime partenze di un preferito. Automatico: il tuo primo preferito o l’ultima ricerca</string>
     <string name="ride_departed">Partito</string>
     <!-- Aggiornamento in-app (Android, solo APK installata manualmente) -->
     <string name="updates">Aggiornamenti</string>

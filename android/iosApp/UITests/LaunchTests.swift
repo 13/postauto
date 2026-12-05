@@ -46,4 +46,17 @@ final class LaunchTests: XCTestCase {
         Thread.sleep(forTimeInterval: 3)
         XCTAssertFalse(keyboard.exists, "keyboard came back on Home")
     }
+
+    /// The link a widget or Live Activity tap opens (Common/BoardLink.swift) shows that route on Home. Opened from
+    /// outside, iOS first asks "Open in postauto?" (a widget tap does not).
+    func testBoardLinkOpensTheRoute() {
+        XCTAssertTrue(app.buttons["station-from"].waitForExistence(timeout: 20))
+        XCUIDevice.shared.system.open(URL(string: "postauto://board?from=it:22021:468&to=it:22021:2210")!)
+        let prompt = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        if prompt.waitForExistence(timeout: 5) { prompt.buttons.element(boundBy: 1).tap() } // "Open", in any language
+        let from = app.buttons["station-from"]
+        let opened = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'Bahnhof Bozen'"), object: from)
+        XCTAssertEqual(XCTWaiter().wait(for: [opened], timeout: 15), .completed, "From is \(from.label)")
+        XCTAssertTrue(app.buttons["station-to"].label.contains("Bozen Süd"), "To is \(app.buttons["station-to"].label)")
+    }
 }

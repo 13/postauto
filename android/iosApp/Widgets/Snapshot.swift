@@ -4,8 +4,25 @@ import SwiftUI
 // The widget extension does not link the Kotlin framework: it reads the JSON the app writes into the App Group
 // container and takes its words from the app's String Catalog (also in this target).
 
-/// Kotlin's `WidgetSnapshot.json()` (shared/src/commonMain/kotlin/app/postauto/presentation/WidgetSnapshot.kt):
-/// keep the field names in step. Times are seconds since 1970.
+/// The widgets' file: Kotlin's `WidgetBundle.json()` (shared/src/commonMain/kotlin/app/postauto/presentation/
+/// WidgetSnapshot.kt). The rows of widgets left on "Automatic", of each favourite a widget is set to, and the choices.
+struct WidgetFile: Decodable {
+    let version: Int
+    let auto: Snapshot
+    /// By favourite key (`FavoriteEntity.id`).
+    let snapshots: [String: Snapshot]
+
+    /// Nil before the app first wrote one (or for another version).
+    static func load() -> WidgetFile? {
+        guard let url = AppGroup.snapshotURL, let data = try? Data(contentsOf: url) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        guard let f = try? decoder.decode(WidgetFile.self, from: data), f.version == Snapshot.supportedVersion else { return nil }
+        return f
+    }
+}
+
+/// Kotlin's `WidgetSnapshot.json()`: keep the field names in step. Times are seconds since 1970.
 struct Snapshot: Codable {
     struct Row: Codable {
         let line: String
@@ -31,17 +48,22 @@ struct Snapshot: Codable {
     let fetchedAt: Date?
     let delaysAt: Date?
     let rows: [Row]
+    /// The board's stops: tapping the widget opens it.
+    var fromId: String? = nil
+    var toId: String? = nil
 
-    static let supportedVersion = 1
+    static let supportedVersion = 2
 
-    /// Nil before the app first wrote one (or for another version).
-    static func load() -> Snapshot? {
-        guard let url = AppGroup.snapshotURL, let data = try? Data(contentsOf: url) else { return nil }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .secondsSince1970
-        guard let s = try? decoder.decode(Snapshot.self, from: data), s.version == supportedVersion else { return nil }
-        return s
+    /// What a widget set to [favorite] shows (nil: "Automatic"); nil before the app first wrote the file.
+    static func load(for favorite: FavoriteEntity?) -> Snapshot? {
+        guard let file = WidgetFile.load() else { return nil }
+        guard let favorite else { return file.auto }
+        if let s = file.snapshots[favorite.id] { return s }
+        // Chosen, but the app has not loaded it yet: its name and "open postauto to update".
+        return Snapshot(version: supportedVersion, title: favorite.title, live: false, fetchedAt: nil, delaysAt: nil, rows: [])
     }
+
+    var link: URL? { fromId.flatMap { BoardLink.url(from: $0, to: toId) } }
 
     /// Rows still worth showing at `date`: until a minute after the bus actually leaves (as on Android).
     func upcoming(at date: Date) -> [Row] {

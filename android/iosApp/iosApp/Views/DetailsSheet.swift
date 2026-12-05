@@ -18,6 +18,9 @@ struct DetailsSheet: View {
     @State private var toast: String?
     /// The strike notice behind a tapped chip.
     @State private var noticeSheet: NoticeList?
+    /// Reminders set and removed here: haptic feedback for each.
+    @State private var remindersSet = 0
+    @State private var remindersRemoved = 0
 
     private static let eventStore = EKEventStore()
 
@@ -151,6 +154,8 @@ struct DetailsSheet: View {
             }
             .sheet(item: $noticeSheet) { NoticesSheet(notices: $0.notices) }
         }
+        .sensoryFeedback(.success, trigger: remindersSet)
+        .sensoryFeedback(.impact(weight: .light), trigger: remindersRemoved)
         // Always full height, like Android: no half-height stop for the sheet to settle into.
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
@@ -305,6 +310,7 @@ struct DetailsSheet: View {
     /// "Reminder set for 16:12" / "Reminder removed" for two seconds.
     private func announce(_ r: Reminder, set: Bool) {
         let text = set ? L("reminder_set_for", Bridge.shared.reminderTime(r: r)) : L("reminder_removed")
+        if set { remindersSet += 1 } else { remindersRemoved += 1 }
         withAnimation { toast = text }
         UIAccessibility.post(notification: .announcement, argument: text)
         Task {
@@ -353,6 +359,8 @@ private struct StopRow: View {
     var vehicleHollow: Bool = false
     /// A get-off alarm is set for this stop.
     var alarm: Bool = false
+    /// The time column, wider with larger text (VehicleBetween keeps the same).
+    @ScaledMetric(relativeTo: .subheadline) private var timeWidth: CGFloat = 48
 
     var body: some View {
         let planned = last ? (st.arrPlanned ?? st.depPlanned) : (st.depPlanned ?? st.arrPlanned)
@@ -362,7 +370,7 @@ private struct StopRow: View {
             Group {
                 if let planned { TimeColumn(planned: planned, estimated: live ? est : nil, cancelled: false, big: false) }
             }
-            .frame(width: 48, alignment: .leading)
+            .frame(width: timeWidth, alignment: .leading)
             ZStack {
                 VStack(spacing: 0) {
                     Rectangle().fill(first ? .clear : color).frame(width: 4)
@@ -421,10 +429,12 @@ private struct VehicleBetween: View {
     let color: Color
     let first: Bool
     var hollow: Bool = false
+    /// As StopRow's time column.
+    @ScaledMetric(relativeTo: .subheadline) private var timeWidth: CGFloat = 48
 
     var body: some View {
         HStack(spacing: 10) {
-            Spacer().frame(width: 48)
+            Spacer().frame(width: timeWidth)
             ZStack {
                 VStack(spacing: 0) {
                     Rectangle().fill(first ? .clear : color).frame(width: 4)

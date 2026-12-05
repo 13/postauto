@@ -27,8 +27,10 @@ internal fun postDisruption(hit: DisruptionHit, lang: String) {
         setSubtitle(f.from.name + (f.to?.let { " → " + it.name } ?: ""))
         setBody(a.text(lang))
         setSound(UNNotificationSound.defaultSound)
+        // Tapping it opens the favourite's board, as on Android.
+        setUserInfo(listOfNotNull(NOTIFICATION_FROM to f.from.id, f.to?.let { NOTIFICATION_TO to it.id }).toMap<Any?, Any?>())
     }
-    // No trigger: delivered right away. Tapping opens the app.
+    // No trigger: delivered right away.
     UNUserNotificationCenter.currentNotificationCenter().addNotificationRequest(
         UNNotificationRequest.requestWithIdentifier("alert:" + a.id, content, null),
         withCompletionHandler = null,

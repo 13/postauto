@@ -28,6 +28,7 @@ targets:
       path: Entitlements/postauto.entitlements # App Group shared with the widget
       properties: # xcodegen writes the file from these
         com.apple.security.application-groups: [group.app.postauto]
+        com.apple.developer.usernotifications.time-sensitive: true # reminders break through a Focus
     info:
       path: iosApp/Info.plist
       properties:
@@ -44,6 +45,9 @@ targets:
         UIBackgroundModes: [fetch] # background app refresh: reminders follow delays, disruption alerts (BackgroundRefresh.swift)
         BGTaskSchedulerPermittedIdentifiers: [app.postauto.refresh]
         NSSupportsLiveActivities: true # rides with a reminder (RideActivities.swift)
+        CFBundleURLTypes: # postauto://board?from=…&to=…: taps on the widget and the Live Activity (Common/BoardLink.swift)
+          - CFBundleURLName: app.postauto.board
+            CFBundleURLSchemes: [postauto]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.postauto

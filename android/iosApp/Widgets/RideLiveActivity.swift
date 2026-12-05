@@ -9,6 +9,7 @@ struct RideLiveActivity: Widget {
         ActivityConfiguration(for: RideAttributes.self) { context in
             RideLockScreen(context: context)
                 .padding(16)
+                .widgetURL(link(context))
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
@@ -45,7 +46,13 @@ struct RideLiveActivity: Widget {
                     .foregroundStyle(Color(rgb: context.attributes.color))
             }
             .keylineTint(Color(rgb: context.attributes.color))
+            .widgetURL(link(context))
         }
+    }
+
+    /// A tap opens the board of the stop the ride leaves from.
+    private func link(_ context: ActivityViewContext<RideAttributes>) -> URL? {
+        context.attributes.stationId.flatMap { BoardLink.url(from: $0, to: nil) }
     }
 }
 

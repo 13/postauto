@@ -127,6 +127,33 @@ struct NoticeBadges: View {
     }
 }
 
+/// A board row with an id that stays with it while rows above it come and go (buses leave, "Earlier" adds some), so
+/// SwiftUI moves rows instead of redrawing every one in place. [index]: its place on the board (day headers).
+struct Keyed<T>: Identifiable {
+    let id: String
+    let index: Int
+    let item: T
+
+    /// A counter keeps the rare exact repeat apart.
+    static func rows(_ items: [T], key: (T) -> String) -> [Keyed<T>] {
+        var seen: [String: Int] = [:]
+        return items.enumerated().map { i, item in
+            let k = key(item)
+            let n = seen[k, default: 0]
+            seen[k] = n + 1
+            return Keyed(id: n == 0 ? k : "\(k)#\(n)", index: i, item: item)
+        }
+    }
+}
+
+/// A departure's [Keyed] id: line, destination and planned time (the same ride when its live time changes).
+func rowKey(_ d: Departure) -> String { "\(d.line)|\(d.destination)|\(d.planned)" }
+
+/// A connection's [Keyed] id: each leg's line and planned departure.
+func rowKey(_ c: Connection) -> String {
+    c.legs.map { "\($0.line ?? "")@\($0.from.planned.map { "\($0)" } ?? "")" }.joined(separator: ",")
+}
+
 struct DepartureRow: View {
     let d: Departure
     let now: Kotlinx_datetimeLocalDateTime
@@ -135,12 +162,14 @@ struct DepartureRow: View {
     let notice: Bool
     /// The ⚠ or strike chip was tapped; nil: not tappable.
     var onNotices: (() -> Void)? = nil
+    /// Wide enough for "16:12" at the row's text size, also with larger text.
+    @ScaledMetric(relativeTo: .title3) private var timeWidth: CGFloat = 60
 
     var body: some View {
         let noLive = Bridge.shared.showNoLiveData(tracked: d.tracked, cancelled: d.cancelled, departs: d.estimated ?? d.planned, now: now, liveBoard: live, timeChosen: timeChosen)
         HStack(alignment: .top, spacing: 12) {
             TimeColumn(planned: d.planned, estimated: d.estimated, cancelled: d.cancelled)
-                .frame(width: 60, alignment: .leading)
+                .frame(width: timeWidth, alignment: .leading)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     LineBadge(line: d.line, mode: d.mode)
