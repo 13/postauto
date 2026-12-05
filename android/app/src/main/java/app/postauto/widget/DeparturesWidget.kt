@@ -5,7 +5,6 @@ import android.content.Intent
 import android.os.PowerManager
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,6 +32,8 @@ import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
+import androidx.glance.appwidget.lazy.LazyColumn
+import androidx.glance.appwidget.lazy.items
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.state.getAppWidgetState
 import androidx.glance.appwidget.state.updateAppWidgetState
@@ -384,26 +385,30 @@ private val ON_TIME = ColorProvider(day = Color(0xFF1B7F3B), night = Color(0xFF7
 /** Below this height the widget shows only the next bus, very large. */
 private val COMPACT_HEIGHT = 110.dp
 
-/**
- * Text sizes for one widget size. Text grows with the widget, so a bigger widget means bigger text rather than
- * more rows. Heights are in dp and include the phone's font size setting, so large system fonts never overflow.
- */
 /** Height of the compact layout at scale 1 (title row, big time row, "then" line), in dp. */
 private const val COMPACT_CONTENT_DP = 92f
 
-private class Sizes(size: DpSize, private val spToDp: (Float) -> Float) {
+/**
+ * Text scale for a widget of this size: 1.0 from ~250 dp wide and ~140 dp tall, smaller (down to 0.75) for a narrow
+ * or short widget so a row still fits. It never goes above 1.0: a bigger widget shows more rows, not bigger text
+ * (user report 2026-12-05: a tall, full-width widget showed two rows at 1.6×, with the line chip squeezed to "…").
+ * The compact layout is limited by its own content height instead; [compactContentDp] is that height at scale 1
+ * *with* the phone's font size already applied, so this stays free of Android types.
+ */
+internal fun widgetTextScale(widthDp: Float, heightDp: Float, compact: Boolean, compactContentDp: Float): Float {
+    val byWidth = widthDp / 250f
+    val byHeight = if (compact) (heightDp - 12f) / compactContentDp else heightDp / 140f
+    return minOf(byWidth, byHeight).coerceIn(0.75f, 1.0f)
+}
+
+/**
+ * Text sizes for one widget size. Text stays at its base size (shrinking only on a small widget, see
+ * [widgetTextScale]); a bigger widget shows more rows in a scrolling list instead.
+ */
+private class Sizes(size: DpSize, spToDp: (Float) -> Float) {
     val compact = size.height < COMPACT_HEIGHT
 
-    /** 1.0 at ~250 dp wide; a short, wide widget (e.g. in landscape) is limited by its height so a row still fits. */
-    val scale: Float = run {
-        val byWidth = size.width.value / 250f
-        val byHeight = if (compact) {
-            (size.height.value - 12f) / (COMPACT_CONTENT_DP * spToDp(10f) / 10f)
-        } else {
-            size.height.value / 140f
-        }
-        minOf(byWidth, byHeight).coerceIn(0.75f, 1.6f)
-    }
+    val scale: Float = widgetTextScale(size.width.value, size.height.value, compact, COMPACT_CONTENT_DP * spToDp(10f) / 10f)
 
     private fun sp(base: Float) = (base * scale).sp
 
@@ -418,17 +423,6 @@ private class Sizes(size: DpSize, private val spToDp: (Float) -> Float) {
     val footer = sp(12f)
     val message = sp(16f)
     val icon = (if (compact) 20f else 30f).times(scale).dp
-
-    /** Height in dp of a line of text of this (unscaled) size; 1.3 × the font size, measured on a Pixel. */
-    private fun line(base: Float) = spToDp(base * scale) * 1.3f
-
-    /** Rows that fit below the header and above the footer. */
-    fun rows(height: Dp, hasTo: Boolean): Int {
-        val header = maxOf(line(18f), icon.value) + (if (hasTo) line(14f) else 0f) + 4f
-        val footer = line(12f)
-        val row = line(22f) + 6f
-        return ((height.value - 24f - header - footer) / row).toInt().coerceIn(1, 8)
-    }
 }
 
 /**
@@ -498,11 +492,19 @@ private fun WidgetContent(
             }
         } else {
             Spacer(GlanceModifier.height(4.dp))
-            rows.take(z.rows(size.height, target.toName != null)).forEach { r -> RowLine(r, live, z) }
+            // Every row, in a list that takes the space between header and footer: the launcher's reported height
+            // is not reliable enough to count rows from (it said ~300 dp for a widget ~580 dp tall), and a list
+            // shows as many as really fit and scrolls to the rest. List items do not inherit the Column's
+            // clickable, so each row opens the app itself.
+            LazyColumn(GlanceModifier.defaultWeight().fillMaxWidth()) {
+                items(rows) { r ->
+                    RowLine(r, live, z, GlanceModifier.clickable(actionStartActivity(open)))
+                }
+            }
         }
 
         if (!z.compact) {
-            Spacer(GlanceModifier.defaultWeight())
+            if (rows.isEmpty()) Spacer(GlanceModifier.defaultWeight())
             Footer(data, failed, now, z, texts)
         }
     }
@@ -560,13 +562,13 @@ private fun Footer(data: WidgetData?, failed: Boolean, now: LocalDateTime, z: Si
 }
 
 @Composable
-private fun RowLine(r: WidgetRow, live: Boolean, z: Sizes) {
+private fun RowLine(r: WidgetRow, live: Boolean, z: Sizes, modifier: GlanceModifier = GlanceModifier) {
     val colors = GlanceTheme.colors
     val context = LocalContext.current
     val strike = if (r.cancelled) TextDecoration.LineThrough else null
     val showDelay = live || r.tracked
     val delay = r.delayMinutes?.takeIf { showDelay && it != 0L && !r.cancelled }
-    Row(GlanceModifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         // The time the bus actually leaves (rows are in that order); the delay next to it says why it moved.
         Text(
             (if (showDelay && !r.cancelled) r.effective else r.planned).hm(),
@@ -593,7 +595,8 @@ private fun RowLine(r: WidgetRow, live: Boolean, z: Sizes) {
                 .cornerRadius(6.dp)
                 .padding(horizontal = 6.dp, vertical = 1.dp),
         ) {
-            Text(r.line.ifBlank { "•" }, maxLines = 1, style = TextStyle(color = fixed(Color.White), fontWeight = FontWeight.Bold, fontSize = z.chip))
+            // No maxLines: the chip keeps its full width and never ellipsizes to "…"; only the destination does.
+            Text(r.line.ifBlank { "•" }, style = TextStyle(color = fixed(Color.White), fontWeight = FontWeight.Bold, fontSize = z.chip))
         }
         Spacer(GlanceModifier.width(8.dp))
         val text = if (r.transfers > 0) context.resources.getQuantityString(R.plurals.transfers, r.transfers, r.transfers) else r.text
