@@ -80,6 +80,12 @@ object Bridge {
 
     fun dayKind(date: LocalDate, today: LocalDate): DayKind = app.postauto.presentation.dayKind(date, today)
 
+    /** The day header before shown departure row [index], or null (see [UiState.departureDayHeaders]). */
+    fun departureDayHeader(s: UiState, index: Int): LocalDate? = s.departureDayHeaders[index]
+
+    /** The day header before shown connection row [index], or null. */
+    fun connectionDayHeader(s: UiState, index: Int): LocalDate? = s.connectionDayHeaders[index]
+
     fun delayMinutes(d: Departure): Long? = d.delayMinutes
 
     fun showNoLiveData(

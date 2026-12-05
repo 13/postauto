@@ -34,6 +34,17 @@ enum Texts {
         }
     }
 
+    /// A board's day header: "Today", "Tomorrow", "Yesterday, Fri, Dec 4" or "Thu, Dec 3" (as on Android).
+    static func dayHeader(_ date: Kotlinx_datetimeLocalDate, today: Kotlinx_datetimeLocalDate) -> String {
+        let weekdayDate = Bridge.shared.day(d: date).formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+        switch Bridge.shared.dayKind(date: date, today: today) {
+        case .today: return L("today")
+        case .tomorrow: return L("tomorrow")
+        case .yesterday: return L("day_with_date", L("yesterday"), weekdayDate)
+        default: return weekdayDate
+        }
+    }
+
     static func shortDate(_ d: Kotlinx_datetimeLocalDate) -> String {
         Bridge.shared.day(d: d).formatted(date: .numeric, time: .omitted)
     }

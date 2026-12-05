@@ -8,6 +8,9 @@
     <string name="hours_minutes">%1$d h %2$s</string>
     <string name="today">Today</string>
     <string name="tomorrow">Tomorrow</string>
+    <string name="yesterday">Yesterday</string>
+    <!-- Day header in a board: "Yesterday, Fri, Dec 4" -->
+    <string name="day_with_date">%1$s, %2$s</string>
     <string name="direct">direct</string>
     <plurals name="transfers">
         <item quantity="one">%1$d change</item>

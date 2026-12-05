@@ -287,12 +287,16 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
                 }
                 if (s.to == null) {
                     val shown = s.shownDepartures
-                    items(shown) { d ->
-                        DepartureRow(
-                            d, now, live, s.time != null, notice = s.departureNotice(d),
-                            onNotices = { openNotices = s.departureNotices(d).ifEmpty { null } },
-                        ) { vm.showDetails(d) }
-                        HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    val headers = s.departureDayHeaders
+                    shown.forEachIndexed { i, d ->
+                        headers[i]?.let { day -> stickyHeader(contentType = "day") { DayHeader(dayHeaderLabel(day, now.date)) } }
+                        item(contentType = "row") {
+                            DepartureRow(
+                                d, now, live, s.time != null, notice = s.departureNotice(d),
+                                onNotices = { openNotices = s.departureNotices(d).ifEmpty { null } },
+                            ) { vm.showDetails(d) }
+                            HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        }
                     }
                     if (!empty && shown.isEmpty()) {
                         // Rows are loaded, just none of the chosen lines: "Later" below fetches more.
@@ -306,12 +310,16 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
                         }
                     }
                 } else {
-                    items(s.shownConnections) { c ->
-                        ConnectionRow(
-                            c, now, live, s.time != null, notice = s.connectionNotice(c),
-                            onNotices = { openNotices = s.connectionNotices(c).ifEmpty { null } },
-                        ) { vm.showDetails(c) }
-                        HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    val headers = s.connectionDayHeaders
+                    s.shownConnections.forEachIndexed { i, c ->
+                        headers[i]?.let { day -> stickyHeader(contentType = "day") { DayHeader(dayHeaderLabel(day, now.date)) } }
+                        item(contentType = "row") {
+                            ConnectionRow(
+                                c, now, live, s.time != null, notice = s.connectionNotice(c),
+                                onNotices = { openNotices = s.connectionNotices(c).ifEmpty { null } },
+                            ) { vm.showDetails(c) }
+                            HorizontalDivider(Modifier.padding(start = 16.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        }
                     }
                 }
                 if (!s.loading && empty && s.problem == null && s.source != null) {

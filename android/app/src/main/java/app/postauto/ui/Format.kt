@@ -29,7 +29,17 @@ fun durationText(d: Duration): String {
 fun dayLabel(date: LocalDate, today: LocalDate): String = when (dayKind(date, today)) {
     DayKind.TODAY -> stringResource(R.string.today)
     DayKind.TOMORROW -> stringResource(R.string.tomorrow)
+    DayKind.YESTERDAY -> stringResource(R.string.yesterday)
     DayKind.OTHER -> date.mediumDate()
+}
+
+/** A board's day header: "Today", "Tomorrow", "Yesterday, Fri, Dec 4" or "Thu, Dec 3". */
+@Composable
+fun dayHeaderLabel(date: LocalDate, today: LocalDate): String = when (dayKind(date, today)) {
+    DayKind.TODAY -> stringResource(R.string.today)
+    DayKind.TOMORROW -> stringResource(R.string.tomorrow)
+    DayKind.YESTERDAY -> stringResource(R.string.day_with_date, stringResource(R.string.yesterday), date.weekdayDate())
+    DayKind.OTHER -> date.weekdayDate()
 }
 
 @Composable

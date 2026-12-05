@@ -170,6 +170,18 @@ struct DepartureRow: View {
     }
 }
 
+/// A board's day header ("Yesterday, Fri, Dec 4", "Today") above the first row of each day when rows span days.
+struct DayHeader: View {
+    let label: String
+
+    var body: some View {
+        Text(label)
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
 /// Departed rows are drawn at this opacity (as on Android).
 private let departedOpacity = 0.5
 

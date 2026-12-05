@@ -62,7 +62,8 @@ class DisplayTest {
         val d = LocalDate(2026, 12, 31)
         assertEquals(DayKind.TODAY, dayKind(d, d))
         assertEquals(DayKind.TOMORROW, dayKind(LocalDate(2027, 1, 1), d))
-        assertEquals(DayKind.OTHER, dayKind(LocalDate(2026, 12, 30), d))
+        assertEquals(DayKind.YESTERDAY, dayKind(LocalDate(2026, 12, 30), d))
+        assertEquals(DayKind.OTHER, dayKind(LocalDate(2026, 12, 29), d))
     }
 
     @Test fun lineColoursAreStable() {
@@ -79,5 +80,13 @@ class DisplayTest {
     @Test fun lineWhoseHashHasNoPositiveValueStillGetsAColour() {
         assertEquals(Int.MIN_VALUE, "polygenelubricants".hashCode())
         assertTrue(lineColorArgb("polygenelubricants", Mode.BUS) >= 0xFF000000)
+    }
+
+    @Test fun dayHeadersWhenRowsSpanDays() {
+        fun t(day: Int, h: Int, m: Int) = LocalDateTime(2026, 12, day, h, m)
+        val oneDay = listOf(t(5, 7, 15), t(5, 7, 45))
+        assertEquals(emptyMap(), dayHeaders(oneDay) { it })
+        val rows = listOf(t(4, 20, 17), null, t(4, 20, 47), t(5, 6, 34), t(5, 7, 15), t(6, 6, 34))
+        assertEquals(mapOf(0 to LocalDate(2026, 12, 4), 3 to LocalDate(2026, 12, 5), 5 to LocalDate(2026, 12, 6)), dayHeaders(rows) { it })
     }
 }

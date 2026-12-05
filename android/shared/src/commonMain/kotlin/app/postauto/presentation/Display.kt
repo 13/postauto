@@ -46,12 +46,29 @@ data class DurationParts(val hours: Long, val minutes: Long)
 
 fun Duration.parts(): DurationParts = inWholeMinutes.let { DurationParts(it / 60, it % 60) }
 
-enum class DayKind { TODAY, TOMORROW, OTHER }
+enum class DayKind { YESTERDAY, TODAY, TOMORROW, OTHER }
 
 fun dayKind(date: LocalDate, today: LocalDate): DayKind = when (date) {
     today -> DayKind.TODAY
     today.plusDays(1) -> DayKind.TOMORROW
+    today.plusDays(-1) -> DayKind.YESTERDAY
     else -> DayKind.OTHER
+}
+
+/**
+ * The day headers of a board's rows: row index → its day, before the first row and before each row on another day
+ * than the row above. None when all rows are on one day (the board's time says which). A row without a planned time
+ * belongs to the day above.
+ */
+fun <T> dayHeaders(rows: List<T>, planned: (T) -> LocalDateTime?): Map<Int, LocalDate> {
+    val out = LinkedHashMap<Int, LocalDate>()
+    var day: LocalDate? = null
+    rows.forEachIndexed { i, r ->
+        val d = planned(r)?.date ?: return@forEachIndexed
+        if (d != day) out[i] = d
+        day = d
+    }
+    return if (out.size > 1) out else emptyMap()
 }
 
 private val busPalette = longArrayOf(

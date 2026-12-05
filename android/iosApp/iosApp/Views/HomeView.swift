@@ -247,7 +247,10 @@ struct HomeView: View {
             }
             if s.to == nil {
                 let shown = s.shownDepartures
-                ForEach(Array(shown.enumerated()), id: \.offset) { _, d in
+                ForEach(Array(shown.enumerated()), id: \.offset) { i, d in
+                    if let day = Bridge.shared.departureDayHeader(s: s, index: Int32(i)) {
+                        DayHeader(label: Texts.dayHeader(day, today: model.now.date))
+                    }
                     // Not a Button: the ⚠/strike button inside the row must get its own taps.
                     DepartureRow(
                         d: d, now: model.now, live: model.live, timeChosen: s.time != nil, notice: s.departureNotice(d: d),
@@ -262,7 +265,10 @@ struct HomeView: View {
                     Text(L("filter_no_match")).foregroundStyle(.secondary)
                 }
             } else {
-                ForEach(Array(s.shownConnections.enumerated()), id: \.offset) { _, c in
+                ForEach(Array(s.shownConnections.enumerated()), id: \.offset) { i, c in
+                    if let day = Bridge.shared.connectionDayHeader(s: s, index: Int32(i)) {
+                        DayHeader(label: Texts.dayHeader(day, today: model.now.date))
+                    }
                     ConnectionRow(
                         c: c, now: model.now, live: model.live, timeChosen: s.time != nil, notice: s.connectionNotice(c: c),
                         onNotices: { showNotices(Bridge.shared.connectionNotices(s: s, c: c)) }

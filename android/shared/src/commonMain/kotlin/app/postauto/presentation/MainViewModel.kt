@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlin.time.Duration.Companion.seconds
 import app.postauto.data.MAP_VEHICLE_CACHE
@@ -95,6 +96,12 @@ data class UiState(
 
     /** The connection rows to show: [connections] within [window]. */
     val shownConnections: List<Connection> get() = windowed(connections, { it.departure.planned }, window)
+
+    /** Day headers of [shownDepartures] (index → day), when they span several days; see [dayHeaders]. */
+    val departureDayHeaders: Map<Int, LocalDate> get() = dayHeaders(shownDepartures) { it.planned }
+
+    /** Day headers of [shownConnections], as [departureDayHeaders]. */
+    val connectionDayHeaders: Map<Int, LocalDate> get() = dayHeaders(shownConnections) { it.departure.planned }
 
     /** The ⚠ of a departure row: a notice attached to its line applies at its time. */
     fun departureNotice(d: Departure): Boolean = noticeMarks(notices, d.line, d.planned)
