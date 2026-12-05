@@ -52,7 +52,8 @@ Opt-in: `--tests '*GtfsIntegrationTest*' -Dgtfs.zip=…` (a real feed), `--tests
 tools/release.sh v0.5.6
 ```
 
-The script refuses a dirty tree, a HEAD without a green CI run, versions that disagree with the tag and a versionCode
+The script refuses a dirty tree, a HEAD without a green CI run (while Actions is off, `POSTAUTO_RELEASE_LOCAL_CI=1`
+runs the python and build checks locally instead), versions that disagree with the tag and a versionCode
 that didn't go up. It then builds the signed APK and the Play bundle (`-Ppostauto.selfUpdate=false`: no updater, no
 `REQUEST_INSTALL_PACKAGES`), checks them and prints the publish commands.
 

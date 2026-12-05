@@ -4,7 +4,8 @@
 #
 #   tools/release.sh v0.5.6
 #
-# Refuses unless: the tree is clean, CI is green for HEAD (python, build, macos, emulator), the tag / versionName /
+# Refuses unless: the tree is clean, CI is green for HEAD (python, build, macos, emulator; with
+# POSTAUTO_RELEASE_LOCAL_CI=1 the python and build checks run locally instead), the tag / versionName /
 # MARKETING_VERSION agree and versionCode went up. Then builds the sideload APK and the Play bundle and checks
 # that the APK carries the expected versionCode and a GIT_COMMIT without "+dirty".
 set -euo pipefail
@@ -20,18 +21,29 @@ die() { echo "release: $*" >&2; exit 1; }
 sha="$(git rev-parse HEAD)"
 ! git rev-parse -q --verify "refs/tags/$tag" >/dev/null || die "tag $tag already exists"
 
-# `gh run list` knows workflow runs, not jobs: find the CI run for this commit, then look at its jobs.
-run_id="$(gh run list --commit "$sha" --workflow CI --status success --json databaseId --jq '.[0].databaseId // empty')"
-[[ -n "$run_id" ]] || die "no successful CI run for $sha: is GitHub Actions enabled?"
-jobs_json="$(gh run view "$run_id" --json jobs)"
-for job in python build macos emulator; do
-  # python is a matrix ("python (3.9)", ...): every job whose name starts with the prefix must have succeeded.
-  total="$(jq --arg j "$job" '[.jobs[] | select(.name == $j or (.name | startswith($j + " (")))] | length' <<<"$jobs_json")"
-  ok="$(jq --arg j "$job" '[.jobs[] | select((.name == $j or (.name | startswith($j + " ("))) and .conclusion == "success")] | length' <<<"$jobs_json")"
-  [[ "$total" -gt 0 && "$total" == "$ok" ]] || die "CI job '$job' did not succeed for $sha ($ok of $total green)"
-done
+if [[ -n "${POSTAUTO_RELEASE_LOCAL_CI:-}" ]]; then
+  # GitHub Actions is off: run what CI's python and build jobs run here instead. The macos and emulator jobs have no
+  # local stand-in, so say so in the release notes.
+  echo "release: POSTAUTO_RELEASE_LOCAL_CI is set: running the CI checks locally instead of requiring a green CI run" >&2
+  python3 -m unittest discover -s tests >/dev/null 2>&1 || die "Python tests failed"
+  (cd android && ./gradlew :shared:jvmTest :app:testDebugUnitTest :app:lintRelease --console=plain -q) \
+    || die "Gradle tests or lint failed"
+  (cd android && ./gradlew -p buildSrc test --console=plain -q) || die "buildSrc tests failed"
+  python3 -I tools/check_tests_ran.py || die "some declared tests never ran"
+else
+  # `gh run list` knows workflow runs, not jobs: find the CI run for this commit, then look at its jobs.
+  run_id="$(gh run list --commit "$sha" --workflow CI --status success --json databaseId --jq '.[0].databaseId // empty')"
+  [[ -n "$run_id" ]] || die "no successful CI run for $sha: is GitHub Actions enabled?"
+  jobs_json="$(gh run view "$run_id" --json jobs)"
+  for job in python build macos emulator; do
+    # python is a matrix ("python (3.9)", ...): every job whose name starts with the prefix must have succeeded.
+    total="$(jq --arg j "$job" '[.jobs[] | select(.name == $j or (.name | startswith($j + " (")))] | length' <<<"$jobs_json")"
+    ok="$(jq --arg j "$job" '[.jobs[] | select((.name == $j or (.name | startswith($j + " ("))) and .conclusion == "success")] | length' <<<"$jobs_json")"
+    [[ "$total" -gt 0 && "$total" == "$ok" ]] || die "CI job '$job' did not succeed for $sha ($ok of $total green)"
+  done
+fi
 
-prev="$(git describe --tags --abbrev=0 HEAD^)"
+prev="$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null)" || die "no previous release tag before HEAD"
 python3 -I tools/check_versions.py --tag "$tag" --previous-tag "$prev"
 version_code="$(sed -nE 's/.*versionCode = .*\?: ([0-9]+).*/\1/p' android/app/build.gradle.kts)"
 
@@ -48,7 +60,7 @@ version_code="$(sed -nE 's/.*versionCode = .*\?: ([0-9]+).*/\1/p' android/app/bu
 
 apk="android/app/build/outputs/apk/release/app-release.apk"
 aab="android/app/build/outputs/bundle/release/app-release.aab"
-aapt2="$(ls -d "${ANDROID_HOME:-$HOME/Android/Sdk}"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -1)"
+aapt2="$(ls -d "${ANDROID_HOME:-$HOME/Android/Sdk}"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -1 || true)"
 [[ -x "$aapt2" ]] || die "aapt2 not found (set ANDROID_HOME)"
 "$aapt2" dump badging "$apk" | grep -q "versionCode='$version_code'" \
   || die "$apk does not have versionCode $version_code"
