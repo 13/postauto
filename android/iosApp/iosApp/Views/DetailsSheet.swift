@@ -165,10 +165,14 @@ struct DetailsSheet: View {
 
     @ViewBuilder private func legHeader(_ leg: Leg) -> some View {
         if leg.mode == Mode.walk {
-            let mins = Bridge.shared.minutes(from: leg.from.planned, to: leg.to.planned)?.int64Value
-            Label(L("walk") + (mins.map { " · " + L("minutes_short", $0) } ?? "") + " →\u{00A0}" + leg.to.name, systemImage: "figure.walk")
+            // "Walk · 3 min · 174 m → Meran, Theaterplatz" (EFA's distance along the streets when it gives one;
+            // the walk row's details show it in their note instead).
+            let mins = Bridge.shared.walkLegMinutes(leg: leg).map { Int64($0.intValue) }
+            let distance = d.walk == nil ? leg.meters.map { Texts.distance($0.int32Value) } : nil
+            Label([L("walk"), mins.map { L("minutes_short", $0) }, distance].compactMap { $0 }.joined(separator: " · ") + " →\u{00A0}" + leg.to.name, systemImage: "figure.walk")
                 .lineLimit(2)
                 .foregroundStyle(.secondary)
+                .accessibilityLabel([L("walk"), mins.map { L("walk_exact_desc", $0) }, distance, "→ " + leg.to.name].compactMap { $0 }.joined(separator: ", "))
         } else {
             HStack(spacing: 10) {
                 LineBadge(line: leg.line, mode: leg.mode)

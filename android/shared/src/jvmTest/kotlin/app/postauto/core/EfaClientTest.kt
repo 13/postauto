@@ -33,6 +33,19 @@ class EfaClientTest {
         assertEquals(listOf("WGS84[dd.ddddd]", "WGS84[dd.ddddd]"), asked.map { it["coordOutputFormat"] }, "stop positions for the map")
     }
 
+    /** Without these EFA never walks to or from a nearby stop (Dorf Tirol → Theaterplatz: change at the station). */
+    @Test fun tripRequestAllowsWalksToAndFromNearbyStops() = runBlocking {
+        val at = LocalDateTime(2026, 12, 7, 8, 40)
+        efa.connections("it:22021:2401", "it:22021:2014", at)
+        efa.connections("it:22021:2401", "it:22021:2014", at, arriveBy = true)
+        efa.connections(Station.hereId(46.67, 11.16), "it:22021:2014", null)
+        assertEquals(3, asked.size)
+        for (p in asked) {
+            assertEquals("1", p["ptOptionsActive"])
+            assertEquals("1", p["useProxFootSearch"])
+        }
+    }
+
     @Test fun tripRequestForAddressAndCoordinate() = runBlocking {
         val address = "streetID:7:10:22021051:-1:Rennweg:Meran"
         val here = Station.hereId(46.671681234, 11.1594609)

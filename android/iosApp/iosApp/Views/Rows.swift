@@ -250,9 +250,13 @@ struct ConnectionRow: View {
                         TimeColumn(planned: arr, estimated: live || tracked ? c.arrival.estimated : nil, cancelled: c.cancelled)
                     }
                 }
+                // "221 › 🚶 3 min": rides and walks in order, like the official STA app; a walk is not a change.
                 HStack(spacing: 4) {
-                    ForEach(Array(c.legs.enumerated()), id: \.offset) { _, leg in
-                        if leg.mode != Mode.walk { LineBadge(line: leg.line, mode: leg.mode) }
+                    ForEach(Array(Bridge.shared.rowParts(c: c).enumerated()), id: \.offset) { i, p in
+                        if i > 0 {
+                            Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.secondary).accessibilityHidden(true)
+                        }
+                        if p.walk { WalkChip(minutes: p.walkMinutes.map { Int64($0.intValue) }) } else { LineBadge(line: p.leg.line, mode: p.leg.mode) }
                     }
                     NoticeBadges(notice: notice, strike: c.strike, onTap: onNotices)
                 }
@@ -274,6 +278,24 @@ struct ConnectionRow: View {
         .padding(.vertical, 2)
         .opacity(!c.cancelled && departs.map { Bridge.shared.departed(now: now, t: $0) } == true ? departedOpacity : 1)
         .contentShape(Rectangle())
+    }
+}
+
+/// A walk within a connection's row: the walk icon and its minutes ("🚶 3 min"), read out as "3 minutes on foot".
+struct WalkChip: View {
+    let minutes: Int64?
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Image(systemName: "figure.walk").font(.caption2)
+            if let minutes { Text(L("minutes_short", minutes)).font(.subheadline).monospacedDigit() }
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .background(Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 6))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(minutes.map { L("walk_exact_desc", $0) } ?? L("walk"))
     }
 }
 

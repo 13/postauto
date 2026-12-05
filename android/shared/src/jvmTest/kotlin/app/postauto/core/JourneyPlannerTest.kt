@@ -19,7 +19,8 @@ class JourneyPlannerTest {
         zipFile.delete()
     }
 
-    // A — B — C on one line, B' is 150 m from B, D is far away. Trains run B' → C.
+    // A — B — C on one line, B' is 150 m from B, D is far away. Trains run B' → C. E is 445 m from C and F 467 m
+    // from A (beyond the 400 m change walk, within the 500 m walk at either end); G is 612 m from C (too far).
     private val stops = """
         stop_id,stop_name,stop_lat,stop_lon
         "it:1:1:0:1","A","46.000","11.000"
@@ -27,6 +28,9 @@ class JourneyPlannerTest {
         "it:1:3:0:1","B2","46.10135","11.000"
         "it:1:4:0:1","C","46.300","11.000"
         "it:1:5:0:1","D","46.900","11.900"
+        "it:1:6:0:1","E","46.304","11.000"
+        "it:1:7:0:1","F","45.9958","11.000"
+        "it:1:8:0:1","G","46.3055","11.000"
     """
 
     private fun load(trips: List<Pair<String, String>>, stopTimes: String): OfflineTimetable {
@@ -128,6 +132,72 @@ class JourneyPlannerTest {
             assertEquals(listOf("10:00-10:50/100+walk+R"), c.map(::hm))
             assertEquals(Mode.WALK, c[0].legs[1].mode)
             assertEquals(1, c[0].transfers)
+        }
+    }
+
+    /** Dorf Tirol → Meran Theaterplatz: the bus to a stop near the destination and a walk, not another bus. */
+    @Test fun walksFromAStopNearTheDestination() {
+        load(
+            listOf("b1" to "bus", "f1" to "fast"),
+            """
+            "b1","10:00:00","10:00:00","it:1:1:0:1","1","0","0"
+            "b1","10:20:00","10:20:00","it:1:2:0:1","2","0","0"
+            "b1","10:40:00","10:40:00","it:1:4:0:1","3","0","0"
+            "f1","10:45:00","10:45:00","it:1:4:0:1","1","0","0"
+            "f1","10:55:00","10:55:00","it:1:6:0:1","2","0","0"
+            """,
+        ).use { tt ->
+            val c = tt.connections("it:1:1", "it:1:6", at, 5)
+            // 445 m straight: × 1.3 at 80 m/min = 7.2 → 8 min, before the 10:55 bus.
+            assertEquals("10:00-10:48/100+walk", hm(c.first()))
+            val walk = c.first().legs.last()
+            assertEquals(Mode.WALK, walk.mode)
+            assertEquals("C", walk.from.name)
+            assertEquals("E", walk.to.name)
+            assertEquals(0, c.first().transfers, "a walk at the end is not a change")
+            assertTrue(c.none { it.legs.size == 2 && it.legs.all { l -> l.mode != Mode.WALK } }, "the slower change is dominated: ${c.map(::hm)}")
+        }
+    }
+
+    @Test fun walksToAStopNearTheOrigin() {
+        load(
+            listOf("b1" to "bus"),
+            """
+            "b1","10:00:00","10:00:00","it:1:1:0:1","1","0","0"
+            "b1","10:20:00","10:20:00","it:1:2:0:1","2","0","0"
+            """,
+        ).use { tt ->
+            val c = tt.connections("it:1:7", "it:1:2", at, 5)
+            // 467 m straight → 8 min: leave F at 9:52 for the 10:00 bus at A.
+            assertEquals(listOf("09:52-10:20/walk+100"), c.map(::hm))
+            assertEquals(0, c[0].transfers)
+        }
+    }
+
+    @Test fun noWalkFromFurtherThan500m() {
+        load(
+            listOf("b1" to "bus"),
+            """
+            "b1","10:00:00","10:00:00","it:1:1:0:1","1","0","0"
+            "b1","10:40:00","10:40:00","it:1:4:0:1","2","0","0"
+            """,
+        ).use { tt ->
+            assertEquals(emptyList<String>(), tt.connections("it:1:1", "it:1:8", at, 5).map(::hm))
+        }
+    }
+
+    /** A bus that reaches the destination as early as the walk from its previous stop: stay on the bus. */
+    @Test fun ridesOnRatherThanWalkingForTheSameArrival() {
+        load(
+            listOf("b1" to "bus"),
+            """
+            "b1","10:00:00","10:00:00","it:1:1:0:1","1","0","0"
+            "b1","10:20:00","10:20:00","it:1:2:0:1","2","0","0"
+            "b1","10:23:00","10:23:00","it:1:3:0:1","3","0","0"
+            """,
+        ).use { tt ->
+            // B → B2 is 150 m: a 3 min walk, arriving 10:23 like the bus.
+            assertEquals("10:00-10:23/100", hm(tt.connections("it:1:1", "it:1:3", at, 5).first()))
         }
     }
 

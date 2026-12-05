@@ -237,7 +237,8 @@ fun DetailsSheet(
                         }
                     }
                 }
-                if (d.departure == null || li > 0) item(key = "h$li") { LegHeader(leg) { strikeNotices(leg) } }
+                // The walk row's details show its distance in the note above (with "approximate" when estimated).
+                if (d.departure == null || li > 0) item(key = "h$li") { LegHeader(if (d.walk != null) leg.copy(meters = null) else leg) { strikeNotices(leg) } }
                 if (leg.mode == Mode.WALK) return@forEachIndexed
                 val shown = stops.ifEmpty { listOf(leg.from, leg.to).filter { it.planned != null } }
                 val color = lineColor(leg.line, leg.mode)
@@ -447,13 +448,23 @@ private fun LegHeader(leg: Leg, onStrike: () -> Unit) {
         if (leg.mode == Mode.WALK) {
             Icon(AppIcons.Walk, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.width(12.dp))
-            val mins = leg.from.planned?.let { a -> leg.to.planned?.let { between(a, it).inWholeMinutes } }
+            // "Walk · 3 min · 174 m → Meran, Theaterplatz" (EFA's distance along the streets when it gives one).
+            val mins = walkLegMinutes(leg)
+            val distance = leg.meters?.let { formatDistance(it, stringResource(R.string.decimal_separator)) }
+            val minutes = mins?.let { stringResource(R.string.minutes_short, it) }
+            val desc = listOfNotNull(
+                stringResource(R.string.walk),
+                mins?.let { stringResource(R.string.walk_exact_desc, it) },
+                distance,
+                "→ " + leg.to.name,
+            ).joinToString(", ")
             Text(
-                stringResource(R.string.walk) + (mins?.let { " · $it min" } ?: "") + " →\u00A0" + leg.to.name,
+                listOfNotNull(stringResource(R.string.walk), minutes, distance).joinToString(" · ") + " →\u00A0" + leg.to.name,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { contentDescription = desc },
             )
         } else {
             LineBadge(leg.line, leg.mode)

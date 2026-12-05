@@ -1,0 +1,1050 @@
+{
+ "journeys": [
+  {
+   "legs": [
+    {
+     "duration": 780,
+     "origin": {
+      "isGlobalId": true,
+      "id": "it:22021:2401:0:730",
+      "name": "Tirol, Busbahnhof",
+      "disassembledName": "A",
+      "type": "platform",
+      "coord": [
+       46.689864,
+       11.155412
+      ],
+      "parent": {
+       "id": "it:22021:2401",
+       "name": "Tirol, Busbahnhof",
+       "type": "stop",
+       "coord": [
+        46.689777,
+        11.155265
+       ]
+      },
+      "departureTimePlanned": "2026-12-07T07:47:00Z",
+      "departureTimeEstimated": "2026-12-07T07:47:00Z",
+      "properties": {
+       "platformName": "A"
+      }
+     },
+     "destination": {
+      "isGlobalId": true,
+      "id": "it:22021:209:0:2",
+      "name": "Meran, Rennweg",
+      "disassembledName": "Rennweg",
+      "type": "platform",
+      "coord": [
+       46.672004,
+       11.159474
+      ],
+      "parent": {
+       "id": "it:22021:209",
+       "name": "Meran, Rennweg",
+       "type": "stop",
+       "coord": [
+        46.67168,
+        11.159461
+       ]
+      },
+      "arrivalTimePlanned": "2026-12-07T08:00:00Z",
+      "arrivalTimeEstimated": "2026-12-07T08:00:00Z"
+     },
+     "transportation": {
+      "id": "apb:01221: :R:26a",
+      "name": "Bus 221",
+      "disassembledName": "221",
+      "number": "221",
+      "product": {
+       "id": 22,
+       "class": 5,
+       "name": "Bus",
+       "iconId": 3
+      },
+      "destination": {
+       "name": "Meran Bahnhof"
+      }
+     },
+     "coords": [
+      [
+       46.689824,
+       11.155424
+      ],
+      [
+       46.683431,
+       11.160879
+      ],
+      [
+       46.675503,
+       11.170269
+      ],
+      [
+       46.680199,
+       11.168341
+      ],
+      [
+       46.671512,
+       11.170683
+      ],
+      [
+       46.668763,
+       11.16466
+      ],
+      [
+       46.671501,
+       11.159432
+      ],
+      [
+       46.672005,
+       11.159421
+      ]
+     ],
+     "stopSequence": [
+      {
+       "isGlobalId": true,
+       "id": "it:22021:2401:0:730",
+       "name": "Tirol, Busbahnhof",
+       "disassembledName": "A",
+       "type": "platform",
+       "coord": [
+        46.689864,
+        11.155412
+       ],
+       "parent": {
+        "id": "it:22021:2401",
+        "name": "Tirol, Busbahnhof",
+        "type": "stop",
+        "coord": [
+         46.689777,
+         11.155265
+        ]
+       },
+       "departureTimePlanned": "2026-12-07T07:47:00Z",
+       "properties": {
+        "platformName": "A"
+       }
+      },
+      {
+       "isGlobalId": true,
+       "id": "it:22021:2400:0:729",
+       "name": "Tirol, Tankstelle",
+       "disassembledName": "Tankstelle",
+       "type": "platform",
+       "coord": [
+        46.687451,
+        11.156925
+       ],
+       "parent": {
+        "id": "it:22021:2400",
+        "name": "Tirol, Tankstelle",
+        "type": "stop",
+        "coord": [
+         46.687468,
+         11.156952
+        ]
+       },
+       "arrivalTimePlanned": "2026-12-07T07:48:00Z",
+       "departureTimePlanned": "2026-12-07T07:48:00Z"
+      },
+      {
+       "isGlobalId": true,
+       "id": "it:22021:2399:0:728",
+       "name": "Tirol, Minigolf",
+       "disassembledName": "Minigolf",
+       "type": "platform",
+       "coord": [
+        46.68604,
+        11.158699
+       ],
+       "parent": {
+        "id": "it:22021:2399",
+        "name": "Tirol, Minigolf",
+        "type": "stop",
+        "coord": [
+         46.686104,
+         11.15865
+        ]
+       },
+       "arrivalTimePlanned": "2026-12-07T07:49:00Z",
+       "departureTimePlanned": "2026-12-07T07:49:00Z"
+      },
+      {
+       "isGlobalId": true,
+       "id": "it:22021:2398:0:726",
+       "name": "Tirol, Schwimmbad",
+       "disassembledName": "Schwimmbad",
+       "type": "platform",
+       "coord": [
+        46.683012,
+        11.161312
+       ],
+       "parent": {
+        "id": "it:22021:2398",
+        "name": "Tirol, Schwimmbad",
+        "type": "stop",
+        "coord": [
+         46.682986,
+         11.161259
+        ]
+       },
+       "arrivalTimePlanned": "2026-12-07T07:49:00Z",
+       "departureTimePlanned": "2026-12-07T07:49:00Z"
+      },
+      {
+       "isGlobalId": true,
+       "id": "it:22021:2396:0:722",
+       "name": "Zenoberg",
+       "type": "platform",
+       "coord": [
+        46.67566,
+        11.170315
+       ],
+       "parent": {
+        "id": "it:22021:2396",
+        "name": "Zenoberg",
+        "type": "stop",
+        "coord": [
+         46.675796,
+         11.170242
+        ]
+       },
+       "arrivalTimePlanned": "2026-12-07T07:51:00Z",
+       "departureTimePlanned": "2026-12-07T07:51:00Z"
+      },
+      {
+       "isGlobalId": true,
+       "id": "it:22021:2395:0:721",
+       "name": "Abzweigung Tirol",
+       "type": "platform",
+       "coord": [
+        46.682554,
+        11.166982
+       ],
+       "parent": {
+        "id": "it:22021:2395",
+        "name": "Abzweigung Tirol",
+        "type": "stop",
+        "coord": [
+         46.682328,
+         11.167038
+        ]
+       },
+       "arrivalTimePlanned": "2026-12-07T07:53:00Z",
+       "departureTimePlanned": "2026-12-07T07:53:00Z"
+      },
+      {
+       "isGlobalId": true,
+       "id": "it:22021:223:0:308",
+       "name": "Meran, St.-Georgen-Straße",
+       "disassembledName": "St.-Georgen-Straße",
+       "type": "platform",
+       "coord": [
+        46.670492,
+        11.16948
+       ],
+       "parent": {
+        "id": "it:22021:223",
+        "name": "Meran, St.-Georgen-Straße",
+        "type": "stop",
+        "coord": [
+         46.670429,
+         11.169465
+        ]
+       },
+       "arrivalTimePlanned": "2026-12-07T07:55:00Z",
+       "departureTimePlanned": "2026-12-07T07:55:00Z"
+      },
+      {
+       "isGlobalId": true,
+       "id": "it:22021:222:0:635",
+       "name": "Meran, Plankensteinstraße",
+       "disassembledName": "Plankensteinstraße",
+       "type": "platform",
+       "coord": [
+        46.668368,
+        11.165199
+       ],
+       "parent": {
+        "id": "it:22021:3110",
+        "name": "Meran, Plankensteinstraße",
+        "type": "stop",
+        "coord": [
+         46.668151,
+         11.165726
+        ]
+       },
+       "arrivalTimePlanned": "2026-12-07T07:57:00Z",
+       "departureTimePlanned": "2026-12-07T07:57:00Z"
+      },
+      {
+       "isGlobalId": true,
+       "id": "it:22021:209:0:2",
+       "name": "Meran, Rennweg",
+       "disassembledName": "Rennweg",
+       "type": "platform",
+       "coord": [
+        46.672004,
+        11.159474
+       ],
+       "parent": {
+        "id": "it:22021:209",
+        "name": "Meran, Rennweg",
+        "type": "stop",
+        "coord": [
+         46.67168,
+         11.159461
+        ]
+       },
+       "arrivalTimePlanned": "2026-12-07T08:00:00Z"
+      }
+     ]
+    },
+    {
+     "duration": 180,
+     "origin": {
+      "isGlobalId": true,
+      "id": "it:22021:209:0:2",
+      "name": "Meran, Rennweg",
+      "disassembledName": "Rennweg",
+      "type": "platform",
+      "coord": [
+       46.672004,
+       11.159474
+      ],
+      "parent": {
+       "id": "it:22021:209",
+       "name": "Meran, Rennweg",
+       "type": "stop",
+       "coord": [
+        46.67168,
+        11.159461
+       ]
+      },
+      "departureTimePlanned": "2026-12-07T08:00:00Z",
+      "departureTimeEstimated": "2026-12-07T08:00:00Z"
+     },
+     "destination": {
+      "isGlobalId": true,
+      "id": "it:22021:2014",
+      "name": "Meran, Theaterplatz",
+      "disassembledName": "Theaterplatz",
+      "type": "stop",
+      "coord": [
+       46.670782,
+       11.158876
+      ],
+      "parent": {
+       "id": "placeID:22021051:-1",
+       "name": "Meran",
+       "type": "locality"
+      },
+      "arrivalTimePlanned": "2026-12-07T08:03:00Z",
+      "arrivalTimeEstimated": "2026-12-07T08:03:00Z"
+     },
+     "transportation": {
+      "product": {
+       "class": 100,
+       "name": "footpath",
+       "iconId": 100
+      }
+     },
+     "distance": 174,
+     "coords": [
+      [
+       46.671996,
+       11.159421
+      ],
+      [
+       46.671744,
+       11.159424
+      ],
+      [
+       46.671699,
+       11.159436
+      ],
+      [
+       46.671501,
+       11.159428
+      ],
+      [
+       46.67142,
+       11.159437
+      ],
+      [
+       46.671422,
+       11.159333
+      ],
+      [
+       46.671398,
+       11.159162
+      ],
+      [
+       46.671401,
+       11.159018
+      ],
+      [
+       46.671148,
+       11.159034
+      ],
+      [
+       46.670932,
+       11.159052
+      ],
+      [
+       46.670851,
+       11.159049
+      ],
+      [
+       46.670815,
+       11.159047
+      ],
+      [
+       46.670825,
+       11.159022
+      ],
+      [
+       46.670835,
+       11.15893
+      ],
+      [
+       46.670836,
+       11.158878
+      ],
+      [
+       46.670782,
+       11.158876
+      ]
+     ],
+     "stopSequence": [
+      {
+       "isGlobalId": true,
+       "id": "it:22021:209:0:2",
+       "name": "Meran, Rennweg",
+       "disassembledName": "Rennweg",
+       "type": "platform",
+       "coord": [
+        46.672004,
+        11.159474
+       ],
+       "parent": {
+        "id": "it:22021:209",
+        "name": "Meran, Rennweg",
+        "type": "stop",
+        "coord": [
+         46.67168,
+         11.159461
+        ]
+       },
+       "departureTimePlanned": "2026-12-07T08:00:00Z"
+      },
+      {
+       "isGlobalId": true,
+       "id": "it:22021:2014",
+       "name": "Theaterplatz",
+       "type": "stop",
+       "coord": [
+        46.670782,
+        11.158876
+       ],
+       "parent": {
+        "id": "placeID:22021051:-1",
+        "type": "locality"
+       },
+       "arrivalTimePlanned": "2026-12-07T08:03:00Z"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "legs": [
+    {
+     "duration": 480,
+     "origin": {
+      "isGlobalId": true,
+      "id": "it:22021:221",
+      "name": "Meran, Therme",
+      "disassembledName": "Therme",
+      "type": "stop",
+      "coord": [
+       46.668572,
+       11.159154
+      ],
+      "parent": {
+       "id": "placeID:22021051:-1",
+       "name": "Meran",
+       "type": "locality"
+      },
+      "departureTimePlanned": "2026-12-07T07:50:00Z",
+      "departureTimeEstimated": "2026-12-07T07:50:00Z"
+     },
+     "destination": {
+      "isGlobalId": true,
+      "id": "it:22021:2254:0:594",
+      "name": "Meran, Otto-Huber-Straße",
+      "disassembledName": "Otto-Huber-Straße",
+      "type": "platform",
+      "coord": [
+       46.671079,
+       11.155567
+      ],
+      "parent": {
+       "id": "it:22021:2254",
+       "name": "Meran, Otto-Huber-Straße",
+       "type": "stop",
+       "coord": [
+        46.671085,
+        11.155711
+       ]
+      },
+      "arrivalTimePlanned": "2026-12-07T07:58:00Z",
+      "arrivalTimeEstimated": "2026-12-07T07:58:00Z"
+     },
+     "transportation": {
+      "product": {
+       "class": 100,
+       "name": "footpath",
+       "iconId": 100
+      }
+     },
+     "distance": 535,
+     "coords": [
+      [
+       46.668572,
+       11.159154
+      ],
+      [
+       46.668573,
+       11.159128
+      ],
+      [
+       46.668698,
+       11.159172
+      ],
+      [
+       46.668822,
+       11.159256
+      ],
+      [
+       46.669143,
+       11.159438
+      ],
+      [
+       46.669321,
+       11.159524
+      ],
+      [
+       46.669465,
+       11.15953
+      ],
+      [
+       46.669547,
+       11.159507
+      ],
+      [
+       46.669628,
+       11.159497
+      ],
+      [
+       46.669655,
+       11.159485
+      ],
+      [
+       46.669673,
+       11.159472
+      ],
+      [
+       46.670035,
+       11.159382
+      ],
+      [
+       46.670306,
+       11.159302
+      ],
+      [
+       46.670352,
+       11.15929
+      ],
+      [
+       46.67037,
+       11.159291
+      ],
+      [
+       46.67046,
+       11.159269
+      ],
+      [
+       46.670514,
+       11.159258
+      ],
+      [
+       46.670532,
+       11.159258
+      ],
+      [
+       46.670586,
+       11.159247
+      ],
+      [
+       46.670658,
+       11.159263
+      ],
+      [
+       46.670694,
+       11.159278
+      ],
+      [
+       46.670712,
+       11.159252
+      ],
+      [
+       46.670713,
+       11.159239
+      ],
+      [
+       46.670731,
+       11.15924
+      ],
+      [
+       46.670748,
+       11.159254
+      ],
+      [
+       46.670767,
+       11.159228
+      ],
+      [
+       46.670795,
+       11.159151
+      ],
+      [
+       46.670815,
+       11.159047
+      ],
+      [
+       46.670825,
+       11.159022
+      ],
+      [
+       46.670835,
+       11.15893
+      ],
+      [
+       46.670861,
+       11.158552
+      ],
+      [
+       46.670871,
+       11.158474
+      ],
+      [
+       46.670897,
+       11.158044
+      ],
+      [
+       46.670942,
+       11.157588
+      ],
+      [
+       46.671027,
+       11.156389
+      ],
+      [
+       46.671038,
+       11.156298
+      ],
+      [
+       46.67104,
+       11.15618
+      ],
+      [
+       46.671088,
+       11.155554
+      ]
+     ],
+     "stopSequence": [
+      {
+       "isGlobalId": true,
+       "id": "it:22021:221",
+       "name": "Therme",
+       "type": "stop",
+       "coord": [
+        46.668572,
+        11.159154
+       ],
+       "parent": {
+        "id": "placeID:22021051:-1",
+        "type": "locality"
+       },
+       "departureTimePlanned": "2026-12-07T07:50:00Z"
+      },
+      {
+       "isGlobalId": true,
+       "id": "it:22021:2254:0:594",
+       "name": "Meran, Otto-Huber-Straße",
+       "disassembledName": "Otto-Huber-Straße",
+       "type": "platform",
+       "coord": [
+        46.671079,
+        11.155567
+       ],
+       "parent": {
+        "id": "it:22021:2254",
+        "name": "Meran, Otto-Huber-Straße",
+        "type": "stop",
+        "coord": [
+         46.671085,
+         11.155711
+        ]
+       },
+       "arrivalTimePlanned": "2026-12-07T07:58:00Z"
+      }
+     ]
+    },
+    {
+     "duration": 60,
+     "origin": {
+      "isGlobalId": true,
+      "id": "it:22021:2254:0:594",
+      "name": "Meran, Otto-Huber-Straße",
+      "disassembledName": "Otto-Huber-Straße",
+      "type": "platform",
+      "coord": [
+       46.671079,
+       11.155567
+      ],
+      "parent": {
+       "id": "it:22021:2254",
+       "name": "Meran, Otto-Huber-Straße",
+       "type": "stop",
+       "coord": [
+        46.671085,
+        11.155711
+       ]
+      },
+      "departureTimePlanned": "2026-12-07T07:58:00Z",
+      "departureTimeEstimated": "2026-12-07T07:58:00Z"
+     },
+     "destination": {
+      "isGlobalId": true,
+      "id": "it:22021:2014:0:535",
+      "name": "Meran, Theaterplatz",
+      "disassembledName": "Theaterplatz",
+      "type": "platform",
+      "coord": [
+       46.670782,
+       11.158876
+      ],
+      "parent": {
+       "id": "it:22021:2014",
+       "name": "Meran, Theaterplatz",
+       "type": "stop",
+       "coord": [
+        46.67083,
+        11.15876
+       ]
+      },
+      "arrivalTimePlanned": "2026-12-07T07:59:00Z",
+      "arrivalTimeEstimated": "2026-12-07T07:59:00Z"
+     },
+     "transportation": {
+      "id": "apb:01M01: :H:26a",
+      "name": "Bus 1",
+      "disassembledName": "1ME",
+      "number": "1",
+      "product": {
+       "id": 22,
+       "class": 5,
+       "name": "Bus",
+       "iconId": 3
+      },
+      "destination": {
+       "name": "Seilbahn Meran 2000"
+      }
+     },
+     "coords": [
+      [
+       46.671087,
+       11.155567
+      ],
+      [
+       46.671027,
+       11.156389
+      ],
+      [
+       46.670941,
+       11.157587
+      ],
+      [
+       46.670902,
+       11.158049
+      ],
+      [
+       46.670839,
+       11.158883
+      ],
+      [
+       46.670839,
+       11.158883
+      ]
+     ],
+     "stopSequence": [
+      {
+       "isGlobalId": true,
+       "id": "it:22021:2254:0:594",
+       "name": "Meran, Otto-Huber-Straße",
+       "disassembledName": "Otto-Huber-Straße",
+       "type": "platform",
+       "coord": [
+        46.671079,
+        11.155567
+       ],
+       "parent": {
+        "id": "it:22021:2254",
+        "name": "Meran, Otto-Huber-Straße",
+        "type": "stop",
+        "coord": [
+         46.671085,
+         11.155711
+        ]
+       },
+       "departureTimePlanned": "2026-12-07T07:58:00Z"
+      },
+      {
+       "isGlobalId": true,
+       "id": "it:22021:2014:0:535",
+       "name": "Meran, Theaterplatz",
+       "disassembledName": "Theaterplatz",
+       "type": "platform",
+       "coord": [
+        46.670782,
+        11.158876
+       ],
+       "parent": {
+        "id": "it:22021:2014",
+        "name": "Meran, Theaterplatz",
+        "type": "stop",
+        "coord": [
+         46.67083,
+         11.15876
+        ]
+       },
+       "arrivalTimePlanned": "2026-12-07T07:59:00Z"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "legs": [
+    {
+     "duration": 252,
+     "origin": {
+      "isGlobalId": true,
+      "id": "it:22021:221",
+      "name": "Meran, Therme",
+      "disassembledName": "Therme",
+      "type": "stop",
+      "coord": [
+       46.668572,
+       11.159154
+      ],
+      "parent": {
+       "id": "placeID:22021051:1",
+       "name": "Meran",
+       "type": "locality"
+      },
+      "departureTimePlanned": "2026-12-07T07:40:00Z",
+      "departureTimeEstimated": "2026-12-07T07:40:00Z"
+     },
+     "destination": {
+      "isGlobalId": true,
+      "id": "it:22021:2014",
+      "name": "Meran, Theaterplatz",
+      "disassembledName": "Theaterplatz",
+      "type": "stop",
+      "coord": [
+       46.670782,
+       11.158876
+      ],
+      "parent": {
+       "id": "placeID:22021051:1",
+       "name": "Meran",
+       "type": "locality"
+      },
+      "arrivalTimePlanned": "2026-12-07T07:44:12Z",
+      "arrivalTimeEstimated": "2026-12-07T07:44:12Z"
+     },
+     "transportation": {
+      "product": {
+       "class": 100,
+       "name": "footpath",
+       "iconId": 100
+      }
+     },
+     "distance": 280,
+     "coords": [
+      [
+       46.668572,
+       11.159154
+      ],
+      [
+       46.668576,
+       11.159133
+      ],
+      [
+       46.668699,
+       11.159178
+      ],
+      [
+       46.668822,
+       11.15925
+      ],
+      [
+       46.669143,
+       11.159438
+      ],
+      [
+       46.66926,
+       11.159492
+      ],
+      [
+       46.669322,
+       11.159519
+      ],
+      [
+       46.669383,
+       11.159528
+      ],
+      [
+       46.669408,
+       11.159528
+      ],
+      [
+       46.66947,
+       11.159528
+      ],
+      [
+       46.66955,
+       11.15951
+      ],
+      [
+       46.669624,
+       11.159492
+      ],
+      [
+       46.669655,
+       11.159483
+      ],
+      [
+       46.669673,
+       11.159474
+      ],
+      [
+       46.670037,
+       11.159384
+      ],
+      [
+       46.670074,
+       11.159376
+      ],
+      [
+       46.670308,
+       11.159304
+      ],
+      [
+       46.670351,
+       11.159295
+      ],
+      [
+       46.67037,
+       11.159295
+      ],
+      [
+       46.670462,
+       11.159268
+      ],
+      [
+       46.670511,
+       11.159259
+      ],
+      [
+       46.670536,
+       11.159259
+      ],
+      [
+       46.670585,
+       11.15925
+      ],
+      [
+       46.670659,
+       11.159268
+      ],
+      [
+       46.67069,
+       11.159277
+      ],
+      [
+       46.670696,
+       11.159277
+      ],
+      [
+       46.670702,
+       11.159268
+      ],
+      [
+       46.670709,
+       11.15925
+      ],
+      [
+       46.670715,
+       11.159241
+      ],
+      [
+       46.670727,
+       11.159241
+      ],
+      [
+       46.670733,
+       11.159241
+      ],
+      [
+       46.670746,
+       11.15925
+      ],
+      [
+       46.670764,
+       11.159223
+      ],
+      [
+       46.670795,
+       11.159151
+      ],
+      [
+       46.67082,
+       11.159052
+      ],
+      [
+       46.670826,
+       11.159025
+      ],
+      [
+       46.670838,
+       11.158926
+      ],
+      [
+       46.670838,
+       11.158872
+      ],
+      [
+       46.670782,
+       11.158876
+      ]
+     ],
+     "stopSequence": []
+    }
+   ]
+  }
+ ]
+}

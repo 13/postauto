@@ -128,4 +128,17 @@ class WalkTest {
         assertEquals(0, c.transfers)
         assertEquals("Theaterplatz", c.arrival.name)
     }
+
+    @Test fun rowPartsShowWalksButNotPlatformChanges() {
+        val ride1 = Leg("221", Mode.BUS, "Meran", st("Tirol", t(8, 47)), st("Rennweg", arr = t(9, 0)))
+        val platform = Leg(null, Mode.WALK, "", st("Rennweg", t(9, 0)), st("Rennweg", arr = t(9, 0)))
+        val ride2 = Leg("1", Mode.BUS, "Theaterplatz", st("Rennweg", t(9, 2)), st("Theaterplatz", arr = t(9, 4)))
+        val parts = rowParts(Connection(listOf(ride1, platform, ride2)))
+        assertEquals(listOf("221", "1"), parts.map { it.leg.line }, "a walk of no time is no part of the row")
+        val timeless = Leg(null, Mode.WALK, "", st("Rennweg"), st("Theaterplatz"))
+        assertEquals(listOf(null, null), rowParts(Connection(listOf(ride1, timeless))).map { it.walkMinutes })
+        assertTrue(rowParts(Connection(listOf(ride1, timeless)))[1].walk)
+        assertEquals(1, walkLegMinutes(Leg(null, Mode.WALK, "", st("A", t(9, 0)), StopTime(null, "B", LocalDateTime(2026, 12, 7, 9, 0, 20), null, null, null))))
+        assertNull(walkLegMinutes(ride1))
+    }
 }

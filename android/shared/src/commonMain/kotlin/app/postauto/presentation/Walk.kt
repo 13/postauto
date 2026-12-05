@@ -152,3 +152,32 @@ fun pointlessNextToWalk(c: Connection, walk: Walk, arriveBy: Boolean): Boolean {
  */
 fun connectionRows(loaded: List<Connection>, walk: Walk?, arriveBy: Boolean): List<Connection> =
     loaded.filter { !isWalkOnly(it) && (walk == null || !pointlessNextToWalk(it, walk, arriveBy)) }
+
+/**
+ * Whole minutes on foot of a walk leg (rounded up, at least 1), as rows and the details sheet show it; null for a ride,
+ * a walk without times, or one of no time at all (EFA's change of platform within a stop).
+ */
+fun walkLegMinutes(leg: Leg): Int? {
+    if (leg.mode != Mode.WALK) return null
+    val a = leg.from.planned ?: return null
+    val b = leg.to.planned ?: return null
+    val secs = between(a, b).inWholeSeconds
+    if (secs <= 0) return null
+    return ceil(secs / 60.0).toInt()
+}
+
+/**
+ * One part of a connection row, in order: a ride (its line badge) or a walk ([walkMinutes] set) like the official STA
+ * app's "221 › 🚶 3". A walk before, after or between rides is a part of its own, never a change; a walk of no time
+ * (EFA's change of platform within a stop) is left out.
+ */
+data class RowPart(val leg: Leg, val walkMinutes: Int?) {
+    val walk: Boolean get() = leg.mode == Mode.WALK
+}
+
+/** The parts of a connection's row (see [RowPart]); a walk-only journey is its one walk. */
+fun rowParts(c: Connection): List<RowPart> = c.legs.mapNotNull { leg ->
+    if (leg.mode != Mode.WALK) return@mapNotNull RowPart(leg, null)
+    val m = walkLegMinutes(leg)
+    if (m == null && c.legs.size > 1 && leg.from.planned != null && leg.to.planned != null) null else RowPart(leg, m)
+}

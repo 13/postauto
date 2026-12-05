@@ -389,7 +389,18 @@ fun ConnectionRow(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                c.legs.filter { it.mode != Mode.WALK || c.legs.size == 1 }.forEach { LineBadge(it.line, it.mode) }
+                // "221 › 🚶 3 min": rides and walks in order, like the official STA app; a walk is not a change.
+                rowParts(c).forEachIndexed { i, p ->
+                    if (i > 0) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    if (p.walk) WalkChip(p.walkMinutes) else LineBadge(p.leg.line, p.leg.mode)
+                }
                 NoticeBadges(notice, c.strike, onNotices)
                 if (c.cancelled) {
                     Text(stringResource(R.string.cancelled), color = StatusColors.late(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
@@ -403,6 +414,32 @@ fun ConnectionRow(
             firstRide?.from?.platform?.let { PlatformText(firstRide.mode, it, firstRide.from.plannedPlatform) }
         }
         RowClock(cd, gone, c.cancelled)
+    }
+}
+
+/** A walk within a connection's row: the walk icon and its minutes ("🚶 3 min"), read out as "3 minutes on foot". */
+@Composable
+fun WalkChip(minutes: Int?, modifier: Modifier = Modifier) {
+    val desc = minutes?.let { stringResource(R.string.walk_exact_desc, it) } ?: stringResource(R.string.walk)
+    Row(
+        modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 6.dp, vertical = 3.dp)
+            .semantics(mergeDescendants = true) { contentDescription = desc },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(AppIcons.Walk, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(14.dp))
+        if (minutes != null) {
+            Spacer(Modifier.width(2.dp))
+            Text(
+                stringResource(R.string.minutes_short, minutes),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 14.sp,
+                maxLines = 1,
+                style = Tabular,
+            )
+        }
     }
 }
 

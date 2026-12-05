@@ -116,13 +116,21 @@ class EfaClient(
             return best.values.sortedByDescending { it.second }.map { it.first }
         }
 
-        /** The origin/destination parameters of a trip request. */
+        /**
+         * The origin/destination parameters of a trip request, with EFA's proximity footpaths
+         * (`ptOptionsActive=1&useProxFootSearch=1`): without them EFA only routes between the two stops themselves, so
+         * Dorf Tirol → Meran Theaterplatz meant 221 to Meran station and a change to 201/212 (09:08) instead of 221 to
+         * Rennweg and a 174 m walk (09:03), as the official STA app shows. EFA picks the nearby stops and the walking
+         * radius itself (up to 535 m seen); `trITMOTvalue100`, `trITDepMOTvalue`/`trITArrMOTvalue` and
+         * `trITMOT` change nothing for stop-to-stop requests (checked against the live API, Dec 2026), so none is sent.
+         */
         fun tripParams(fromId: String, toId: String, arriveBy: Boolean): Map<String, String> {
             val (ot, on) = point(fromId)
             val (dt, dn) = point(toId)
             return mapOf(
                 "outputFormat" to "rapidJSON", "type_origin" to ot, "name_origin" to on,
                 "type_destination" to dt, "name_destination" to dn, "itdTripDateTimeDepArr" to if (arriveBy) "arr" else "dep",
+                "ptOptionsActive" to "1", "useProxFootSearch" to "1",
             )
         }
 
@@ -278,8 +286,9 @@ object EfaParser {
         return StopTime(
             // An address id ("streetID:…", "coord:…") cut like a stop id would look like a (nonexistent) station.
             stationId = if (place) null else (parentId?.takeIf { it.startsWith("it:") || it.startsWith("at:") } ?: id)?.let(::stationOf),
-            // A stop point's own name is its platform; an address's parent is only the town.
-            name = (if (place) null else o.obj("parent").str("name")) ?: o.str("name").orEmpty(),
+            // A stop point's own name is its platform; an address's parent is only the town, and so is a stop's (the
+            // end of a footpath: "Meran, Theaterplatz" in "Meran").
+            name = (if (place || o.obj("parent").str("type") == "locality") null else o.obj("parent").str("name")) ?: o.str("name").orEmpty(),
             arrPlanned = time(o.str("arrivalTimePlanned")),
             arrEstimated = time(o.str("arrivalTimeEstimated")),
             depPlanned = time(o.str("departureTimePlanned")),

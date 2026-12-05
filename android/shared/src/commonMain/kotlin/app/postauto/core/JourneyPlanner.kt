@@ -3,6 +3,7 @@ package app.postauto.core
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlin.concurrent.Volatile
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.sqrt
 
@@ -27,8 +28,38 @@ internal class JourneyPlanner(
 
     private class Walks(val to: Array<IntArray>, val secs: Array<IntArray>)
 
-    /** Stops within [MAX_WALK_M] of each other, with a walking time (straight line × detour, slow pace, + buffer). */
-    private val walks: Walks by lazy {
+    /** Station positions (NaN when unknown) and a grid of them for neighbour searches. */
+    private class Positions(val lat: DoubleArray, val lon: DoubleArray, val grid: HashMap<Long, MutableList<Int>>) {
+        /**
+         * Stations other than [i] within [maxM] metres (straight line, local flat approximation) as (station, metres).
+         * The grid cells cover 550 m: enough for every radius used here.
+         */
+        fun near(i: Int, maxM: Double): List<Pair<Int, Double>> {
+            if (lat[i].isNaN()) return emptyList()
+            val gy = (lat[i] / CELL).toInt()
+            val gx = (lon[i] / CELL).toInt()
+            val mPerDegLon = M_PER_DEG_LAT * cos(toRadians(lat[i]))
+            val out = ArrayList<Pair<Int, Double>>()
+            for (dy in -1..1) for (dx in -2..2) {
+                grid[key(gy + dy, gx + dx)]?.forEach { j ->
+                    if (j == i) return@forEach
+                    val dyM = (lat[j] - lat[i]) * M_PER_DEG_LAT
+                    val dxM = (lon[j] - lon[i]) * mPerDegLon
+                    val d = sqrt(dyM * dyM + dxM * dxM)
+                    if (d <= maxM) out += j to d
+                }
+            }
+            return out
+        }
+
+        companion object {
+            const val CELL = 0.005 // ≈ 550 m in latitude, ≈ 380 m in longitude here: neighbours are in adjacent cells
+            const val M_PER_DEG_LAT = 111_195.0
+            fun key(a: Int, b: Int) = (a.toLong() shl 32) xor (b.toLong() and 0xffffffffL)
+        }
+    }
+
+    private val positions: Positions by lazy {
         val lat = DoubleArray(stationCount) { Double.NaN }
         val lon = DoubleArray(stationCount) { Double.NaN }
         sql.query("SELECT id, lat, lon FROM station WHERE lat IS NOT NULL AND lon IS NOT NULL") {
@@ -39,40 +70,41 @@ internal class JourneyPlanner(
                 lon[id] = lo
             }
         }
-        val cell = 0.005 // ≈ 550 m in latitude, ≈ 380 m in longitude here: neighbours are in adjacent cells
         val grid = HashMap<Long, MutableList<Int>>()
-        fun key(a: Int, b: Int) = (a.toLong() shl 32) xor (b.toLong() and 0xffffffffL)
         for (i in 0 until stationCount) {
             if (lat[i].isNaN()) continue
-            grid.getOrPut(key((lat[i] / cell).toInt(), (lon[i] / cell).toInt())) { ArrayList() }.add(i)
+            grid.getOrPut(Positions.key((lat[i] / Positions.CELL).toInt(), (lon[i] / Positions.CELL).toInt())) { ArrayList() }.add(i)
         }
+        Positions(lat, lon, grid)
+    }
+
+    /** Stops within [MAX_WALK_M] of each other, with a walking time (straight line × detour, slow pace, + buffer). */
+    private val walks: Walks by lazy {
+        val p = positions
         val to = Array(stationCount) { IntArray(0) }
         val secs = Array(stationCount) { IntArray(0) }
-        val mPerDegLat = 111_195.0
         for (i in 0 until stationCount) {
-            if (lat[i].isNaN()) continue
-            val gy = (lat[i] / cell).toInt()
-            val gx = (lon[i] / cell).toInt()
-            val mPerDegLon = mPerDegLat * cos(toRadians(lat[i]))
-            val ns = ArrayList<Int>()
-            val ts = ArrayList<Int>()
-            for (dy in -1..1) for (dx in -2..2) {
-                grid[key(gy + dy, gx + dx)]?.forEach { j ->
-                    if (j == i) return@forEach
-                    val dyM = (lat[j] - lat[i]) * mPerDegLat
-                    val dxM = (lon[j] - lon[i]) * mPerDegLon
-                    val d = sqrt(dyM * dyM + dxM * dxM)
-                    if (d <= MAX_WALK_M) {
-                        ns += j
-                        ts += (WALK_BUFFER_S + d * WALK_DETOUR / WALK_SPEED_MPS).toInt()
-                    }
-                }
-            }
-            to[i] = ns.toIntArray()
-            secs[i] = ts.toIntArray()
+            val ns = p.near(i, MAX_WALK_M)
+            to[i] = IntArray(ns.size) { ns[it].first }
+            secs[i] = IntArray(ns.size) { (WALK_BUFFER_S + ns[it].second * WALK_DETOUR / WALK_SPEED_MPS).toInt() }
         }
         Walks(to, secs)
     }
+
+    /**
+     * The walks at the ends of a journey: from the origin [end] to a nearby stop (access), or from a nearby stop to the
+     * destination [end] (egress), as station → seconds: the [END_WALK_STOPS] nearest stops within [END_WALK_M] (never
+     * [other], the journey's other end: walking all the way stays the 400 m walk between stops). The time is the app's
+     * walking estimate (`walkMinutes`: straight line × 1.3 at 80 m/min, whole minutes), as the stop picker and the
+     * walk row show it; so Dorf Tirol → Meran Theaterplatz is 221 to Rennweg and a 2 min walk, as EFA and the official
+     * app plan it, instead of a change at Meran station.
+     */
+    private fun endWalks(end: Int, other: Int): Map<Int, Int> =
+        positions.near(end, END_WALK_M)
+            .filter { it.first != other }
+            .sortedBy { it.second }
+            .take(END_WALK_STOPS)
+            .associate { (j, d) -> j to endWalkSeconds(d) }
 
     // ------------------------------------------------------------------ connections of a time window
 
@@ -227,6 +259,17 @@ internal class JourneyPlanner(
             ready[n] = arrival[n]
             walkFrom[n] = src
         }
+        // Access: walking to one of the origin's nearest stops, at the walking estimate (quicker than a change walk).
+        for ((n, secs) in endWalks(src, dst)) {
+            if (t + secs < arrival[n]) {
+                arrival[n] = t + secs
+                ready[n] = arrival[n]
+                walkFrom[n] = src
+            }
+        }
+        // Egress: from one of the destination's nearest stops on foot, once a ride gets there.
+        val egress = IntArray(stationCount) { -1 }
+        for ((n, secs) in endWalks(dst, src)) egress[n] = secs
 
         var i = tl.firstAtOrAfter(t)
         while (i < tl.size) {
@@ -238,7 +281,8 @@ internal class JourneyPlanner(
             if (boarded[tr] != -1 && fl and 2 == 0) {
                 val s = tl.to[i]
                 val a = tl.arr[i]
-                if (a < arrival[s]) {
+                // At the destination a ride beats a walk that arrives at the same time: stay on the bus.
+                if (a < arrival[s] || (s == dst && a == arrival[s] && walkFrom[s] != -1)) {
                     arrival[s] = a
                     ready[s] = a + CHANGE_S
                     enter[s] = boarded[tr]
@@ -254,6 +298,13 @@ internal class JourneyPlanner(
                             exit[n] = -1
                             walkFrom[n] = s
                         }
+                    }
+                    val e = egress[s]
+                    if (e >= 0 && a + e < arrival[dst]) {
+                        arrival[dst] = a + e
+                        ready[dst] = a + e
+                        exit[dst] = -1
+                        walkFrom[dst] = s
                     }
                 }
             }
@@ -379,6 +430,15 @@ internal class JourneyPlanner(
         const val WALK_SPEED_MPS = 1.1
         const val WALK_DETOUR = 1.3
         const val WALK_BUFFER_S = 60.0
+
+        /** How far the planner walks from the origin to a stop, or from a stop to the destination (straight line). */
+        const val END_WALK_M = 500.0
+
+        /** At most this many stops (the nearest) at each end are walked to or from. */
+        const val END_WALK_STOPS = 6
+
+        /** The app's walking estimate (`walkMinutes` in the stop picker): × 1.3 at 80 m/min, whole minutes, at least 1. */
+        fun endWalkSeconds(straightM: Double): Int = ceil(straightM.toInt() * WALK_DETOUR / 80.0).toInt().coerceAtLeast(1) * 60
         const val WINDOW_S = 10 * 3600
         const val REUSE_HORIZON_S = 5 * 3600
     }

@@ -157,7 +157,7 @@ fun shareText(d: Details, w: RideWords): String {
     rides.forEachIndexed { i, r ->
         val leg = r.leg
         if (leg.mode == Mode.WALK) {
-            val mins = minutesBetween(leg.from.planned, leg.to.planned)
+            val mins = walkLegMinutes(leg)
             out += w.walk + (mins?.let { " · $it min" } ?: "") + " → " + leg.to.name
             return@forEachIndexed
         }

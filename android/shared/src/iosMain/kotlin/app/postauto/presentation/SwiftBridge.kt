@@ -70,6 +70,12 @@ object Bridge {
 
     fun minutes(from: LocalDateTime?, to: LocalDateTime?): Long? = minutesBetween(from, to)
 
+    /** A connection row's rides and walks in order ("221 › 🚶 3 min", see [RowPart]). */
+    fun rowParts(c: Connection): List<RowPart> = app.postauto.presentation.rowParts(c)
+
+    /** Whole minutes on foot of a walk leg (see [walkLegMinutes]); null for a ride or a walk without time. */
+    fun walkLegMinutes(leg: app.postauto.core.Leg): Int? = app.postauto.presentation.walkLegMinutes(leg)
+
     fun countdown(now: LocalDateTime, t: LocalDateTime): Long? = countdownMinutes(now, t)
 
     fun departed(now: LocalDateTime, t: LocalDateTime): Boolean = app.postauto.presentation.departed(now, t)
