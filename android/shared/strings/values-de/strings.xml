@@ -2,6 +2,7 @@
 <resources>
     <string name="now">Jetzt</string>
     <string name="now_short">jetzt</string>
+    <string name="departed_short">abgefahren</string>
     <string name="minutes_short">%1$d min</string>
     <string name="hours_minutes">%1$d h %2$s</string>
     <string name="today">Heute</string>

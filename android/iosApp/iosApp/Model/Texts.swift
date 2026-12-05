@@ -13,7 +13,7 @@ func L(_ key: String, _ args: CVarArg...) -> String {
 enum Texts {
     static func time(_ t: Kotlinx_datetimeLocalDateTime) -> String { Bridge.shared.hm(t: t) }
 
-    /// "now" / "7 min", or nil an hour or more ahead (rows then show only the time).
+    /// "now" / "7 min", or nil an hour or more ahead, departed, or on another day (rows then show only the time).
     static func countdown(now: Kotlinx_datetimeLocalDateTime, to t: Kotlinx_datetimeLocalDateTime) -> String? {
         guard let m = Bridge.shared.countdown(now: now, t: t)?.int64Value else { return nil }
         return m == 0 ? L("now_short") : L("minutes_short", m)

@@ -72,6 +72,8 @@ object Bridge {
 
     fun countdown(now: LocalDateTime, t: LocalDateTime): Long? = countdownMinutes(now, t)
 
+    fun departed(now: LocalDateTime, t: LocalDateTime): Boolean = app.postauto.presentation.departed(now, t)
+
     fun lineColor(line: String?, mode: Mode): Long = lineColorArgb(line, mode)
 
     fun distance(meters: Int, separator: String): String = formatDistance(meters, separator)

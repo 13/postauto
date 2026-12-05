@@ -20,6 +20,28 @@ class DisplayTest {
         assertNull(countdownMinutes(now, LocalDateTime(2026, 12, 1, 11, 0)))
     }
 
+    /** The reported board at 07:07: yesterday's 20:17 and today's 06:34 had said "now". */
+    @Test fun pastRowsAreDepartedNotNow() {
+        val now = LocalDateTime(2026, 12, 5, 7, 7, 40)
+        assertNull(countdownMinutes(now, LocalDateTime(2026, 12, 4, 20, 17)))
+        assertTrue(departed(now, LocalDateTime(2026, 12, 4, 20, 17)))
+        assertNull(countdownMinutes(now, LocalDateTime(2026, 12, 5, 6, 34)))
+        assertTrue(departed(now, LocalDateTime(2026, 12, 5, 6, 34)))
+        // "now" only from a minute past to due.
+        assertEquals(0, countdownMinutes(now, LocalDateTime(2026, 12, 5, 7, 6)))
+        assertFalse(departed(now, LocalDateTime(2026, 12, 5, 7, 6)))
+        assertNull(countdownMinutes(now, LocalDateTime(2026, 12, 5, 7, 5)))
+        assertTrue(departed(now, LocalDateTime(2026, 12, 5, 7, 5)))
+        assertEquals(8, countdownMinutes(now, LocalDateTime(2026, 12, 5, 7, 15)))
+        assertFalse(departed(now, LocalDateTime(2026, 12, 5, 7, 15)))
+    }
+
+    @Test fun otherDaysGetNoCountdown() {
+        val now = LocalDateTime(2026, 12, 5, 23, 50)
+        assertNull(countdownMinutes(now, LocalDateTime(2026, 12, 6, 0, 10))) // tomorrow: the day header says so
+        assertFalse(departed(now, LocalDateTime(2026, 12, 6, 0, 10)))
+    }
+
     @Test fun noLiveDataWindow() {
         val now = LocalDateTime(2026, 12, 1, 10, 0)
         fun f(min: Long = 14, tracked: Boolean = false, cancelled: Boolean = false, live: Boolean = true, chosen: Boolean = false) =
@@ -30,6 +52,8 @@ class DisplayTest {
         assertFalse(f(tracked = true))
         assertFalse(f(cancelled = true))
         assertFalse(f(live = false))
+        assertFalse(f(-5)) // departed: "no live data" means nothing any more
+        assertTrue(f(-1))
     }
 
     @Test fun durationParts() = assertEquals(DurationParts(1, 5), 65.minutes.parts())

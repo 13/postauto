@@ -38,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -197,6 +198,8 @@ fun DepartureRow(
     onClick: () -> Unit,
 ) {
     val cd = countdown(now, d.effective)
+    val gone = !d.cancelled && departed(now, d.effective)
+    val departedLabel = stringResource(R.string.departed_short)
     val noticeLabel = stringResource(R.string.notice)
     val noLive = showNoLiveData(d.tracked, d.cancelled, d.effective, now, live, timeChosen)
     val noLiveLabel = stringResource(R.string.no_live_data)
@@ -207,6 +210,7 @@ fun DepartureRow(
     val desc = buildString {
         append(d.line).append(" → ").append(d.destination).append(", ").append(d.planned.hm())
         if (cd != null) append(", ").append(cd)
+        if (gone) append(", ").append(departedLabel)
         if (noLive) append(", ").append(noLiveLabel)
         if (platformDesc != null) append(", ").append(platformDesc)
         if (d.wheelchair == true) append(", ").append(wheelchairLabel)
@@ -219,6 +223,7 @@ fun DepartureRow(
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = desc }
+            .alpha(if (gone) DEPARTED_ALPHA else 1f)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -247,14 +252,29 @@ fun DepartureRow(
                 AccessMarks(d.wheelchair, d.bikes)
             }
         }
-        if (cd != null && !d.cancelled) {
-            Text(
-                cd,
-                style = MaterialTheme.typography.titleMedium.merge(Tabular),
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
+        RowClock(cd, gone, d.cancelled)
+    }
+}
+
+/** Departed rows are drawn at this opacity. */
+private const val DEPARTED_ALPHA = 0.5f
+
+/** The end of a board row: the countdown ("8 min", "now"), "departed" once it has left, or nothing. */
+@Composable
+private fun RowClock(countdown: String?, departed: Boolean, cancelled: Boolean) {
+    when {
+        cancelled -> {}
+        departed -> Text(
+            stringResource(R.string.departed_short),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        countdown != null -> Text(
+            countdown,
+            style = MaterialTheme.typography.titleMedium.merge(Tabular),
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+        )
     }
 }
 
@@ -274,6 +294,7 @@ fun ConnectionRow(
     val depPlanned = dep.planned ?: return
     val arrPlanned = arr.planned ?: return
     val cd = countdown(now, dep.estimated ?: depPlanned)
+    val gone = !c.cancelled && departed(now, dep.estimated ?: depPlanned)
     val firstRide = c.legs.firstOrNull { it.mode != Mode.WALK }
     val tracked = firstRide?.tracked ?: false
     val noLive = showNoLiveData(tracked, c.cancelled, dep.estimated ?: depPlanned, now, live, timeChosen)
@@ -281,6 +302,7 @@ fun ConnectionRow(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
+            .alpha(if (gone) DEPARTED_ALPHA else 1f)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -325,9 +347,7 @@ fun ConnectionRow(
             }
             firstRide?.from?.platform?.let { PlatformText(firstRide.mode, it, firstRide.from.plannedPlatform) }
         }
-        if (cd != null && !c.cancelled) {
-            Text(cd, style = MaterialTheme.typography.titleMedium.merge(Tabular), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-        }
+        RowClock(cd, gone, c.cancelled)
     }
 }
 

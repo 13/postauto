@@ -162,12 +162,31 @@ struct DepartureRow: View {
                 }
             }
             Spacer(minLength: 4)
-            if !d.cancelled, let cd = Texts.countdown(now: now, to: d.estimated ?? d.planned) {
-                Text(cd).font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.tint)
-            }
+            RowClock(now: now, departs: d.estimated ?? d.planned, cancelled: d.cancelled)
         }
         .padding(.vertical, 2)
+        .opacity(!d.cancelled && Bridge.shared.departed(now: now, t: d.estimated ?? d.planned) ? departedOpacity : 1)
         .contentShape(Rectangle())
+    }
+}
+
+/// Departed rows are drawn at this opacity (as on Android).
+private let departedOpacity = 0.5
+
+/// The end of a board row: the countdown ("8 min", "now"), "departed" once it has left, or nothing.
+private struct RowClock: View {
+    let now: Kotlinx_datetimeLocalDateTime
+    let departs: Kotlinx_datetimeLocalDateTime
+    let cancelled: Bool
+
+    var body: some View {
+        if cancelled {
+            EmptyView()
+        } else if Bridge.shared.departed(now: now, t: departs) {
+            Text(L("departed_short")).font(.caption).foregroundStyle(.secondary)
+        } else if let cd = Texts.countdown(now: now, to: departs) {
+            Text(cd).font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.tint)
+        }
     }
 }
 
@@ -217,11 +236,10 @@ struct ConnectionRow: View {
                 }
             }
             Spacer(minLength: 4)
-            if !c.cancelled, let dep = c.departure.estimated ?? c.departure.planned, let cd = Texts.countdown(now: now, to: dep) {
-                Text(cd).font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.tint)
-            }
+            if let departs { RowClock(now: now, departs: departs, cancelled: c.cancelled) }
         }
         .padding(.vertical, 2)
+        .opacity(!c.cancelled && departs.map { Bridge.shared.departed(now: now, t: $0) } == true ? departedOpacity : 1)
         .contentShape(Rectangle())
     }
 }

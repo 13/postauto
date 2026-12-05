@@ -772,6 +772,29 @@
         }
       }
     },
+    "departed_short" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "abgefahren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "departed"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "partito"
+          }
+        }
+      }
+    },
     "departure_time" : {
       "extractionState" : "manual",
       "localizations" : {

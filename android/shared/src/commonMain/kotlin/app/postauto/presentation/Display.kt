@@ -13,16 +13,34 @@ import kotlin.time.Duration
 
 // Display values each native UI turns into its own words and colours.
 
-/** Minutes until [t] (0 when due or past), or null when an hour or more away (the UI shows the time instead). */
+/** A row due up to this many minutes ago still says "now" (the bus may be at the stop); before that it has left. */
+private const val NOW_GRACE_MINUTES = 1L
+
+/**
+ * Minutes until [t] for a row's countdown: 0 = "now" (due, or up to a minute past). null = no countdown: an hour or
+ * more away, already [departed], or on another day than [now]'s (such rows show their time under a day header).
+ * [t] is the live estimate when known.
+ */
 fun countdownMinutes(now: LocalDateTime, t: LocalDateTime): Long? {
+    if (t.date != now.date) return null
     val m = between(now.truncatedToMinutes(), t).inWholeMinutes
-    return if (m >= 60) null else maxOf(0, m)
+    return when {
+        m >= 60 || m < -NOW_GRACE_MINUTES -> null
+        else -> maxOf(0, m)
+    }
 }
 
-/** Whether a live board row soon due has no live data: untracked, not cancelled, and not on a board for a chosen time. */
+/** The ride at [t] (the live estimate when known) has left: the row is dimmed and says "departed", no countdown. */
+fun departed(now: LocalDateTime, t: LocalDateTime): Boolean =
+    between(now.truncatedToMinutes(), t).inWholeMinutes < -NOW_GRACE_MINUTES
+
+/**
+ * Whether a live board row soon due has no live data: untracked, not cancelled, not [departed], and not on a board
+ * for a chosen time.
+ */
 fun showNoLiveData(
     tracked: Boolean, cancelled: Boolean, departs: LocalDateTime, now: LocalDateTime, liveBoard: Boolean, timeChosen: Boolean,
-): Boolean = liveBoard && !timeChosen && !tracked && !cancelled && departs <= now.plusMinutes(15)
+): Boolean = liveBoard && !timeChosen && !tracked && !cancelled && departs <= now.plusMinutes(15) && !departed(now, departs)
 
 data class DurationParts(val hours: Long, val minutes: Long)
 
