@@ -154,7 +154,7 @@ object OfflineMaps {
             }
         }
         val done = try {
-            withContext(Dispatchers.Main) { region.awaitComplete(context, updating, onProgress) }
+            withContext(Dispatchers.Main) { region.awaitComplete(context, onProgress) }
         } finally {
             withContext(NonCancellable + Dispatchers.Main) {
                 region.setObserver(null)
@@ -302,9 +302,11 @@ object OfflineMaps {
     /**
      * Activates the download and suspends until it is complete. MapLibre retries failed requests itself; a
      * download that makes no progress for [STALL_MS] fails with [StalledException] (the worker retries later), or,
-     * when the disk has no room left for it (MapLibre stalls on a full disk), with [NotEnoughSpaceException].
+     * when the disk has no room left for it (MapLibre stalls on a full disk), with [NotEnoughSpaceException]. That
+     * check is never doubled for an update: the old region already sits on the disk, so the bytes still missing are
+     * all that has to fit; doubling them reported a server stall as a full disk (not retried) with 350 MB free.
      */
-    private suspend fun OfflineRegion.awaitComplete(context: Context, updating: Boolean, onProgress: (OfflineMapProgress) -> Unit): OfflineRegionStatus = coroutineScope {
+    private suspend fun OfflineRegion.awaitComplete(context: Context, onProgress: (OfflineMapProgress) -> Unit): OfflineRegionStatus = coroutineScope {
         var lastChange = System.currentTimeMillis()
         var lastCount = -1L
         val watchdog = launch {
@@ -312,7 +314,7 @@ object OfflineMaps {
                 delay(30_000)
                 if (System.currentTimeMillis() - lastChange > STALL_MS) {
                     val missing = (OfflineMapArea.estimatedBytes - status().completedResourceSize).coerceAtLeast(0L)
-                    checkSpace(context, missing, updating)
+                    checkSpace(context, missing, updating = false)
                     throw StalledException()
                 }
             }

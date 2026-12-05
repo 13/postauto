@@ -183,6 +183,17 @@ class OfflineMapTest {
         assertEquals(OfflineMapError.STORAGE, offlineMapSpaceError(250_000_000, OfflineMapArea.estimatedBytes, false))
     }
 
+    /**
+     * The stall watchdog checks only the bytes still missing, never doubled, even for an update: the old region is
+     * already on the disk. Doubled, a server stall with 350 MB free was reported as a full disk and not retried.
+     */
+    @Test
+    fun stallWatchdogChecksRemainingBytesOnly() {
+        assertNull(offlineMapSpaceError(300_000_000, 50_000_000, updating = false))
+        assertNull(offlineMapSpaceError(350_000_000, 100_000_000, updating = false))
+        assertEquals(OfflineMapError.STORAGE, offlineMapSpaceError(350_000_000, 100_000_000, updating = true), "what the doubled check said")
+    }
+
     @Test
     fun neededSpaceIncludesReserveAndUpdateDoubling() {
         assertEquals(310_000_000L, offlineMapSpaceNeeded(110_000_000, false))
