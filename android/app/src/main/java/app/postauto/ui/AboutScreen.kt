@@ -149,7 +149,7 @@ fun AppLogo(modifier: Modifier = Modifier) {
         modifier.clip(RoundedCornerShape(percent = 28)).background(colorResource(R.color.brand)),
         contentAlignment = Alignment.Center,
     ) {
-        // The adaptive-icon foreground has a 108dp canvas with the bus in the middle 48dp: scale up to fill.
-        Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.fillMaxSize().scale(1.6f))
+        // The adaptive-icon foreground has a 108dp canvas with the bus in the middle ~57dp: scale up a little.
+        Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.fillMaxSize().scale(1.2f))
     }
 }

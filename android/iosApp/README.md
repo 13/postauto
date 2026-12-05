@@ -19,6 +19,7 @@ journey planner, favourites and reminder planning all live there. Swift only dra
 | `Common/*` | In both targets: App Group id, `RideAttributes` (the Live Activity's data) |
 | `Entitlements/*` | App Group `group.app.postauto` for the app and the widget extension |
 | `iosApp/Localizable.xcstrings`, `InfoPlist.xcstrings` | **Generated** from `../shared/strings` by `./gradlew :shared:generateIosStrings` — edit the XML there (a buildSrc test fails when they are out of date) |
+| `iosApp/Assets.xcassets` | App icon and About logo, **rendered** from the Android launcher icon by `python3 iosApp/Icon/make_icon.py` (run from `android/` after changing `ic_launcher_foreground.xml`) |
 | `project.yml` | XcodeGen project (the `.xcodeproj` is generated, not committed) |
 
 ## First build (Mac with Xcode 16 or later, JDK 25)

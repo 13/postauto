@@ -81,19 +81,14 @@ struct AboutView: View {
     }
 }
 
-/// The app's mark: a bus on brand yellow (the same colours as the Android launcher icon).
+/// The app icon's bus on brand yellow (Assets: Logo, rendered from the Android icon by Icon/make_icon.py).
 struct AppLogo: View {
     var body: some View {
         GeometryReader { g in
-            RoundedRectangle(cornerRadius: g.size.width * 0.28, style: .continuous)
-                .fill(Color(red: 1, green: 0.769, blue: 0))
-                .overlay {
-                    Image(systemName: "bus.fill")
-                        .resizable()
-                        .scaledToFit()
-                        .foregroundStyle(Color(red: 0.122, green: 0.165, blue: 0.267))
-                        .padding(g.size.width * 0.2)
-                }
+            Image("Logo")
+                .resizable()
+                .scaledToFit()
+                .clipShape(RoundedRectangle(cornerRadius: g.size.width * 0.28, style: .continuous))
         }
         .aspectRatio(1, contentMode: .fit)
         .accessibilityHidden(true)
