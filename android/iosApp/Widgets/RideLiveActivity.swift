@@ -79,7 +79,7 @@ private struct RideDetail: View {
         let state = context.state
         HStack(spacing: 4) {
             Text(L("reminder_text", hm(state.expected), context.attributes.stop))
-                .lineLimit(1)
+                .lineLimit(2) // one line cut off the stop: "Departs at 20:01 fr…"
             if state.delayMinutes > 0 && !state.cancelled {
                 Text("+\(state.delayMinutes)")
                     .fontWeight(.semibold)
@@ -89,7 +89,7 @@ private struct RideDetail: View {
     }
 }
 
-/// Minutes and seconds to go (counting by itself), or "Departed" / "Cancelled".
+/// Minutes to go ("22 min", counting by itself), or "Departed" / "Cancelled".
 private struct RideCountdown: View {
     let context: ActivityViewContext<RideAttributes>
 
@@ -106,10 +106,22 @@ private struct RideCountdown: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
         } else {
-            Text(timerInterval: now...state.expected, countsDown: true)
+            countdown(to: state.expected, from: now)
                 .monospacedDigit()
                 .multilineTextAlignment(.trailing)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .foregroundStyle(state.delayMinutes > 0 ? Color.late : Color.primary)
         }
+    }
+
+    /// iOS 18+: whole minutes, as the app and the widget show them. A minutes:seconds timer ("21:53", on the lock
+    /// screen "21:--") read as a clock time. iOS 17 has no self-updating minutes format: the timer stays there.
+    private func countdown(to expected: Date, from now: Date) -> Text {
+        if #available(iOS 18.0, *) {
+            // The format counts whole minutes down; 59 s more rounds up, as the app does ("21 min" with 20:30 to go).
+            return Text(.currentDate, format: .offset(to: expected.addingTimeInterval(59), allowedFields: [.minute], sign: .never))
+        }
+        return Text(timerInterval: now...expected, countsDown: true)
     }
 }

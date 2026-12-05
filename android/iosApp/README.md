@@ -1,7 +1,7 @@
 # postauto for iOS (SwiftUI)
 
-> **Built and running on an iPhone 14** (Xcode, free Apple ID). The widget extension and the Live Activity need a
-> paid developer account (App Group) and are **not yet verified**: see the checklist at the end.
+> **Built and running on an iPhone 14** (Xcode, free Apple ID). The widget and the Live Activity need the App Group,
+> so a paid developer account on a device; on the simulator (ad-hoc signed) both work: see the checklist at the end.
 
 Native SwiftUI screens over the shared Kotlin code in `../shared`: the view model, live data, offline timetable,
 journey planner, favourites and reminder planning all live there. Swift only draws and forwards taps.
@@ -80,7 +80,11 @@ journey planner, favourites and reminder planning all live there. Swift only dra
 
 ## First build checklist: widget and Live Activity
 
-Compiles in CI (simulator, unsigned) but not yet run on a device: it needs the App Group, so a paid account. On the Mac:
+Checked on the iPhone 18 Pro simulator (iOS 27.2), not yet on a device (that needs the App Group, so a paid account).
+On the simulator, build ad-hoc signed so the App Group works: `xcodebuild build -scheme postauto -destination
+'platform=iOS Simulator,name=iPhone 18 Pro' CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=`.
+Seen working there: the snapshot in the App Group, small and medium widget with live rows, tapping the widget
+opens the board, the Live Activity on the lock screen and in the Dynamic Island. On the Mac:
 
 1. `xcodegen` again: the project now has a second target, **PostautoWidgets** (app extension, embedded in the app).
 2. *Signing & Capabilities*: set your team for **both** targets (`postauto` and `PostautoWidgets`).
@@ -101,14 +105,9 @@ Compiles in CI (simulator, unsigned) but not yet run on a device: it needs the A
 7. German and Italian: the widget uses the app's `Localizable.xcstrings` (in both targets), so it follows the
    phone's language too.
 
-Not verified (most likely to need a fix on the first build):
-- `Kotlin` names as Swift sees them: `IosApp.shared.widgetSink` / `ridesChanged` (Kotlin function-type
-  properties → Swift closures), `IosApp.shared.rideActivities()` → `[RideActivity]`, `RideActivity.color`
-  (`Int64`) and `delayMinutes` (`Int32`).
-- `Localizable.xcstrings` in two targets: if Xcode complains, keep it in the app and add it to the extension's
-  *Copy Bundle Resources* by hand.
-- Live Activity layout in the Dynamic Island (the width of the `Text(timerInterval:)` countdown in the compact
-  trailing region) and the widget's row heights in the small family.
-- `Activity.activities` may still list an ended activity; `RideActivities.sync()` only updates/ends what it finds,
-  and remembers which reminders got one so a swiped-away activity is not started again.
-
+Still open:
+- On a device: the same, with a paid account (App Group on both App IDs).
+- The Dynamic Island's compact countdown ("20 Minuten", iOS 18+) is scaled down to fit its 56 pt; iOS 17 shows
+  a minutes:seconds timer there.
+- Reinstalling the app ends its Live Activities, and `RideActivities.sync()` does not start one again for the
+  same reminder (it takes it for swiped away): turn the reminder off and on to get a new one.
