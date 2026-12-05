@@ -36,9 +36,11 @@ class ParseTest(unittest.TestCase):
             (root / "android/app/build.gradle.kts").read_text(),
             (root / "android/iosApp/project.yml").read_text(),
         )
-        self.assertEqual(v["versionName"], "0.5.5")
-        self.assertEqual(v["versionCode"], 10)
-        self.assertEqual(v["MARKETING_VERSION"], "0.5.5")
+        # The real files change with every release: check the shape and that they agree, not today's numbers.
+        self.assertRegex(v["versionName"], r"^\d+\.\d+\.\d+$")
+        self.assertIsInstance(v["versionCode"], int)
+        self.assertGreater(v["versionCode"], 0)
+        self.assertEqual(v["MARKETING_VERSION"], v["versionName"])
 
 
 if __name__ == "__main__":
