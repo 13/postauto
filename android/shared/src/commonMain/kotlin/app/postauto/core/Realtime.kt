@@ -33,8 +33,8 @@ private val MAX_VEHICLE_AGE = 5.minutes
  * it reports and still be taken for this trip. Narrower than an hour, so a vehicle labelled with a trip one hour off
  * (see [vehicleOn]) never passes for the wrong run.
  */
-private val EARLIEST_VEHICLE = 30.minutes
-private val LATEST_VEHICLE = 40.minutes
+internal val EARLIEST_VEHICLE = 30.minutes
+internal val LATEST_VEHICLE = 40.minutes
 
 /**
  * The freshest position of this trip, resolved to one of its stations; null when stale, off the trip, or too far

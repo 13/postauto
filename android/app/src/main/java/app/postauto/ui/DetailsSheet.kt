@@ -10,6 +10,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -139,7 +142,16 @@ fun DetailsSheet(
     val strikeNotices = { leg: Leg -> openNotices = rideNotices(notices, listOf(leg), strike = true).ifEmpty { null } }
     openNotices?.let { NoticesDialog(it) { openNotices = null } }
     // Positions come with the stops; the button appears once two of them are known.
-    var showMap by remember { mutableStateOf(false) }
+    // Saved, so a recreation (rotation) with the map open shows it again; the effect below tells the view model either way.
+    var showMap by rememberSaveable { mutableStateOf(false) }
+    // The one place the view model hears of the map: polling at the map's rate runs exactly while the dialog is in the
+    // composition, so leaving it any way (back, sheet closed, activity recreated) ends it.
+    val mapOpened by rememberUpdatedState(onMapOpened)
+    val mapClosed by rememberUpdatedState(onMapClosed)
+    DisposableEffect(showMap) {
+        if (showMap) mapOpened()
+        onDispose { if (showMap) mapClosed() }
+    }
     // While the map is open it is redrawn every second: the ages tick and the rider's bus moves on between reports.
     val tick by androidx.compose.runtime.produceState(nowLocal(), showMap) {
         while (showMap) {
@@ -150,7 +162,7 @@ fun DetailsSheet(
     val map = remember(d, tick) { rideMap(d, tick) }
     if (showMap && map != null) {
         RideMapDialog(
-            d, map, stringResource(R.string.map), { showMap = false; onMapClosed() },
+            d, map, stringResource(R.string.map), { showMap = false },
             live = live || d.departure?.tracked == true,
             notices = notices,
             activeReminders = activeReminders,
@@ -171,7 +183,7 @@ fun DetailsSheet(
                 val actions: @Composable () -> Unit = {
                     HeaderActions(
                         hasMap = map != null,
-                        onMap = { showMap = true; onMapOpened() },
+                        onMap = { showMap = true },
                         reminder = reminder,
                         reminderSet = reminder != null && reminder.key in activeReminders,
                         onReminder = { reminder?.let(toggle) },

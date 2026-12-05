@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.toInstant
 import kotlin.time.Duration.Companion.seconds
 import app.postauto.data.MAP_VEHICLE_CACHE
 
@@ -182,7 +183,27 @@ data class Details(
     val walk: Walk? = null,
 )
 
-class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewModel() {
+/**
+ * When the ride's bus can be seen: from [EARLIEST_VEHICLE] before its first planned departure to [LATEST_VEHICLE] after
+ * its last planned arrival (the bounds [vehicleOn] accepts a position within; outside them no position fits the trip).
+ * Taken over the legs and their stops; null when no time is known (then there is no window to poll within).
+ */
+internal fun pollWindow(d: Details): OpenEndRange<LocalDateTime>? {
+    val legs = d.legs.map { it.first }.ifEmpty { listOfNotNull(d.title) }
+    val stops = d.legs.flatMap { it.second }
+    val times = legs.flatMap { listOf(it.from.depPlanned, it.to.arrPlanned) } + stops.flatMap { listOf(it.arrPlanned, it.depPlanned) }
+    val known = times.filterNotNull()
+    val first = known.minOrNull() ?: return null
+    val last = known.max()
+    return first.minusMinutes(EARLIEST_VEHICLE.inWholeMinutes)..<last.plusMinutes(LATEST_VEHICLE.inWholeMinutes)
+}
+
+class MainViewModel(
+    graph: AppGraph,
+    private val actions: AppActions,
+    /** The wall clock the vehicle poll measures a ride's window against; tests set it. */
+    private val clock: () -> LocalDateTime = ::nowLocal,
+) : ViewModel() {
     val repo = graph.repository
     val prefs = graph.prefs
     private val reminderStore = graph.reminders
@@ -893,7 +914,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
      * Shows [initial], then its stops. While the sheet stays open and the device is online, the vehicle of each ride
      * leg ([rides], by leg index) is looked up now and every [VEHICLE_POLL_MS] ([MAP_POLL_MS] while the map is open,
      * from downloads at most [MAP_VEHICLE_CACHE] old, so a new feed shows within about 10 s); only for rides planned today, since
-     * the feed has no position for another day. Paused while the app is not visible ([setVisible]). A new details
+     * the feed has no position for another day, and only within [pollWindow] (waits for its start, ends after it). Paused while the app is not visible ([setVisible]). A new details
      * request or [hideDetails] ends it. While the map is open ([mapOpen]) each poll also finds every vehicle on the
      * ride's lines ([Details.lineVehicles]; the same vehicle download, so no extra request), and opening the map polls
      * right away.
@@ -927,7 +948,17 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
             // The ride's lines as GTFS routes, looked up the first time the map is open (stops loaded by then).
             var lines: List<LineRoutes>? = null
             val tracker = HeadingTracker()
+            // A ride hours away has no bus to see yet: wait for its window to open (once; the clock may jump, the wait does not repeat).
+            pollWindow(initial)?.let { w ->
+                val wait = w.start.toInstant(ZONE) - clock().toInstant(ZONE)
+                if (wait.isPositive()) delay(wait)
+            }
             while (isActive) {
+                // Past the window (the stops may have widened it): the ride is over, nothing to see.
+                if (pollWindow(_details.value ?: initial)?.let { clock() >= it.endExclusive } == true) {
+                    _details.update { it?.copy(vehicles = emptyMap(), lineVehicles = null) }
+                    return@launch
+                }
                 visible.first { it } // in the background: wait, then poll right away
                 val withLines = mapOpen.value
                 val maxAge = if (withLines) MAP_VEHICLE_CACHE else 20.seconds

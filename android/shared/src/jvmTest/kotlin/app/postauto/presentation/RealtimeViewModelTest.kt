@@ -144,6 +144,9 @@ class RealtimeViewModelTest {
     private lateinit var graph: AppGraph
     private lateinit var vm: MainViewModel
 
+    /** The clock of the vehicle poll's window: t1 runs at 10:00-10:30, so by default the ride is under way. */
+    @Volatile private var pollNow = LocalDateTime(today, LocalTime(10, 0))
+
     @BeforeEach fun setUp() {
         Dispatchers.setMain(StandardTestDispatcher(scheduler))
         graph = AppGraph(TestPlatform(dir.path.toPath()), ReminderAlarms.None, http = HttpClient(MockEngine { answer(it) }))
@@ -151,7 +154,7 @@ class RealtimeViewModelTest {
             graph.repository.init()
             graph.store.update(force = true)
         }
-        vm = MainViewModel(graph, AppActions.None)
+        vm = MainViewModel(graph, AppActions.None, clock = { pollNow })
         scheduler.runCurrent()
     }
 
@@ -329,6 +332,30 @@ class RealtimeViewModelTest {
         vm.showDetails(d)
         settle { vm.details.value?.loading == false }
         scheduler.advanceTimeBy(60_000)
+        idle()
+        assertEquals(0, count("vehicle-positions"))
+    }
+
+    @Test fun detailsForRideThreeHoursAheadDoesNotPoll() {
+        // C's departure is 10:20; the window opens 30 min before it (09:50).
+        pollNow = LocalDateTime(today, LocalTime(7, 20))
+        board()
+        vm.showDetails(vm.state.value.departures.first { it.line == "221" })
+        settle { vm.details.value?.loading == false }
+        scheduler.advanceTimeBy(5 * 60_000)
+        idle()
+        assertEquals(0, count("vehicle-positions"))
+        scheduler.advanceTimeBy(2 * 3_600_000L + 26 * 60_000) // 29 min before the departure
+        settle { count("vehicle-positions") >= 1 }
+    }
+
+    @Test fun finishedRideStopsPolling() {
+        // The last stop (D, 10:30) was 41 min ago.
+        pollNow = LocalDateTime(today, LocalTime(11, 11))
+        board()
+        vm.showDetails(vm.state.value.departures.first { it.line == "221" })
+        settle { vm.details.value?.loading == false }
+        scheduler.advanceTimeBy(5 * 60_000)
         idle()
         assertEquals(0, count("vehicle-positions"))
     }
