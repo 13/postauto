@@ -228,6 +228,7 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
                 if (dataStatus is TimetableStore.Status.Missing) {
                     item { OfflineDataBanner(progress, vm::downloadTimetable) }
                 }
+                timetableEnd(dataStatus, now.date)?.let { end -> item(key = "timetable-end") { TimetableEndNote(end) } }
                 if (s.from == null) {
                     item {
                         val nearby by vm.nearby.collectAsStateWithLifecycle()
@@ -654,6 +655,21 @@ private fun LineChipsRow(chips: List<LineChip>, allSelected: Boolean, onAll: () 
                 },
             )
         }
+    }
+}
+
+/** One quiet line while the offline timetable ends within a week, or after it has ended (see [timetableEnd]). */
+@Composable
+private fun TimetableEndNote(end: TimetableEnd) {
+    val color = if (end.ended) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.Top) {
+        Icon(Icons.Default.Warning, null, Modifier.padding(top = 1.dp).size(16.dp), tint = color)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            stringResource(if (end.ended) R.string.timetable_ended else R.string.timetable_ends, end.lastDay.weekdayDate()),
+            style = MaterialTheme.typography.bodySmall,
+            color = color,
+        )
     }
 }
 

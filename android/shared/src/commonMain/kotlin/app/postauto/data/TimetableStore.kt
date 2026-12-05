@@ -37,6 +37,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.LocalTime
+import kotlinx.datetime.daysUntil
 import okio.FileSystem
 import okio.IOException
 import okio.Path
@@ -45,6 +46,7 @@ import okio.use
 import kotlin.concurrent.Volatile
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
 /** Owns the on-device offline timetable: download, import, atomic swap, and open handle. */
@@ -188,12 +190,20 @@ class TimetableStore(
     val needsShapes: Boolean
         get() = status.value is Status.Ready && timetable?.hasShapes == false
 
+    /**
+     * Due for a check with the server: no timetable, an old format, expired, or last imported or checked more than
+     * [maxAge] ago. While the timetable ends within [ENDING_SOON_DAYS] days the provider may publish the next one
+     * any day (STA dropped the next timetable year from the feed a week before the December change, 2026), so then
+     * a day is enough: the check is a size request, the 155 MB download only happens once the feed changed.
+     */
     fun isStale(maxAge: Duration = 6.days): Boolean {
         if (needsRealtimeIds || needsShapes) return true
         val s = status.value as? Status.Ready ?: return true
-        if (s.validTo.let { it != null && it < nowLocal().date }) return true
+        val now = nowLocal()
+        if (s.validTo.let { it != null && it < now.date }) return true
         val last = listOfNotNull(s.importedAt, checkedAt).maxOrNull() ?: return true
-        return between(last, nowLocal()) > maxAge
+        val age = if (endsSoon(s.validTo, now.date)) minOf(maxAge, DAILY_CHECK) else maxAge
+        return between(last, now) > age
     }
 
     /**
@@ -455,6 +465,16 @@ class TimetableStore(
         /** ETag (or Last-Modified) of the file `gtfs.zip.part` is a prefix of; absent means it cannot be resumed. */
         private const val KEY_PART_VALIDATOR = "part_validator"
         const val GTFS_URL = "https://gtfs.api.opendatahub.com/v1/dataset/sta-time-tables/raw"
+
+        /** From this many days before the timetable's last day on, the server is checked daily (see [isStale]). */
+        const val ENDING_SOON_DAYS = 10
+
+        /** Less than a day, so a daily background job always finds the timetable due despite scheduling jitter. */
+        private val DAILY_CHECK = 20.hours
+
+        /** The timetable ends within [ENDING_SOON_DAYS] days of [today] (or has ended). */
+        fun endsSoon(validTo: LocalDate?, today: LocalDate): Boolean =
+            validTo != null && today.daysUntil(validTo) <= ENDING_SOON_DAYS
     }
 }
 

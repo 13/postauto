@@ -332,6 +332,9 @@ def _import_zip(con, z, with_shapes, url, previous, tmp_db) -> None:
     finally:
         os.close(dfd)
     print(f"Done: {DB_PATH}  (valid {rng[0]} – {rng[1]})", file=sys.stderr)
+    warning = end_warning(rng[1], dt.datetime.now(TZ).date())
+    if warning:
+        print(warning, file=sys.stderr)
 
 
 # ---------------------------------------------------------------- queries
@@ -346,6 +349,26 @@ def active_services(con, day: dt.date) -> list[str]:
 
 def meta(con) -> dict:
     return {k: json.loads(v) for k, v in con.execute("SELECT key, value FROM meta")}
+
+
+ENDING_SOON_DAYS = 10
+
+
+def end_warning(valid_to, today: dt.date):
+    """A warning while the timetable (last day `valid_to`, YYYYMMDD) ends within ENDING_SOON_DAYS days, else None.
+
+    The provider has not always published the next timetable in time: in 2026 it dropped the next year from the
+    feed a week before the December change. Update daily then; the next timetable may appear any day."""
+    try:
+        last = dt.datetime.strptime(str(valid_to), "%Y%m%d").date()
+    except ValueError:
+        return None
+    days = (last - today).days
+    if days < 0:
+        return f"warning: the timetable ended on {last} — run: sta.py update"
+    if days <= ENDING_SOON_DAYS:
+        return f"warning: the timetable ends on {last} (in {days} days) — run sta.py update daily until a newer one is published"
+    return None
 
 
 # Station = all stop points sharing 'it:22021:<n>'; display name = shortest stop-point name.
@@ -680,6 +703,9 @@ def main(argv=None):
     if a.cmd == "serve":
         return serve(a.host, a.port, a.offline_only)
     con = db()
+    warning = end_warning(meta(con).get("valid_to"), dt.datetime.now(TZ).date())
+    if warning:
+        print(warning, file=sys.stderr)
     try:
         if a.cmd == "stops":
             emit(search_stops(con, " ".join(a.query)),

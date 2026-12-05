@@ -45,6 +45,11 @@ enum Texts {
         }
     }
 
+    /// "Sat, Dec 12", as on Android.
+    static func weekdayDate(_ d: Kotlinx_datetimeLocalDate) -> String {
+        Bridge.shared.day(d: d).formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+    }
+
     static func shortDate(_ d: Kotlinx_datetimeLocalDate) -> String {
         Bridge.shared.day(d: d).formatted(date: .numeric, time: .omitted)
     }

@@ -18,6 +18,7 @@ struct HomeView: View {
             searchSection(s)
             if !model.favorites.isEmpty { favoritesSection }
             if model.dataStatus is TimetableStoreStatusMissing { offlineSection }
+            if let end = Bridge.shared.timetableEnd(status: model.dataStatus, today: model.now.date) { timetableEndSection(end) }
             if s.from == nil {
                 emptyState
             } else if s.needsDestination {
@@ -177,6 +178,15 @@ struct HomeView: View {
                 Spacer()
                 EditButton().textCase(nil).font(.subheadline)
             }
+        }
+    }
+
+    /// One quiet line while the offline timetable ends within a week, or after it has ended.
+    private func timetableEndSection(_ end: TimetableEnd) -> some View {
+        Section {
+            Label(L(end.ended ? "timetable_ended" : "timetable_ends", Texts.weekdayDate(end.lastDay)), systemImage: "exclamationmark.triangle")
+                .font(.footnote)
+                .foregroundStyle(end.ended ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary))
         }
     }
 

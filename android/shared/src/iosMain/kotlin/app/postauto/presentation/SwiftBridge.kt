@@ -86,6 +86,9 @@ object Bridge {
 
     fun dayKind(date: LocalDate, today: LocalDate): DayKind = app.postauto.presentation.dayKind(date, today)
 
+    /** The start screen's note while the offline timetable ends within a week or has ended (see [timetableEnd]). */
+    fun timetableEnd(status: TimetableStore.Status, today: LocalDate): TimetableEnd? = app.postauto.presentation.timetableEnd(status, today)
+
     /** The day header before shown departure row [index], or null (see [UiState.departureDayHeaders]). */
     fun departureDayHeader(s: UiState, index: Int): LocalDate? = s.departureDayHeaders[index]
 

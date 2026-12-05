@@ -5055,6 +5055,52 @@
         }
       }
     },
+    "timetable_ended" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Offline-Fahrplan ist am %1$@ abgelaufen. Bis der nächste geladen ist, braucht es für Abfahrten Internet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline timetable ended %1$@. Until the next one is downloaded, departures need internet."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'orario offline è finito il %1$@. Finché non viene scaricato il prossimo, per le partenze serve internet."
+          }
+        }
+      }
+    },
+    "timetable_ends" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Offline-Fahrplan endet am %1$@. Der nächste ist noch nicht auf dem Gerät; danach braucht es für Abfahrten Internet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Offline timetable ends %1$@. The next one isn't on this device yet; after that, departures need internet."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'orario offline finisce il %1$@. Il prossimo non è ancora sul dispositivo; dopo servirà internet per le partenze."
+          }
+        }
+      }
+    },
     "to" : {
       "extractionState" : "manual",
       "localizations" : {

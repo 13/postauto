@@ -58,8 +58,9 @@ class PostautoApp : Application() {
             reminders.restoreMissing()
             UpdateWorker.schedulePeriodic(this@PostautoApp, prefs.wifiOnly.value)
             DisruptionWorker.sync(this@PostautoApp, prefs.disruptionAlerts.value)
-            // First launch: fetch the timetable as soon as Wi-Fi is available (user can force it on mobile data).
-            if (!repository.store.hasTimetable || repository.store.needsRealtimeIds || repository.store.needsShapes) UpdateWorker.runNow(this@PostautoApp, anyNetwork = false, force = false)
+            // First launch: fetch the timetable as soon as Wi-Fi is available (user can force it on mobile data). Also
+            // when it is due (e.g. it ends soon and was not checked today): a size request unless the feed changed.
+            if (repository.store.isStale()) UpdateWorker.runNow(this@PostautoApp, anyNetwork = false, force = false)
         }
         appScope.launch { publishWidgetPreview() }
         appScope.launch { FavoriteShortcuts.update(this@PostautoApp, prefs.favorites.value) }

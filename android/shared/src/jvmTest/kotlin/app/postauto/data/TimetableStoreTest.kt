@@ -105,6 +105,45 @@ class TimetableStoreTest {
         assertEquals(emptyList<HttpMethod>(), requests, "fresh timetable: no request at all")
     }
 
+    /** Imported [importedDaysAgo] days ago (never checked since), ending [endsInDays] days from today. */
+    private suspend fun storeEnding(endsInDays: Int, importedDaysAgo: Int): TimetableStore {
+        store().update(force = true)
+        settings.remove("checked_at")
+        val today = nowLocal().date
+        meta(
+            "valid_to" to ymd(today.plus(endsInDays, kotlinx.datetime.DateTimeUnit.DAY)),
+            "imported_at" to kotlinx.datetime.LocalDateTime(today.minus(importedDaysAgo, kotlinx.datetime.DateTimeUnit.DAY), kotlinx.datetime.LocalTime(0, 0)).toString(),
+        )
+        return store().also { it.open() }
+    }
+
+    /**
+     * The provider dropped the next timetable year from the feed a week before the December change (2026): while the
+     * timetable ends soon the server is asked daily, so a feed republished meanwhile arrives in time.
+     */
+    @Test fun endingTimetableIsCheckedDaily() = runBlocking {
+        assertTrue(storeEnding(endsInDays = 7, importedDaysAgo = 2).isStale(), "ends in a week, checked 2 days ago")
+        assertFalse(storeEnding(endsInDays = 30, importedDaysAgo = 2).isStale(), "ends in a month: weekly is enough")
+        assertTrue(storeEnding(endsInDays = 30, importedDaysAgo = 7).isStale(), "a week old")
+    }
+
+    @Test fun endingTimetableCheckedTodayIsNotStale() = runBlocking {
+        val s = storeEnding(endsInDays = 3, importedDaysAgo = 5)
+        settings.putString("checked_at", nowLocal().toString())
+        assertFalse(s.isStale(), "the server was asked today")
+        requests.clear()
+        s.update(force = false)
+        assertEquals(emptyList<HttpMethod>(), requests)
+    }
+
+    @Test fun endsSoonCountsDaysToTheLastDay() {
+        val today = kotlinx.datetime.LocalDate(2026, 12, 2)
+        assertTrue(TimetableStore.endsSoon(kotlinx.datetime.LocalDate(2026, 12, 12), today), "10 days")
+        assertFalse(TimetableStore.endsSoon(kotlinx.datetime.LocalDate(2026, 12, 13), today), "11 days")
+        assertTrue(TimetableStore.endsSoon(kotlinx.datetime.LocalDate(2026, 11, 30), today), "already ended")
+        assertFalse(TimetableStore.endsSoon(null, today), "unknown")
+    }
+
     /** The JVM (desktop) engine has no read timeout: a server that stops sending must not hang the update forever. */
     @Test fun stalledDownloadFailsInsteadOfHanging() = runBlocking {
         val stalling = HttpClient(MockEngine { req ->

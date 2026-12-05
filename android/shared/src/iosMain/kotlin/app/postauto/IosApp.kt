@@ -86,7 +86,7 @@ object IosApp {
         }
     }
 
-    /** The app came back to the foreground: fetch the timetable if it got older than 6 days meanwhile (no background refresh on iOS). */
+    /** The app came back to the foreground: fetch the timetable if it is due meanwhile (see [TimetableStore.isStale]; no background refresh on iOS). */
     fun resumed() {
         if (!started) return
         scope.launch { update(force = false) }

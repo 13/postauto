@@ -73,8 +73,13 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         private const val NOW = "timetable-now"
         private const val NOTIFICATION_ID = 0x7475
 
+        /**
+         * Daily, but the 155 MB download stays weekly: [TimetableStore.isStale] lets a run through only after 6 days,
+         * or after a day while the timetable ends soon, and then only a changed feed is downloaded. (The work keeps
+         * its old unique name, so the weekly job of earlier versions is replaced, not left running next to it.)
+         */
         fun schedulePeriodic(context: Context, wifiOnly: Boolean) {
-            val req = PeriodicWorkRequestBuilder<UpdateWorker>(7, TimeUnit.DAYS)
+            val req = PeriodicWorkRequestBuilder<UpdateWorker>(1, TimeUnit.DAYS)
                 .setConstraints(
                     Constraints.Builder()
                         .setRequiredNetworkType(if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED)
