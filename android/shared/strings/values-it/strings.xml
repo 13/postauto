@@ -307,4 +307,7 @@
     <string name="offline_map_error_retrying">%1$s Nuovo tentativo…</string>
     <string name="offline_map_channel">Download della mappa offline</string>
     <string name="offline_map_notification">Download della mappa offline…</string>
+    <!-- Estimated bus position (no GPS: placed by its live times) -->
+    <string name="estimated_position">posizione stimata</string>
+    <string name="estimated_position_body">Senza GPS: posizionato in base agli orari in tempo reale</string>
 </resources>

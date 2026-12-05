@@ -87,6 +87,8 @@ enum Texts {
         case .at: line = L("vehicle_at", name, v.state.name)
         default: line = L("vehicle_heading", name, v.state.name)
         }
+        // No GPS: placed by its live times, and said so.
+        if v.fromTimes { return line + " · " + L("estimated_position") }
         return Bridge.shared.positionIsOld(state: v.state) ? line + " " + L("position_time", time(v.state.at)) : line
     }
 

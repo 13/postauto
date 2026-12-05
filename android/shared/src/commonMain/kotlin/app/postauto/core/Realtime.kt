@@ -177,6 +177,8 @@ data class LineVehicle(
      */
     val status: VehicleStatus = VehicleStatus.IN_TRANSIT_TO,
     val stop: StopPlace? = null,
+    /** No GPS: placed by its live (monitored) times along its trip's way; [at] is then the time of the estimate. */
+    val fromTimes: Boolean = false,
 )
 
 /** A station by name and position (for the map: where a vehicle is driving to). */

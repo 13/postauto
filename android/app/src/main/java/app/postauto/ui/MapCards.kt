@@ -225,12 +225,22 @@ fun VehicleCardContent(c: MapCard.Vehicle, following: Boolean, onFollow: (Boolea
             )
         }
     }
-    Text(
-        ageText(c.ageSeconds) + if (c.estimated) " · " + stringResource(R.string.map_estimated) else "",
-        style = MaterialTheme.typography.labelMedium,
-        color = if (c.stale) StatusColors.late() else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(top = 2.dp),
-    )
+    if (c.fromTimes) {
+        // No GPS: where its live times put it.
+        Text(
+            stringResource(R.string.estimated_position).replaceFirstChar { it.titlecase() } + " · " + stringResource(R.string.estimated_position_body),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    } else {
+        Text(
+            ageText(c.ageSeconds) + if (c.estimated) " · " + stringResource(R.string.map_estimated) else "",
+            style = MaterialTheme.typography.labelMedium,
+            color = if (c.stale) StatusColors.late() else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    }
     FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (c.own) {
             FilterChip(selected = following, onClick = { onFollow(!following) }, label = { Text(stringResource(R.string.map_follow)) })

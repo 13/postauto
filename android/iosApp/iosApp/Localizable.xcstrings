@@ -1117,6 +1117,52 @@
         }
       }
     },
+    "estimated_position" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "geschätzte Position"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "estimated position"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "posizione stimata"
+          }
+        }
+      }
+    },
+    "estimated_position_body" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein GPS: nach den Echtzeit-Zeiten platziert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No GPS: placed by its live times"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Senza GPS: posizionato in base agli orari in tempo reale"
+          }
+        }
+      }
+    },
     "expand" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -251,6 +251,8 @@ private data class Marker(
     val opacity: Float,
     val label: String?,
     val selected: Boolean,
+    /** Placed by live times, no GPS: drawn hollow. */
+    val hollow: Boolean = false,
 )
 
 /** Markers glide to their new place over this long (a jump farther than [JUMP_METERS] is not animated). */
@@ -371,12 +373,18 @@ private fun RideMapView(
     val ownLabel = stringResource(R.string.map_your_bus)
     val ownOther = stringResource(R.string.map_your_vehicle)
     val estimated = stringResource(R.string.map_estimated)
+    val estimatedPosition = stringResource(R.string.estimated_position)
     val markers = map.vehicles.map { v ->
         Marker(
             v.key, v.point, v.mode, v.line, v.colorArgb, own = true, v.bearing,
             opacity = if (v.stale) 0.5f else 1f,
-            label = (if (v.mode == Mode.BUS) ownLabel else ownOther) + if (v.estimated) " · $estimated" else "",
+            label = (if (v.mode == Mode.BUS) ownLabel else ownOther) + when {
+                v.fromTimes -> " · $estimatedPosition"
+                v.estimated -> " · $estimated"
+                else -> ""
+            },
             selected = v.key == selected,
+            hollow = v.fromTimes,
         )
     } + others.map { v ->
         Marker(
@@ -386,15 +394,15 @@ private fun RideMapView(
                 v.stale -> 0.35f
                 else -> 0.8f
             },
-            label = null, selected = v.key == selected,
+            label = null, selected = v.key == selected, hollow = v.fromTimes,
         )
     }
     LaunchedEffect(style, markers) {
         val s = style ?: return@LaunchedEffect
         for (mk in markers) {
-            val name = badgeName(mk.mode, mk.line, mk.argb, mk.own)
+            val name = badgeName(mk.mode, mk.line, mk.argb, mk.own, mk.hollow)
             if (name !in badges || s.getImage(name) == null) {
-                val b = drawBadge(density, mk.mode, mk.line, mk.argb, mk.own)
+                val b = drawBadge(density, mk.mode, mk.line, mk.argb, mk.own, mk.hollow)
                 s.addImage(name, b.bitmap)
                 badges[name] = b.size
             }
@@ -577,7 +585,7 @@ private fun markersOf(placed: List<Pair<Marker, GeoPoint>>, badges: Map<String, 
         Feature.fromGeometry(point(p)).apply {
             addStringProperty(KEY, mk.key)
             addStringProperty(TYPE, "vehicle")
-            val image = badgeName(mk.mode, mk.line, mk.argb, mk.own)
+            val image = badgeName(mk.mode, mk.line, mk.argb, mk.own, mk.hollow)
             addStringProperty(IMAGE, image)
             addStringProperty(CHEVRON, chevronName(mk.argb))
             addNumberProperty(OPACITY, mk.opacity)

@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.atomicfu.locks.withLock
 import io.ktor.client.HttpClient
 import okio.FileSystem
 import okio.IOException
@@ -49,8 +50,11 @@ data class Board<T>(
     val delaysAt: LocalDateTime? = null,
 )
 
-/** Where a ride's vehicle is now; [stopsAway] ≤ 0 means at or past the boarding stop. */
-data class VehicleView(val state: VehicleState, val stopsAway: Int)
+/**
+ * Where a ride's vehicle is now; [stopsAway] ≤ 0 means at or past the boarding stop. [fromTimes]: no GPS, the place
+ * is estimated from the ride's live (monitored) times ([app.postauto.presentation.estimatedVehicle]).
+ */
+data class VehicleView(val state: VehicleState, val stopsAway: Int, val fromTimes: Boolean = false)
 
 /**
  * How old a vehicle download may be while the map is open: the feed's header changes every 30 s, so the map's poll
@@ -388,6 +392,8 @@ class Repository(
         val TRIP_UPDATES_REUSE = 120.seconds
         /** How far back a "now" board with delays looks for buses that are late enough to still be ahead. */
         const val LATE_LOOKBACK_MINUTES = 30L
+        /** An estimated bus this close to a GPS bus of the same line is taken for that one. */
+        const val ESTIMATE_NEAR_GPS_METERS = 400.0
     }
 
     // ---------------------------------------------------------------- combined (one shot: "load more", widget)
@@ -585,6 +591,9 @@ class Repository(
     /** Forgets the cached vehicle download or failure, so the next lookup asks again (tests do not wait 20 s). */
     internal suspend fun expireVehicleCache() = vehicleMutex.withLock { vehicleCache = null }
 
+    /** Forgets the cached trip-updates download (tests). */
+    internal suspend fun expireTripUpdatesCache() = tripUpdatesMutex.withLock { tripUpdatesCache = null }
+
     suspend fun vehicleFor(d: Departure, maxAge: Duration = VEHICLE_CACHE): VehicleView? =
         vehicleFor(d.offlineRef, d.stationId, d.line, d.mode, d.planned, maxAge)
 
@@ -653,13 +662,84 @@ class Repository(
                     Triple(tt.tripDestinations(all.map { it.tripId }), stops, trips)
                 }
             } ?: Triple(emptyMap<String, String>(), emptyMap(), emptyMap())
-            return lines.map { lineVehicles(it, feed, destinations, own, stops, trips) }
+            val withGps = lines.map { lineVehicles(it, feed, destinations, own, stops, trips) }
+            val estimated = estimatedLineVehicles(lines, feed, own, withGps)
+            return withGps.mapIndexed { i, l -> l.copy(vehicles = l.vehicles + estimated[i]) }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w("realtime", "line vehicles failed: ${e::class.simpleName}: ${e.message}")
             return null
         }
+    }
+
+    /** Timetable runs (stops and shape) of trips by "trip_id|date", for [estimatedLineVehicles]; a few dozen at most. */
+    private val runCache = LinkedHashMap<String, app.postauto.presentation.RideRun?>()
+    private val runCacheLock = kotlinx.atomicfu.locks.reentrantLock()
+
+    /**
+     * Per line of [lines]: its buses that the trip-updates feed monitors (live times) but the vehicle feed [feed]
+     * lacks, each placed by its times along its trip's way ([app.postauto.presentation.estimatedVehicle]) and marked
+     * [LineVehicle.fromTimes]. GPS always wins: a trip in the vehicle feed is left out, and so is an estimate within
+     * [ESTIMATE_NEAR_GPS_METERS] of a GPS vehicle of the line (it may be that bus under another trip's label, see
+     * [vehicleOn]). The rider's own estimated ride (its trip label in [own]) is marked [LineVehicle.own].
+     */
+    private suspend fun estimatedLineVehicles(
+        lines: List<LineRoutes>,
+        feed: Feed<VehiclePosition>,
+        own: Collection<VehicleState>,
+        withGps: List<LineVehicles>,
+    ): List<List<LineVehicle>> {
+        val none = lines.map { emptyList<LineVehicle>() }
+        val updates = tripUpdates() ?: return none
+        val inFeed = feed.items.map { it.tripId }.toSet()
+        val now = nowLocal()
+        return lines.mapIndexed { li, line ->
+            val candidates = updates.items.filter { it.routeId in line.routeIds && !it.cancelled && it.tripId !in inFeed }
+            if (candidates.isEmpty()) return@mapIndexed emptyList()
+            val gps = withGps[li].vehicles.map { app.postauto.presentation.GeoPoint(it.lat, it.lon) }
+            val found = withContext(IO) {
+                store.read { tt ->
+                    val destinations = tt.tripDestinations(candidates.map { it.tripId })
+                    candidates.mapNotNull { u ->
+                        val run = cachedRun(tt, u.tripId, u.startDate) ?: return@mapNotNull null
+                        val key = TripKey(u.tripId, u.routeId, u.startDate)
+                        val live = run.stops.map { st ->
+                            val seq = st.seq ?: return@map st
+                            val dep = delayAt(key, seq, updates)?.delaySeconds
+                            val arr = delayAt(key, seq, updates, arrival = true)?.delaySeconds
+                            st.copy(
+                                arrEstimated = (arr ?: dep)?.let { d -> st.arrPlanned?.plusSeconds(d.toLong()) },
+                                depEstimated = (dep ?: arr)?.let { d -> st.depPlanned?.plusSeconds(d.toLong()) },
+                            )
+                        }
+                        val v = app.postauto.presentation.estimatedVehicle(run.copy(stops = live), now)?.state ?: return@mapNotNull null
+                        val at = app.postauto.presentation.GeoPoint(v.lat!!, v.lon!!)
+                        if (gps.any { app.postauto.presentation.distanceMeters(it, at) < ESTIMATE_NEAR_GPS_METERS }) return@mapNotNull null
+                        val stop = StopPlace(v.stationGid, v.name, run.stops.firstOrNull { it.seq == v.seq }?.lat, run.stops.firstOrNull { it.seq == v.seq }?.lon)
+                        LineVehicle(
+                            "t:${u.tripId}", at.lat, at.lon, destinations[u.tripId], now, now,
+                            own = own.any { it.tripLabel == u.tripId }, status = v.status, stop = stop, fromTimes = true,
+                        )
+                    }
+                }.orEmpty()
+            }
+            found
+        }
+    }
+
+    /** The planned run of GTFS trip [tripId] on [day] with its shape, cached; null when the timetable does not know it. */
+    private fun cachedRun(tt: OfflineTimetable, tripId: String, day: kotlinx.datetime.LocalDate): app.postauto.presentation.RideRun? {
+        val key = "$tripId|$day"
+        runCacheLock.withLock { if (key in runCache) return runCache[key] }
+        val run = tt.tripByGid(tripId, day)?.let { ref ->
+            tt.tripStops(ref).takeIf { it.size >= 2 }?.let { app.postauto.presentation.RideRun(it, tt.tripShape(ref).orEmpty(), tripId) }
+        }
+        runCacheLock.withLock {
+            runCache[key] = run
+            while (runCache.size > 64) runCache.remove(runCache.keys.first())
+        }
+        return run
     }
 
     /**
