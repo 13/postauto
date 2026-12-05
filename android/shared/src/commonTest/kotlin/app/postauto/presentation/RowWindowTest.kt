@@ -3,6 +3,8 @@ package app.postauto.presentation
 import kotlinx.datetime.LocalDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class RowWindowTest {
     private fun t(h: Int, m: Int) = LocalDateTime(2026, 12, 4, h, m)
@@ -55,5 +57,45 @@ class RowWindowTest {
     @Test fun anchorIsTheEarliestPlanned() {
         // A delayed bus listed after a later one still opens the board.
         assertEquals(t(12, 0), anchorOf(listOf(t(12, 5), t(12, 0), t(12, 10)), { it }))
+    }
+
+    /**
+     * Line 221 as reported: the day starts at 06:34 and ends at 20:47. Yesterday's evening and today's morning are
+     * loaded; the board was loaded from 07:15.
+     */
+    private fun d(day: Int, h: Int, m: Int) = LocalDateTime(2026, 12, day, h, m)
+    private val day221 = listOf(d(4, 18, 47), d(4, 19, 17), d(4, 19, 47), d(4, 20, 17), d(4, 20, 47), d(5, 6, 34)) +
+        (0 until 10).map { d(5, 7 + it / 2, if (it % 2 == 0) 15 else 45) }
+    private val w221 = RowWindow(anchor = d(5, 7, 15))
+
+    @Test fun earlierFillsTodayBeforeGoingIntoYesterday() {
+        assertTrue(earlierReady(day221, { it }, w221)) // today's one row, and yesterday's after it: today is complete
+        val one = revealBefore(day221, { it }, w221)
+        assertEquals(listOf(d(5, 6, 34), d(5, 7, 15)), windowed(day221, { it }, one).take(2))
+        assertTrue(earlierReady(day221, { it }, one))
+        val two = revealBefore(day221, { it }, one)
+        assertEquals(listOf(d(4, 19, 47), d(4, 20, 17), d(4, 20, 47), d(5, 6, 34)), windowed(day221, { it }, two).take(4))
+        // Two rows of yesterday left and nothing loaded before them: not known to be all, so fetch first.
+        assertFalse(earlierReady(day221, { it }, two))
+        assertEquals(listOf(d(4, 18, 47), d(4, 19, 17)), windowed(day221, { it }, revealBefore(day221, { it }, two)).take(2))
+    }
+
+    @Test fun earlierNeedsAFetchWhileTodaysRowsMayGoOn() {
+        // Only today's 06:34 is loaded before the board: there may be more of today before it.
+        val rows = day221.drop(5)
+        assertFalse(earlierReady(rows, { it }, w221))
+    }
+
+    @Test fun laterStopsAtTheEndOfTheDay() {
+        val evening = listOf(d(5, 19, 47), d(5, 20, 17), d(5, 20, 47), d(6, 6, 34), d(6, 7, 15), d(6, 7, 45), d(6, 8, 15))
+        val w2 = RowWindow(anchor = d(5, 19, 47), after = 5) // 19:47 … 07:15
+        assertFalse(laterReady(evening, { it }, w2)) // two of tomorrow's loaded, more may follow: fetch first
+        assertEquals(listOf(d(6, 7, 45), d(6, 8, 15)), windowed(evening, { it }, revealAfter(evening, { it }, w2)).drop(5))
+        val today = listOf(d(5, 19, 17), d(5, 19, 47), d(5, 20, 17), d(5, 20, 47), d(5, 21, 0), d(5, 21, 30), d(6, 6, 34), d(6, 7, 15), d(6, 7, 45))
+        val w3 = RowWindow(anchor = d(5, 19, 17), after = 5) // up to 21:00
+        assertTrue(laterReady(today, { it }, w3)) // today's last one, then tomorrow's: today is complete
+        val next = revealAfter(today, { it }, w3)
+        assertEquals(listOf(d(5, 21, 30)), windowed(today, { it }, next).drop(5)) // just today's last one
+        assertEquals(listOf(d(6, 6, 34), d(6, 7, 15), d(6, 7, 45)), windowed(today, { it }, revealAfter(today, { it }, next)).drop(6))
     }
 }

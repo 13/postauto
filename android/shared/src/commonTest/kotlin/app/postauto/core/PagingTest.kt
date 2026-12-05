@@ -90,4 +90,17 @@ class PagingTest {
         assertEquals(listOf(t(6), t(12)), r)
         assertEquals(listOf(t(17), t(14), t(2)), rows.asked)
     }
+
+    @Test fun earlierFindsTheEveningBeforeAtABusyStop() = runTest {
+        // Every 10 min from 06:00 to 21:50 on two days, pages of 40. Before 06:00 of the second day: the 16 h window
+        // (from 14:00) holds 48 rows and ends before 06:00, the 4 h one nothing; the window between finds the evening.
+        val all = listOf(1, 2).flatMap { d -> (6 * 60 until 22 * 60 step 10).map { LocalDateTime(2026, 12, d, it / 60, it % 60) } }
+        val asked = mutableListOf<LocalDateTime>()
+        val first = LocalDateTime(2026, 12, 2, 6, 0)
+        val r = rowsBefore(first, 40, { it }) { from -> asked += from; all.filter { it >= from }.take(40) }
+        assertTrue(r.isNotEmpty())
+        assertEquals(LocalDateTime(2026, 12, 1, 21, 50), r.last())
+        assertTrue(r.all { it.dayOfMonth == 1 })
+        assertTrue(asked.size <= 8, "asked $asked")
+    }
 }

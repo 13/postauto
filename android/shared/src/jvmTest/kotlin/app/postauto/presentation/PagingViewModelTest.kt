@@ -77,9 +77,17 @@ class PagingViewModelTest {
         (6 * 60 + 5 until 22 * 60 step 60).forEach { trip("r2", "b$it", it) }
         // Line 3 from U: around the clock, for a board at "now" whatever the time the test runs.
         (0 until 24 * 60 step 5).forEach { trip("r3", "c$it", it, from = "it:9:3:0:1") }
+        // Line 221 from V to W as reported: the day starts at 06:34 and ends at 20:47.
+        (listOf(6 * 60 + 34) + (7 * 60 + 15..19 * 60 + 45 step 30) + listOf(20 * 60 + 17, 20 * 60 + 47)).forEach {
+            trips.append("r4,D,d$it,W\n")
+            val a = "%02d:%02d:00".format(it / 60, it % 60)
+            val b = "%02d:%02d:00".format((it + 10) / 60, (it + 10) % 60)
+            times.append("d$it,$a,$a,it:9:4:0:1,1\nd$it,$b,$b,it:9:5:0:1,2\n")
+        }
         val files = mapOf(
-            "stops.txt" to "stop_id,stop_name,stop_lat,stop_lon\nit:9:1:0:1,S,46.1,11.1\nit:9:2:0:1,T,46.2,11.2\nit:9:3:0:1,U,46.3,11.3",
-            "routes.txt" to "route_id,route_short_name,route_type\nr1,1,3\nr2,2,3\nr3,3,3",
+            "stops.txt" to "stop_id,stop_name,stop_lat,stop_lon\nit:9:1:0:1,S,46.1,11.1\nit:9:2:0:1,T,46.2,11.2\nit:9:3:0:1,U,46.3,11.3\n" +
+                "it:9:4:0:1,V,46.4,11.4\nit:9:5:0:1,W,46.5,11.5",
+            "routes.txt" to "route_id,route_short_name,route_type\nr1,1,3\nr2,2,3\nr3,3,3\nr4,221,3",
             "calendar.txt" to "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
                 "D,1,1,1,1,1,1,1,${today.minusDays(1).basicIso()},${LocalDate(today.year + 1, today.month, 1).basicIso()}",
             "trips.txt" to trips.toString().trim(),
@@ -137,10 +145,10 @@ class PagingViewModelTest {
 
     private fun shown() = vm.state.value.shownDepartures.map { it.line + "@" + it.planned.hm() }
 
-    private fun board(h: Int, m: Int, to: Station? = null) {
+    private fun board(h: Int, m: Int, to: Station? = null, from: Station = Station("it:9:1", "S")) {
         vm.setTime(LocalDateTime(today, LocalTime(h, m)))
         if (to != null) vm.pick(PickTarget.TO, to)
-        vm.pick(PickTarget.FROM, Station("it:9:1", "S"))
+        vm.pick(PickTarget.FROM, from)
         settle { !vm.state.value.loading && vm.state.value.source != null }
         idle()
     }
@@ -187,6 +195,54 @@ class PagingViewModelTest {
         assertEquals(listOf("1@21:10", "1@21:20", "1@21:30", "1@21:40", "1@21:50"), shown())
         tapLater() // the board goes on with the next morning
         assertEquals(listOf("1@06:00", "2@06:05", "1@06:10"), shown().drop(5))
+    }
+
+    /** "Yesterday 20:47" as "-1@20:47", today's as "0@…". */
+    private fun day(t: LocalDateTime) = "${t.date.toEpochDays() - today.toEpochDays()}@${t.hm()}"
+
+    private val v = Station("it:9:4", "V")
+
+    @Test fun earlierDeparturesPageByDay() {
+        board(7, 7, from = v)
+        assertEquals(listOf("0@07:15", "0@07:45", "0@08:15", "0@08:45", "0@09:15"), vm.state.value.shownDepartures.map { day(it.planned) })
+        tapEarlier() // today has only 06:34 before: just that one
+        assertEquals(listOf("0@06:34", "0@07:15"), vm.state.value.shownDepartures.take(2).map { day(it.planned) })
+        assertEquals(6, vm.state.value.shownDepartures.size)
+        tapEarlier() // then the last three of yesterday
+        assertEquals(listOf("-1@19:45", "-1@20:17", "-1@20:47", "0@06:34"), vm.state.value.shownDepartures.take(4).map { day(it.planned) })
+        tapEarlier() // and on back through yesterday
+        assertEquals(listOf("-1@18:15", "-1@18:45", "-1@19:15", "-1@19:45"), vm.state.value.shownDepartures.take(4).map { day(it.planned) })
+        assertEquals(12, vm.state.value.shownDepartures.size)
+    }
+
+    @Test fun earlierConnectionsPageByDay() {
+        board(7, 7, to = Station("it:9:5", "W"), from = v)
+        fun shownC() = vm.state.value.shownConnections.map { day(it.departure.planned!!) }
+        assertEquals(listOf("0@07:15", "0@07:45", "0@08:15", "0@08:45", "0@09:15"), shownC())
+        tapEarlier()
+        assertEquals(listOf("0@06:34", "0@07:15"), shownC().take(2))
+        assertEquals(6, shownC().size)
+        tapEarlier()
+        assertEquals(listOf("-1@19:45", "-1@20:17", "-1@20:47", "0@06:34"), shownC().take(4))
+        tapEarlier()
+        assertEquals(listOf("-1@18:15", "-1@18:45", "-1@19:15", "-1@19:45"), shownC().take(4))
+        assertEquals(12, shownC().size)
+    }
+
+    @Test fun laterStaysInTodayUntilItsLastRow() {
+        board(19, 0, from = v) // 19:15, 19:45, 20:17, 20:47, then tomorrow 06:34
+        assertEquals(listOf("0@19:15", "0@19:45", "0@20:17", "0@20:47", "1@06:34"), vm.state.value.shownDepartures.map { day(it.planned) })
+        tapLater() // today is over: the next three come from tomorrow
+        assertEquals(listOf("1@07:15", "1@07:45", "1@08:15"), vm.state.value.shownDepartures.drop(5).map { day(it.planned) })
+        board(18, 30, from = v) // 18:45 … 20:47 and 06:34 tomorrow
+        assertEquals(listOf("0@18:45", "0@19:15", "0@19:45", "0@20:17", "0@20:47"), vm.state.value.shownDepartures.map { day(it.planned) })
+        tapLater()
+        assertEquals(listOf("1@06:34", "1@07:15", "1@07:45"), vm.state.value.shownDepartures.drop(5).map { day(it.planned) })
+        board(18, 0, from = v) // 18:15 … 20:17: today's 20:47 is left, so that one alone
+        tapLater()
+        assertEquals(listOf("0@20:47"), vm.state.value.shownDepartures.drop(5).map { day(it.planned) })
+        tapLater()
+        assertEquals(listOf("1@06:34", "1@07:15", "1@07:45"), vm.state.value.shownDepartures.drop(6).map { day(it.planned) })
     }
 
     @Test fun newSearchResetsToFive() {

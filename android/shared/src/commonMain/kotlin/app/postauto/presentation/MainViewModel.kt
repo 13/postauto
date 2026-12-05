@@ -689,15 +689,16 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     }
 
     /**
-     * "Later": shows [STEP_ROWS] more rows. They come from the rows already loaded while there are enough (after the
-     * line filter); otherwise pages after the last loaded one are fetched first, up to [MAX_FETCHES], until there are.
+     * "Later": shows [STEP_ROWS] more rows, all of one day (fewer when that day has fewer left; see [revealAfter]).
+     * They come from the rows already loaded while there are enough (after the line filter, see [laterReady]);
+     * otherwise pages after the last loaded one are fetched first, up to [MAX_FETCHES], until there are.
      */
     fun loadMore() {
         val s = _state.value
         val from = s.from ?: return
         if (s.loadingMore || s.loading) return
         if (s.departures.isEmpty() && s.connections.isEmpty()) return
-        if (hiddenAfter(windowRows(s), ::plannedOf, s.window) >= STEP_ROWS) {
+        if (laterReady(windowRows(s), ::plannedOf, s.window)) {
             _state.update { it.copy(window = revealAfter(windowRows(it), ::plannedOf, it.window)) }
             return
         }
@@ -710,7 +711,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
                 quietly("load more") {
                     repeat(MAX_FETCHES) {
                         val st = _state.value
-                        if (!current(st) || hiddenAfter(windowRows(st), ::plannedOf, st.window) >= STEP_ROWS) return@quietly
+                        if (!current(st) || laterReady(windowRows(st), ::plannedOf, st.window)) return@quietly
                         val last = (if (s.to == null) st.departures.maxOfOrNull { it.planned } else st.connections.mapNotNull { it.departure.planned }.maxOrNull()) ?: return@quietly
                         val after = last.plusMinutes(1)
                         val added = if (s.to == null) {
@@ -734,8 +735,9 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
     }
 
     /**
-     * "Earlier": shows [STEP_ROWS] more rows before the first shown one (counterpart of [loadMore], same source and
-     * guards), from the loaded ones while there are enough. Otherwise fetched first: departures, the page before the
+     * "Earlier": shows [STEP_ROWS] more rows before the first shown one, all of one day: first the earlier ones of the
+     * day shown, then the last ones of the day before (counterpart of [loadMore], same source and guards), from the
+     * loaded ones while there are enough ([earlierReady]). Otherwise fetched first: departures, the page before the
      * earliest loaded one; connections, also for arrive-by, the latest ones arriving by the earliest loaded arrival
      * that leave before the earliest loaded departure (one leaving earlier and arriving later would be no use).
      */
@@ -744,7 +746,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
         val from = s.from ?: return
         if (s.loadingEarlier || s.loading) return
         if (s.departures.isEmpty() && s.connections.isEmpty()) return
-        if (hiddenBefore(windowRows(s), ::plannedOf, s.window) >= STEP_ROWS) {
+        if (earlierReady(windowRows(s), ::plannedOf, s.window)) {
             _state.update { it.copy(window = revealBefore(windowRows(it), ::plannedOf, it.window)) }
             return
         }
@@ -757,7 +759,7 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
                 quietly("load earlier") {
                     repeat(MAX_FETCHES) {
                         val st = _state.value
-                        if (!current(st) || hiddenBefore(windowRows(st), ::plannedOf, st.window) >= STEP_ROWS) return@quietly
+                        if (!current(st) || earlierReady(windowRows(st), ::plannedOf, st.window)) return@quietly
                         val added = if (s.to == null) {
                             val first = st.departures.minOfOrNull { it.planned } ?: return@quietly
                             val more = rowsBefore(first, DEPARTURE_PAGE, { it.planned }) { t ->

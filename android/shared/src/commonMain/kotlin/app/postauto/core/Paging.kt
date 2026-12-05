@@ -54,7 +54,8 @@ internal fun connectionIdentity(c: Connection): List<Any?> = c.legs.map { Triple
  * Rows planned strictly before [first], ordered as [fetch] returns them, for an "Earlier" button. [fetch] returns
  * up to [limit] rows from a time on. The page must reach [first]: a full page that ends before it would leave a gap
  * (buses missing between the new rows and the shown ones), so the window is narrowed; a page with nothing before
- * [first] (a quiet stop) widens it, up to a day.
+ * [first] (a quiet stop, or the start of the day's service) widens it, up to [MAX_WINDOW_MINUTES]. Once one window
+ * was empty and a wider one too full (the evening before at a busy stop), the window is searched between the two.
  */
 suspend fun <T> rowsBefore(
     first: LocalDateTime,
@@ -63,16 +64,21 @@ suspend fun <T> rowsBefore(
     fetch: suspend (from: LocalDateTime) -> List<T>,
 ): List<T> {
     var minutes = 60L
-    var narrowed = false
+    var empty = 0L // widest window known to have nothing before [first]
+    var full: Long? = null // narrowest window known not to reach [first]
     while (true) {
         val page = fetch(first.minusMinutes(minutes))
         val before = page.filter { planned(it).let { p -> p != null && p < first } }
         val reaches = page.size < limit || page.any { planned(it).let { p -> p != null && p >= first } }
-        when {
-            !reaches && minutes > MIN_WINDOW_MINUTES -> { minutes = (minutes / 4).coerceAtLeast(MIN_WINDOW_MINUTES); narrowed = true }
-            !reaches -> return emptyList() // more than a page within minutes: rows would be missing
-            before.isEmpty() && !narrowed && minutes < MAX_WINDOW_MINUTES -> minutes = (minutes * 4).coerceAtMost(MAX_WINDOW_MINUTES)
-            else -> return before
+        if (reaches && before.isNotEmpty()) return before
+        if (reaches) empty = minutes else full = minutes
+        val f = full
+        minutes = when {
+            f != null && f - empty <= MIN_WINDOW_MINUTES -> return emptyList() // more than a page within minutes
+            f != null && empty > 0 -> (empty + f) / 2
+            f != null -> (f / 4).coerceAtLeast(MIN_WINDOW_MINUTES)
+            minutes >= MAX_WINDOW_MINUTES -> return emptyList() // nothing within the widest window
+            else -> (minutes * 4).coerceAtMost(MAX_WINDOW_MINUTES)
         }
     }
 }
