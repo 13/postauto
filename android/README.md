@@ -52,6 +52,12 @@ file and says why:
 - the APK's SHA-256 equals its line in the release's `SHA256SUMS` (no line = refused, fetched before the APK);
 - same package name, higher `versionCode`, and the same signing certificate as the installed app.
 
+Cut a release with `tools/release.sh vX.Y.Z` (after bumping the version fallbacks in `android/app/build.gradle.kts` and
+`MARKETING_VERSION`/`CURRENT_PROJECT_VERSION` in `android/iosApp/project.yml`, and committing). It refuses a dirty tree,
+a HEAD without a green CI run (python, build, macos, emulator), a tag that differs from versionName / MARKETING_VERSION
+and a versionCode that did not increase; then it builds the APK and the Play bundle, checks them, and prints the
+`gh release create` command without running it. CI builds the Play variant too and runs the device tests.
+
 So every release needs:
 
 - tag `v<versionName>` (e.g. `v0.5.0`; drafts and pre-releases are ignored), with a higher `versionCode`;
