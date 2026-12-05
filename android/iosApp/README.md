@@ -1,8 +1,7 @@
 # postauto for iOS (SwiftUI)
 
-> **Unbuilt.** The Swift code was written on Linux, where Swift for iOS cannot be compiled. The Kotlin side
-> compiles for `iosArm64` and `iosSimulatorArm64`; the first Xcode build is the first time the Swift is compiled.
-> Expect a handful of small compile fixes (most likely: a Kotlin name as Swift sees it). See the checklist below.
+> **Built and running on an iPhone 14** (Xcode, free Apple ID). The widget extension and the Live Activity need a
+> paid developer account (App Group) and are **not yet verified**: see the checklist at the end.
 
 Native SwiftUI screens over the shared Kotlin code in `../shared`: the view model, live data, offline timetable,
 journey planner, favourites and reminder planning all live there. Swift only draws and forwards taps.
@@ -72,7 +71,7 @@ journey planner, favourites and reminder planning all live there. Swift only dra
 
 ## First build checklist: widget and Live Activity
 
-Written on Linux and never compiled (like the rest of the Swift). On the Mac:
+Compiles in CI (simulator, unsigned) but not yet run on a device: it needs the App Group, so a paid account. On the Mac:
 
 1. `xcodegen` again: the project now has a second target, **PostautoWidgets** (app extension, embedded in the app).
 2. *Signing & Capabilities*: set your team for **both** targets (`postauto` and `PostautoWidgets`).

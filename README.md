@@ -30,7 +30,7 @@ Download `postauto-x.y.z.apk` from the [latest release](https://github.com/13/po
 After that, the app updates itself from About → Updates; each download is checked against the release's
 `SHA256SUMS` and the signing key. On first start it downloads the timetable on Wi-Fi (about 155 MB).
 
-The iOS app (SwiftUI) is written but not yet built. See [`android/iosApp`](android/iosApp/README.md).
+The iOS app (SwiftUI) builds and runs on an iPhone, but is not released yet. See [`android/iosApp`](android/iosApp/README.md).
 
 ## `sta.py`: the timetable on the command line
 
