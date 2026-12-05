@@ -48,6 +48,9 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
             "CREATE INDEX service_date_date ON service_date(date)",
         )
 
+        /** Rows of st per INSERT: 6 values each, within SQLite's old limit of 999 variables (Android 8). */
+        private const val ST_BATCH = 166
+
         /** Files and columns without which the feed is unusable (calendar.txt is optional in GTFS). */
         val REQUIRED: Map<String, List<String>> = mapOf(
             "stops.txt" to listOf("stop_id", "stop_name"),
@@ -205,7 +208,8 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
         val shapesJob = async(IO) {
             val shapes = ShapeCollector(tripShape.filter { it.isNotEmpty() }.toSet())
             if (shapesSize != null) {
-                val counting = CountingSource(zip.read("shapes.txt")!!)
+                // Inflated on another thread while this one parses: the two took about as long as stop_times.txt each.
+                val counting = CountingSource(readAhead(zip.read("shapes.txt")!!))
                 var counted = 0L
                 counting.buffer().use { input ->
                     shapes.read(input) {
@@ -221,12 +225,18 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
         // ---- stop_times (the bulk)
         var stRows = 0L
         inFile("stop_times.txt")
+        // Ids looked up by their bytes (no String per row); rows come grouped by trip, so a trip id is only decoded
+        // when it changes.
+        val stopBytes = ByteKeyMap(stopToStation.size).apply { stopToStation.forEach { (gid, id) -> put(gid, id) } }
         sql.transaction {
-            sql.prepare("INSERT INTO st VALUES(?,?,?,?,?,?)").use { ins ->
+            // Several rows per statement: one statement per row was half of the time spent in SQLite on a phone.
+            val rows = arrayOfNulls<Any>(ST_BATCH * 6)
+            var k = 0
+            sql.prepare("INSERT INTO st VALUES " + List(ST_BATCH) { "(?,?,?,?,?,?)" }.joinToString(",")).use { ins ->
                 val counting = CountingSource(zip.read("stop_times.txt")!!)
                 var counted = 0L
                 counting.buffer().use { input ->
-                    val r = CsvReader(input)
+                    val r = CsvBytes(input)
                     val cTrip = r.col("trip_id")
                     val cSeq = r.col("stop_sequence")
                     val cStop = r.col("stop_id")
@@ -235,16 +245,35 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
                     val cPick = r.col("pickup_type")
                     val cDrop = r.col("drop_off_type")
                     var n = 0
-                    r.forEach { row ->
-                        val trip = trips[row.at(cTrip)] ?: return@forEach
-                        val station = stopToStation[row.at(cStop)] ?: return@forEach
-                        val seq = row.at(cSeq).trim().toInt()
-                        val arr = parseGtfsTime(row.at(cArr))
-                        val dep = parseGtfsTime(row.at(cDep))
+                    var lastTripBytes = ByteArray(64)
+                    var lastTripLen = -1
+                    var lastTrip = 0
+                    while (r.next()) {
+                        if (!r.sameAs(cTrip, lastTripBytes, lastTripLen)) {
+                            lastTripBytes = r.copy(cTrip, lastTripBytes)
+                            lastTripLen = r.length(cTrip)
+                            lastTrip = trips[r.string(cTrip)] ?: 0
+                        }
+                        val trip = lastTrip
+                        if (trip == 0) continue
+                        val station = r.lookup(cStop, stopBytes)
+                        if (station < 0) continue
+                        val seq = r.int(cSeq)
+                        val arr = r.gtfsTime(cArr).takeIf { it != NO_TIME }
+                        val dep = r.gtfsTime(cDep).takeIf { it != NO_TIME }
                         var flags = 0
-                        if (row.at(cPick) == "1") flags = flags or 1
-                        if (row.at(cDrop) == "1") flags = flags or 2
-                        ins.exec(trip, seq, station, arr ?: dep, dep ?: arr, flags)
+                        if (r.isChar(cPick, '1')) flags = flags or 1
+                        if (r.isChar(cDrop, '1')) flags = flags or 2
+                        rows[k++] = trip
+                        rows[k++] = seq
+                        rows[k++] = station
+                        rows[k++] = arr ?: dep
+                        rows[k++] = dep ?: arr
+                        rows[k++] = flags
+                        if (k == rows.size) {
+                            ins.exec(*rows)
+                            k = 0
+                        }
                         if (seq > lastSeq[trip]) {
                             lastSeq[trip] = seq
                             lastStation[trip] = station
@@ -257,6 +286,9 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
                         }
                     }
                 }
+            }
+            if (k > 0) {
+                sql.prepare("INSERT INTO st VALUES " + List(k / 6) { "(?,?,?,?,?,?)" }.joinToString(",")).use { it.exec(*rows.copyOf(k)) }
             }
         }
         inFile("shapes.txt")
@@ -309,6 +341,10 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
             }
         }
         progress(0.86f)
+        // Room for the index sort (64 MB of native memory, not heap, for this connection only): with SQLite's default
+        // 2 MB cache, building st's two indexes took 5.1 s on a Galaxy A34, with this 3.7 s.
+        sql.execute("PRAGMA cache_size=-65536")
+        sql.execute("PRAGMA temp_store=MEMORY")
         INDEXES.forEachIndexed { i, ddl ->
             sql.execute(ddl)
             progress(0.86f + 0.13f * (i + 1) / INDEXES.size)

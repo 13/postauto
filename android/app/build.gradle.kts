@@ -99,7 +99,18 @@ android {
             // explicitly allowed, produces an unsigned APK.
             signingConfig = signingConfigs.findByName("release")
         }
+        // On-device benchmarks (-Ppostauto.bench=true connectedAndroidTest): release code paths, not debuggable (a
+        // debuggable app runs far slower on ART), its own application id so the installed app and its data stay.
+        create("bench") {
+            initWith(getByName("release"))
+            isMinifyEnabled = false
+            isShrinkResources = false
+            applicationIdSuffix = ".bench"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
+    if (providers.gradleProperty("postauto.bench").orNull == "true") testBuildType = "bench"
 
     packaging {
         // MapLibre's native library is ~13 MB per ABI: compressed in the APK (about a third of that) and extracted

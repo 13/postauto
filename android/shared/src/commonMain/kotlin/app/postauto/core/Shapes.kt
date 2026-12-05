@@ -234,7 +234,7 @@ class ShapeCollector(private val wanted: Set<String>, private val toleranceMeter
             val b = lines.bytes
             if (lines.start == lines.end) continue
             if (++rows % 50_000 == 0L) onRows(rows)
-            if (!split(b, lines.start, lines.end, start, end, cols)) {
+            if (!splitCsvFields(b, lines.start, lines.end, start, end, cols)) {
                 // Quotes inside a field: the general parser, then the same steps on its fields.
                 val f = parseCsvLine(b.decodeToString(lines.start, lines.end), fallback)
                 val parts = listOf(f.at(cId), f.at(cLat), f.at(cLon), f.at(cSeq)).map { it.encodeToByteArray() }
@@ -266,9 +266,12 @@ class ShapeCollector(private val wanted: Set<String>, private val toleranceMeter
             cur = b.decodeToString(id0, id1).takeIf { it in wanted }
         }
         if (cur == null) return
-        val a = parseE5(b, la0, la1) ?: return
-        val c = parseE5(b, lo0, lo1) ?: return
-        val s = parseIntOrNull(b, sq0, sq1) ?: return
+        val a = parseE5Raw(b, la0, la1)
+        if (a == NO_E5) return
+        val c = parseE5Raw(b, lo0, lo1)
+        if (c == NO_E5) return
+        val s = parseSeq(b, sq0, sq1)
+        if (s < 0) return
         if (n == lat.size) {
             lat = lat.copyOf(n * 2)
             lon = lon.copyOf(n * 2)
@@ -363,45 +366,6 @@ class ShapeCollector(private val wanted: Set<String>, private val toleranceMeter
         seqRange[id] = (first.toLong() shl 32) or (last.toLong() and 0xffffffffL)
         return true
     }
-
-    /**
-     * Splits the line [from] until [to] of [b] into [cols] fields ([start]/[end] exclusive, quotes stripped). False when
-     * a quoted field contains a quote or comma of its own (then the caller uses the general parser).
-     */
-    private fun split(b: ByteArray, from: Int, to: Int, start: IntArray, end: IntArray, cols: Int): Boolean {
-        var i = from
-        var f = 0
-        while (f < cols) {
-            if (i < to && b[i] == QUOTE) {
-                var close = i + 1
-                while (close < to && b[close] != QUOTE) close++
-                if (close >= to) return false
-                start[f] = i + 1
-                end[f] = close
-                i = close + 1
-                if (i < to && b[i] != COMMA) return false
-            } else {
-                var j = i
-                while (j < to && b[j] != COMMA) j++
-                start[f] = i
-                end[f] = j
-                i = j
-            }
-            f++
-            if (i >= to) break
-            i++ // the comma
-        }
-        for (k in f until cols) {
-            start[k] = from
-            end[k] = from
-        }
-        return true
-    }
-
-    private companion object {
-        const val QUOTE = '"'.code.toByte()
-        const val COMMA = ','.code.toByte()
-    }
 }
 
 /** No latitude or longitude is beyond this many degrees; anything larger is a bad value, not a point. */
@@ -411,12 +375,21 @@ private const val MAX_COORD = 180.0
  * A decimal number ("46.49747354", "-11.3") in bytes [from] until [to] of [s], in 1e-5 units, rounded; null when it is
  * not a finite number within ±180.
  */
-internal fun parseE5(s: ByteArray, from: Int, to: Int): Int? {
+internal fun parseE5(s: ByteArray, from: Int, to: Int): Int? = parseE5Raw(s, from, to).takeIf { it != NO_E5 }
+
+/** [parseE5]'s "no value" in [parseE5Raw]: outside ±180° in 1e-5 units, so never a real coordinate. */
+private const val NO_E5 = Int.MIN_VALUE
+
+/**
+ * [parseE5] without boxing: [NO_E5] instead of null. shapes.txt has 9 million points, and a boxed Int per coordinate
+ * was a large share of reading it on a phone.
+ */
+private fun parseE5Raw(s: ByteArray, from: Int, to: Int): Int {
     var i = from
     var end = to
     while (i < end && s[i] == SPACE) i++
     while (end > i && s[end - 1] == SPACE) end--
-    if (i >= end) return null
+    if (i >= end) return NO_E5
     var neg = false
     if (s[i] == MINUS || s[i] == PLUS) {
         neg = s[i] == MINUS
@@ -428,7 +401,7 @@ internal fun parseE5(s: ByteArray, from: Int, to: Int): Int? {
         val d = s[i] - ZERO
         if (d !in 0..9) break
         whole = whole * 10 + d
-        if (++digits > 9) return null
+        if (++digits > 9) return NO_E5
         i++
     }
     var frac = 0L
@@ -447,23 +420,24 @@ internal fun parseE5(s: ByteArray, from: Int, to: Int): Int? {
     }
     // Not a plain decimal ("1e-3", "NaN", "Infinity"): the general parser, but only finite coordinates count.
     if (i != end) {
-        val d = s.decodeToString(from, to).trim().toDoubleOrNull() ?: return null
-        return if (d.isFinite() && abs(d) <= MAX_COORD) (d * ShapeCodec.SCALE).roundToInt() else null
+        val d = s.decodeToString(from, to).trim().toDoubleOrNull() ?: return NO_E5
+        return if (d.isFinite() && abs(d) <= MAX_COORD) (d * ShapeCodec.SCALE).roundToInt() else NO_E5
     }
     val v = whole * 100_000 + (frac * 100_000 * 2 + scale) / (2 * scale)
-    return if (v <= MAX_COORD * ShapeCodec.SCALE) (if (neg) -v else v).toInt() else null
+    return if (v <= MAX_COORD * ShapeCodec.SCALE) (if (neg) -v else v).toInt() else NO_E5
 }
 
-private fun parseIntOrNull(s: ByteArray, from: Int, to: Int): Int? {
+/** A point's sequence number (plain digits, at most 9), or -1 when it is not one. No boxing (see [parseE5Raw]). */
+private fun parseSeq(s: ByteArray, from: Int, to: Int): Int {
     var i = from
     var end = to
     while (i < end && s[i] == SPACE) i++
     while (end > i && s[end - 1] == SPACE) end--
-    if (i >= end || end - i > 9) return null
+    if (i >= end || end - i > 9) return -1
     var v = 0
     while (i < end) {
         val d = s[i++] - ZERO
-        if (d !in 0..9) return null
+        if (d !in 0..9) return -1
         v = v * 10 + d
     }
     return v
