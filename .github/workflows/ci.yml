@@ -135,10 +135,13 @@ jobs:
         working-directory: android
         run: ./gradlew :shared:iosSimulatorArm64Test
 
-      - name: Build iOS app (simulator, unsigned)
+      # A concrete simulator, not 'generic/platform=iOS Simulator': that builds x86_64 too, which the Kotlin
+      # framework is not configured for. The UI tests build the app and launch it (a launch crash builds fine).
+      - name: Build and launch-test the iOS app (simulator, unsigned)
         working-directory: android/iosApp
         run: |
           brew install xcodegen
           xcodegen
-          xcodebuild build -project postauto.xcodeproj -scheme postauto \
-            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+          udid=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in sorted(d.items(), reverse=True) if 'iOS' in k for x in v if x['name'].startswith('iPhone')))")
+          xcodebuild test -project postauto.xcodeproj -scheme postauto \
+            -destination "id=$udid" CODE_SIGNING_ALLOWED=NO

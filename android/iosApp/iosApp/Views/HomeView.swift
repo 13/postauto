@@ -153,6 +153,7 @@ struct HomeView: View {
             }
         }
         .foregroundStyle(.primary)
+        .accessibilityIdentifier(target == PickTarget.from ? "station-from" : "station-to") // UITests
     }
 
     /// Edit (header) reorders and deletes: the first favourite is the widget's, the first four the quick actions.

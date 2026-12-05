@@ -129,6 +129,7 @@ struct StationPickerView: View {
             StationRow(station: st, symbol: symbol, trailing: trailing, alert: Texts.stationAlert(model.vm, st, now: model.now), detail: detail)
         }
         .foregroundStyle(.primary)
+        .accessibilityIdentifier("station-row") // UITests
     }
 
     /// Picking pops this view. If the search is still active then, UIKit's search controller stays active with it

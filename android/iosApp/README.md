@@ -19,14 +19,20 @@ journey planner, favourites and reminder planning all live there. Swift only dra
 | `Entitlements/*` | App Group `group.app.postauto` for the app and the widget extension |
 | `iosApp/Localizable.xcstrings`, `InfoPlist.xcstrings` | **Generated** from `../shared/strings` by `./gradlew :shared:generateIosStrings` — edit the XML there (a buildSrc test fails when they are out of date) |
 | `iosApp/Assets.xcassets` | App icon and About logo, **rendered** from the Android launcher icon by `python3 iosApp/Icon/make_icon.py` (run from `android/` after changing `ic_launcher_foreground.xml`) |
+| `UITests/*` | Launch smoke test on the simulator (CI): the app starts, Home shows, a stop can be picked |
 | `project.yml` | XcodeGen project (the `.xcodeproj` is generated, not committed) |
+| `make_free_project.py` | Writes the local `project.free.yml` (free Apple ID: no widget, no App Group) from `project.yml` |
 
-## First build (Mac with Xcode 16 or later, JDK 25)
+## Build (Mac with Xcode 16 or later, JDK 25)
 
 1. `brew install xcodegen`, then in this folder: `xcodegen` → opens as `postauto.xcodeproj`.
 2. Set your signing team (target *postauto* → *Signing & Capabilities*).
+   With a free Apple ID: `python3 make_free_project.py free1a2b3c` (any suffix of your own for the bundle id;
+   later runs reuse it), then `xcodegen --spec project.free.yml` → `postauto-free.xcodeproj`, without the widget.
+   Run it again after every change to `project.yml`.
 3. Build for an iOS 17+ simulator. The pre-build script runs `./gradlew :shared:embedAndSignAppleFrameworkForXcode`
-   (JDK 25 must be on Xcode's `PATH`, or set `JAVA_HOME` in the script).
+   (JDK 25 must be on Xcode's `PATH`, or set `JAVA_HOME` in the script). `xcodebuild test -scheme postauto`
+   runs the UI smoke test.
 4. After the first build, `git status` should show no change to the two `.xcstrings` files (keys are marked
    "manual", so Xcode does not rewrite them).
 5. If Swift reports an unknown Kotlin name: open `Shared.h` from the built framework

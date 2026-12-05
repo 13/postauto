@@ -22,6 +22,8 @@ targets:
         buildPhase: resources
     dependencies:
       - target: PostautoWidgets # embedded in the app (PlugIns)
+    scheme:
+      testTargets: [postautoUITests] # xcodebuild test -scheme postauto
     entitlements:
       path: Entitlements/postauto.entitlements # App Group shared with the widget
       properties: # xcodegen writes the file from these
@@ -101,3 +103,16 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: app.postauto.widgets
         TARGETED_DEVICE_FAMILY: "1"
         SKIP_INSTALL: YES
+  # Launch smoke test on the simulator (CI): the app starts, Home shows, a stop can be picked from the search.
+  postautoUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: postauto
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.postauto.uitests
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
