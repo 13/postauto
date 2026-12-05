@@ -72,7 +72,12 @@ class RealtimeRepositoryTest {
         var lang = "de"
         override fun language() = lang
         override fun isOnline() = online
-        override fun bundledStations(): BufferedSource = Buffer()
+        /** Set to make the name list fail to read, as a rebuild of the index would on a damaged file. */
+        var bundledFails = false
+        override fun bundledStations(): BufferedSource {
+            if (bundledFails) throw IllegalStateException("names unreadable")
+            return Buffer()
+        }
     }
 
     private val today = nowLocal().date
@@ -146,6 +151,16 @@ class RealtimeRepositoryTest {
     private lateinit var platform: TestPlatform
     private lateinit var repo: Repository
     private lateinit var graph: AppGraph
+
+    @Test fun searchSurvivesIndexRebuildFailure() = runBlocking {
+        val before = repo.search("E")
+        assertTrue(before.isNotEmpty())
+        platform.bundledFails = true
+        platform.lang = "it" // the stop-name language changed: the next call wants a rebuild, which fails
+        assertEquals(before, repo.search("E"))
+        repo.refreshNames() // must not throw either
+        assertEquals(before, repo.search("E"))
+    }
 
     @Test fun stationDoesNotWaitForStoreLock() {
         platform.lang = "it"

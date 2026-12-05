@@ -123,18 +123,26 @@ class Repository(
 
     private fun rebuildIndex(tt: OfflineTimetable?) {
         val lang = italian()
-        indexItalian = lang
         val names = bundled(lang)
         val stations = if (tt != null) StationIndex.merge(names, tt.stations()) else names
         val idx = StationIndex(stations)
         _index.value = idx
+        indexItalian = lang // only once the new index stands, so a failed rebuild is tried again
         tt?.displayName = { idx[it]?.name }
     }
 
     /** The phone language or the stop-name setting changed while the app was running: rebuild names in the new language. */
     private fun ensureLanguage() {
         if (indexItalian != italian()) {
-            if (store.read { rebuildIndex(it) } == null) rebuildIndex(null)
+            // Callers are UI coroutines without a handler: a failed rebuild (unreadable names, a broken timetable)
+            // keeps the old index, whose names are in the old language, and is tried again on the next call.
+            try {
+                if (store.read { rebuildIndex(it) } == null) rebuildIndex(null)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("index", "rebuild for the new name language failed, keeping the old index: ${e::class.simpleName}: ${e.message}")
+            }
         }
     }
 
