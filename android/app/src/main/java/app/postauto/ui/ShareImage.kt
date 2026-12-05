@@ -127,7 +127,15 @@ object ShareImage {
             if (card.departs != null || card.arrives != null) {
                 y = headerTimes(card.departs, card.arrives, y) + 4 * U
             }
-            y = text(card.title, paint(19f, bold = true), PAD, y, CONTENT, maxLines = 4) + 4 * U
+            // "From → To" on one line if it fits, else broken between the names (never inside one), as in the sheet.
+            val titlePaint = paint(19f, bold = true)
+            val arrowAt = card.title.indexOf(" → ")
+            y = if (arrowAt < 0 || titlePaint.measureText(card.title) <= CONTENT) {
+                text(card.title, titlePaint, PAD, y, CONTENT, maxLines = 4)
+            } else {
+                val first = text(card.title.substring(0, arrowAt), titlePaint, PAD, y, CONTENT, maxLines = 2)
+                text(card.title.substring(arrowAt + 1), titlePaint, PAD, first, CONTENT, maxLines = 2)
+            } + 4 * U
             card.subtitle?.let { y = text(it, paint(14f, MUTED), PAD, y, CONTENT) + 4 * U }
             if (card.badges.isNotEmpty() || card.chips.isNotEmpty()) {
                 y = flow(card.badges, card.chips, PAD, y + 6 * U, CONTENT) + 4 * U
