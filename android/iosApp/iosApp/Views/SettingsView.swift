@@ -52,7 +52,7 @@ struct SettingsView: View {
                         Task { await enableDisruptionAlerts() }
                     } else {
                         model.vm.setDisruptionAlerts(on: false)
-                        DisruptionRefresh.sync(on: false)
+                        BackgroundRefresh.sync() // reminders may still need it
                     }
                 }))
                 if notificationsDenied {
@@ -114,7 +114,7 @@ struct SettingsView: View {
         notificationsDenied = !granted
         guard granted else { return }
         model.vm.setDisruptionAlerts(on: true)
-        DisruptionRefresh.sync(on: true)
+        BackgroundRefresh.sync()
         try? await IosApp.shared.checkDisruptions()
     }
 

@@ -57,16 +57,50 @@ class RemindersTest {
     private val dep = nowLocal().truncatedToMinutes().plusMinutes(60)
     private val r = Reminder("it:1:10", "Dorf Tirol, Busbahnhof", "221", Mode.BUS, "Meran", dep)
 
-    @Test fun noteEstimateStoresTheLiveTimeWithoutMovingTheAlarm() {
+    /** iOS: a new live time moves the alarm of a reminder that has not rung yet (to the new time minus the lead). */
+    @Test fun noteEstimateStoresTheLiveTimeAndMovesAnAlarmNotRungYet() {
         val list = reminders()
         list.add(r)
-        val alarm = alarms.scheduled[r.key]
         assertTrue(list.noteEstimate(r.key, dep.plusMinutes(4)))
+        assertEquals(dep.plusMinutes(4 - 5), alarms.scheduled[r.key])
+        alarms.scheduled.clear()
         assertFalse(list.noteEstimate(r.key, dep.plusMinutes(4)), "same time again: no change")
         assertFalse(list.noteEstimate("other", dep), "unknown key")
+        assertTrue(alarms.scheduled.isEmpty(), "no change: not moved")
         assertEquals(dep.plusMinutes(4), list.find(r.key)?.estimate)
         assertEquals(listOf(r.key), list.all().map { it.key })
-        assertEquals(alarm, alarms.scheduled[r.key])
+    }
+
+    /** The bus is earlier than the alarm's time: it rings now, never at a past time. */
+    @Test fun noteEstimateEarlierThanTheLeadRingsNow() {
+        val list = reminders()
+        list.add(r)
+        val now = dep.plusMinutes(-7) // the reminder rings at dep - 5
+        assertTrue(list.noteEstimate(r.key, dep.plusMinutes(-3), now))
+        assertEquals(now, alarms.scheduled[r.key])
+    }
+
+    /** Already rang (iOS keeps the reminder until it is pruned): a later delay must not ring it a second time. */
+    @Test fun noteEstimateAfterTheReminderRangDoesNotMoveIt() {
+        val list = reminders()
+        list.add(r)
+        alarms.scheduled.clear()
+        val now = dep.plusMinutes(-2) // rang at dep - 5
+        assertTrue(list.noteEstimate(r.key, dep.plusMinutes(6), now))
+        assertEquals(dep.plusMinutes(6), list.find(r.key)?.estimate)
+        assertTrue(alarms.scheduled.isEmpty())
+    }
+
+    /** Background refresh offline: no live answer, nothing changes (the timetable time stays). */
+    @Test fun followLiveWithoutLiveDataChangesNothing() = kotlinx.coroutines.test.runTest {
+        val soon = r.copy(planned = nowLocal().truncatedToMinutes().plusMinutes(30))
+        val rem = reminders()
+        rem.add(soon)
+        alarms.scheduled.clear()
+        assertFalse(rem.followLive())
+        assertTrue(alarms.scheduled.isEmpty())
+        assertTrue(alarms.notified.isEmpty())
+        assertEquals(soon, rem.find(soon.key))
     }
 
     @Test fun addSchedulesCheckTenMinutesBeforeReminderTime() {

@@ -5,6 +5,7 @@ import app.postauto.core.ReminderPlan
 import app.postauto.core.minusMinutes
 import app.postauto.core.Log
 import app.postauto.core.nowLocal
+import app.postauto.core.plusMinutes
 import app.postauto.core.toLocalTime
 import com.russhwolf.settings.Settings
 import kotlinx.coroutines.CancellationException
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.LocalDateTime
+import app.postauto.presentation.reminderTime
 
 /** What a reminder is about: leaving from a stop, or getting off at one ("get-off alarm"). */
 enum class ReminderKind { DEPARTURE, ARRIVAL }
@@ -100,15 +102,46 @@ class Reminders(private val sp: Settings, private val repo: Repository, val alar
     fun all(): List<Reminder> = load()
 
     /**
-     * The app saw a newer live time for reminder [key] (iOS: on the board on screen, for its Live Activity). Only the
-     * stored [Reminder.estimate] changes; the alarm is not moved. True if it changed.
+     * iOS: a newer live time for reminder [key] (the board on screen, or [followLive] in the background). Stores it as
+     * [Reminder.estimate] and, if the reminder has not rung yet, moves its alarm: iOS posts its notification at the new
+     * time minus the lead, or now if that is past. One that already rang is not moved, so it never rings twice.
+     * True if the estimate changed. Main thread, like the reminder toggles.
      */
-    fun noteEstimate(key: String, at: LocalDateTime): Boolean {
+    fun noteEstimate(key: String, at: LocalDateTime, now: LocalDateTime = nowLocal()): Boolean {
         val list = load()
         val r = list.firstOrNull { it.key == key } ?: return false
         if (r.estimate == at) return false
-        save(list.map { if (it.key == key) it.copy(estimate = at) else it })
+        val updated = r.copy(estimate = at)
+        save(list.map { if (it.key == key) updated else it })
+        if (reminderTime(r) > now) alarms.schedule(key, maxOf(now, reminderTime(updated)))
         return true
+    }
+
+    /**
+     * iOS background refresh (no alarm can wake the app): live data for the reminders that have not rung yet and ring
+     * within [horizonMinutes], soonest first, at most [max] (a run has about 30 seconds). A new live time moves the
+     * notification ([noteEstimate]); a cancelled departure is notified now and the reminder is done. No live answer
+     * changes nothing. Not [check]: it ends a reminder once notified, which on iOS would also end its Live Activity
+     * minutes before the departure. True if any reminder changed. Main thread.
+     */
+    suspend fun followLive(now: LocalDateTime = nowLocal(), horizonMinutes: Long = 90, max: Int = 3): Boolean {
+        val due = load().filter { reminderTime(it) > now && reminderTime(it) <= now.plusMinutes(horizonMinutes) }
+            .sortedBy { reminderTime(it) }
+            .take(max)
+        var changed = false
+        for (asked in due) {
+            val live = liveTime(asked) ?: continue
+            // The user may have removed it while we waited for the network.
+            val r = find(asked.key) ?: continue
+            if (live.cancelled && r.kind == ReminderKind.DEPARTURE) {
+                alarms.notify(r, r.planned, cancelled = true)
+                forget(r.key)
+                changed = true
+            } else if (noteEstimate(r.key, live.at, nowLocal())) {
+                changed = true
+            }
+        }
+        return changed
     }
 
     fun add(r: Reminder) {
@@ -168,21 +201,7 @@ class Reminders(private val sp: Settings, private val repo: Repository, val alar
     /** Called by the alarm. */
     suspend fun check(key: String) {
         val asked = find(key) ?: return
-        val live = withTimeoutOrNull(9_000) {
-            try {
-                when (asked.kind) {
-                    ReminderKind.DEPARTURE -> repo.liveDepartures(asked.stationId, asked.planned.minusMinutes(1), limit = 30).items
-                        .firstOrNull { it.line == asked.line && it.planned == asked.planned }
-                        ?.let { LiveTime(it.estimated ?: it.planned, it.cancelled) }
-                    ReminderKind.ARRIVAL -> repo.liveArrival(asked)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w("reminder", "no live data (${e.message})")
-                null
-            }
-        }
+        val live = liveTime(asked)
         // The user may have removed it while we waited for the network.
         val r = find(key) ?: return
         // No live answer this time: trust the last one rather than the timetable (a 20-minute delay must not
@@ -207,6 +226,23 @@ class Reminders(private val sp: Settings, private val repo: Repository, val alar
                 save(load().map { if (it.key == r.key) updated else it })
                 alarms.schedule(updated.key, step.at)
             }
+        }
+    }
+
+    /** The live time of [asked]'s departure (or arrival, for a get-off alarm); null without an answer in 9 s. */
+    private suspend fun liveTime(asked: Reminder): LiveTime? = withTimeoutOrNull(9_000) {
+        try {
+            when (asked.kind) {
+                ReminderKind.DEPARTURE -> repo.liveDepartures(asked.stationId, asked.planned.minusMinutes(1), limit = 30).items
+                    .firstOrNull { it.line == asked.line && it.planned == asked.planned }
+                    ?.let { LiveTime(it.estimated ?: it.planned, it.cancelled) }
+                ReminderKind.ARRIVAL -> repo.liveArrival(asked)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("reminder", "no live data (${e.message})")
+            null
         }
     }
 

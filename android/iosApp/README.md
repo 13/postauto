@@ -60,14 +60,17 @@ journey planner, favourites and reminder planning all live there. Swift only dra
 ## How it differs from Android
 
 - **Reminders** are one local notification at departure minus the lead time. iOS gives no way to wake the app at a
-  chosen moment to check live data, so a delayed bus is not followed (Android re-checks and shifts the reminder).
+  chosen moment to check live data, so the notification moves with a delay only when the app learns of it: the
+  departure board on screen, or a background refresh (best effort, see below). Android re-checks live data shortly
+  before every reminder.
 - **Timetable updates** run when the app starts or comes back to the foreground (if missing or older than 6 days)
   and from Settings → "Update now".
   There is no background download, so there is no Wi-Fi-only switch.
-- **Disruption alerts** (Settings) use Background App Refresh: iOS decides when (about hourly at best, never
-  after the app was swiped away or with Background App Refresh off). Android checks hourly with WorkManager.
-  Debug a run in Xcode: pause, then `e -l objc -- (void)[[BGTaskScheduler sharedScheduler]
-  _simulateLaunchForTaskWithIdentifier:@"app.postauto.disruptions"]`.
+- **Background App Refresh** (`BackgroundRefresh.swift`) checks live times of reminders due within 90 minutes
+  (asked for 20 minutes before the first one rings) and **disruption alerts** (Settings; about hourly). iOS
+  decides when, and never after the app was swiped away or with Background App Refresh off. Android uses exact
+  alarms and WorkManager. Debug a run in Xcode: pause, then `e -l objc -- (void)[[BGTaskScheduler sharedScheduler]
+  _simulateLaunchForTaskWithIdentifier:@"app.postauto.refresh"]`.
 - **Home-screen widget**: shows the first favourite (or the last search), like Android's automatic choice, but is
   not configurable and does not fetch by itself: the app writes its data (launch, return to the foreground,
   favourites change, and whenever the board on screen is that favourite). Between, it counts down from what it has
