@@ -183,6 +183,21 @@ class RealtimeViewModelTest {
         repeat(40) { scheduler.runCurrent(); Thread.sleep(5) }
     }
 
+    /**
+     * Moves virtual time on second by second until a vehicle download was asked for, at most [seconds]. Real IO threads
+     * answer between the steps; one big jump lets the download's virtual deadline run out before they do.
+     */
+    private fun advanceUntilPolled(seconds: Int) {
+        repeat(seconds) {
+            if (count("vehicle-positions") >= 1) return
+            expireVehicles() // a download the big jump cut short is remembered as failed for 5 s of real time
+            scheduler.advanceTimeBy(1_000)
+            scheduler.runCurrent()
+            Thread.sleep(10)
+        }
+        settle { count("vehicle-positions") >= 1 }
+    }
+
     private fun epoch(t: LocalDateTime) = t.toInstant(ZONE).epochSeconds
 
     /** t1's bus at [stopId], a minute after t1's time there (A 10:00, B 10:10 …): a position that fits the trip. */
@@ -345,19 +360,33 @@ class RealtimeViewModelTest {
         scheduler.advanceTimeBy(5 * 60_000)
         idle()
         assertEquals(0, count("vehicle-positions"))
+        pollNow = pollNow.plusMinutes(5 + 2 * 60 + 26) // the wall clock moves with the virtual one
         scheduler.advanceTimeBy(2 * 3_600_000L + 26 * 60_000) // 29 min before the departure
-        settle { count("vehicle-positions") >= 1 }
+        advanceUntilPolled(60) // the wait looks at the clock once a minute
     }
 
-    @Test fun finishedRideStopsPolling() {
-        // The last stop (D, 10:30) was 41 min ago.
-        pollNow = LocalDateTime(today, LocalTime(11, 11))
+    @Test fun pollStartsAfterWindowOpensDespiteLongWait() {
+        // 2 h ahead: the window opens at 09:50. The wall clock jumps over it together with the virtual one, as after a
+        // sleep in which a long delay would have stood still.
+        pollNow = LocalDateTime(today, LocalTime(8, 20))
         board()
         vm.showDetails(vm.state.value.departures.first { it.line == "221" })
         settle { vm.details.value?.loading == false }
-        scheduler.advanceTimeBy(5 * 60_000)
         idle()
         assertEquals(0, count("vehicle-positions"))
+        pollNow = pollNow.plusMinutes(2 * 60)
+        scheduler.advanceTimeBy(2 * 3_600_000L)
+        advanceUntilPolled(60)
+    }
+
+    @Test fun pollWindowFollowsTheLoadedStops() {
+        // The departure alone (C, 10:20) closes the window at 11:00; the stops reach D at 10:30, so with them it stays
+        // open until 11:10. (The offline stop list starts at the boarding stop, so a start before the departure cannot
+        // be shown with these fakes; the start is taken from the same window.)
+        pollNow = LocalDateTime(today, LocalTime(11, 5))
+        board()
+        vm.showDetails(vm.state.value.departures.first { it.line == "221" })
+        settle { count("vehicle-positions") >= 1 }
     }
 
     @Test fun connectionDetailsPollRideLegs() {

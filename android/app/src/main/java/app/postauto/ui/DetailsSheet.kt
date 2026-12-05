@@ -144,14 +144,6 @@ fun DetailsSheet(
     // Positions come with the stops; the button appears once two of them are known.
     // Saved, so a recreation (rotation) with the map open shows it again; the effect below tells the view model either way.
     var showMap by rememberSaveable { mutableStateOf(false) }
-    // The one place the view model hears of the map: polling at the map's rate runs exactly while the dialog is in the
-    // composition, so leaving it any way (back, sheet closed, activity recreated) ends it.
-    val mapOpened by rememberUpdatedState(onMapOpened)
-    val mapClosed by rememberUpdatedState(onMapClosed)
-    DisposableEffect(showMap) {
-        if (showMap) mapOpened()
-        onDispose { if (showMap) mapClosed() }
-    }
     // While the map is open it is redrawn every second: the ages tick and the rider's bus moves on between reports.
     val tick by androidx.compose.runtime.produceState(nowLocal(), showMap) {
         while (showMap) {
@@ -160,7 +152,16 @@ fun DetailsSheet(
         }
     }
     val map = remember(d, tick) { rideMap(d, tick) }
-    if (showMap && map != null) {
+    val dialogShown = showMap && map != null
+    // The one place the view model hears of the map: polling at the map's rate runs exactly while the dialog is in the
+    // composition (not merely wanted, with no map to show), so leaving it any way (back, sheet closed, activity recreated) ends it.
+    val mapOpened by rememberUpdatedState(onMapOpened)
+    val mapClosed by rememberUpdatedState(onMapClosed)
+    DisposableEffect(dialogShown) {
+        if (dialogShown) mapOpened()
+        onDispose { if (dialogShown) mapClosed() }
+    }
+    if (dialogShown && map != null) {
         RideMapDialog(
             d, map, stringResource(R.string.map), { showMap = false },
             live = live || d.departure?.tracked == true,

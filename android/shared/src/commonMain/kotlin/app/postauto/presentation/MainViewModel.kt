@@ -914,7 +914,7 @@ class MainViewModel(
      * Shows [initial], then its stops. While the sheet stays open and the device is online, the vehicle of each ride
      * leg ([rides], by leg index) is looked up now and every [VEHICLE_POLL_MS] ([MAP_POLL_MS] while the map is open,
      * from downloads at most [MAP_VEHICLE_CACHE] old, so a new feed shows within about 10 s); only for rides planned today, since
-     * the feed has no position for another day, and only within [pollWindow] (waits for its start, ends after it). Paused while the app is not visible ([setVisible]). A new details
+     * the feed has no position for another day, and only within [pollWindow] (waits for its start in steps of a minute, ends after it). Paused while the app is not visible ([setVisible]). A new details
      * request or [hideDetails] ends it. While the map is open ([mapOpen]) each poll also finds every vehicle on the
      * ride's lines ([Details.lineVehicles]; the same vehicle download, so no extra request), and opening the map polls
      * right away.
@@ -948,18 +948,27 @@ class MainViewModel(
             // The ride's lines as GTFS routes, looked up the first time the map is open (stops loaded by then).
             var lines: List<LineRoutes>? = null
             val tracker = HeadingTracker()
-            // A ride hours away has no bus to see yet: wait for its window to open (once; the clock may jump, the wait does not repeat).
-            pollWindow(initial)?.let { w ->
-                val wait = w.start.toInstant(ZONE) - clock().toInstant(ZONE)
-                if (wait.isPositive()) delay(wait)
-            }
             while (isActive) {
-                // Past the window (the stops may have widened it): the ride is over, nothing to see.
-                if (pollWindow(_details.value ?: initial)?.let { clock() >= it.endExclusive } == true) {
+                visible.first { it } // in the background: wait, then poll right away
+                // Outside the window there is no bus to see: past it the ride is over, before it we wait. The window is
+                // taken from the stops once they are loaded (a trip may have started before the boarding stop), and the
+                // wait is in short steps against the wall clock: a long delay runs on uptime, which stops while the phone sleeps.
+                val shown = _details.value ?: initial
+                val window = pollWindow(shown)
+                val now = clock()
+                if (window != null && shown.loading && now !in window) {
+                    // The stops decide: the first times may be only the boarding stop's.
+                    _details.first { it?.loading != true }
+                    continue
+                }
+                if (window != null && now >= window.endExclusive) {
                     _details.update { it?.copy(vehicles = emptyMap(), lineVehicles = null) }
                     return@launch
                 }
-                visible.first { it } // in the background: wait, then poll right away
+                if (window != null && now < window.start) {
+                    delay(minOf(window.start.toInstant(ZONE) - now.toInstant(ZONE), WINDOW_WAIT_STEP))
+                    continue
+                }
                 val withLines = mapOpen.value
                 val maxAge = if (withLines) MAP_VEHICLE_CACHE else 20.seconds
                 // Offline: no request, and a position that can no longer be refreshed is not kept.
@@ -1116,6 +1125,10 @@ class MainViewModel(
 
     private companion object {
         const val VEHICLE_POLL_MS = 30_000L
+
+        /** The longest single wait for a ride's poll window to open; the clock is looked at again after each. */
+        val WINDOW_WAIT_STEP = 60.seconds
+
         /** While the map is open; see [MAP_VEHICLE_CACHE]. */
         const val MAP_POLL_MS = 10_000L
         /** Rows per departures request (the repository's default board size). */
