@@ -59,4 +59,6 @@ The feed changes, for example with the yearly timetable change in mid-December a
 0 4 * * 1  $HOME/repo/postauto/sta.py update
 ```
 
+Every command warns on stderr from 10 days before the timetable's last day: then run `update` daily, as the next timetable may be published late (in December 2026 the feed lost the next year a week before the change).
+
 A second `update` started while one runs exits with code 75, and a rejected feed exits with code 1 and keeps the old database.

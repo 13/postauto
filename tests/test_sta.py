@@ -127,6 +127,17 @@ class UpdateGateTest(unittest.TestCase):
         self.assertEqual(c.exception.code, 75)
 
 
+class EndWarningTest(unittest.TestCase):
+    def test_warns_from_ten_days_before(self):
+        import datetime as dt
+        today = dt.date(2026, 12, 2)
+        self.assertIn("in 10 days", sta.end_warning("20261212", today))
+        self.assertIsNone(sta.end_warning("20261213", today))
+        self.assertIn("ended on 2026-11-30", sta.end_warning("20261130", today))
+        self.assertIsNone(sta.end_warning(None, today))
+        self.assertIsNone(sta.end_warning("", today))
+
+
 class ServeTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
