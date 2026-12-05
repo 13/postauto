@@ -275,6 +275,8 @@ struct HomeView: View {
                     if s.loadingEarlier { ProgressView() } else { Button(L("earlier")) { model.vm.loadEarlier() } }
                     Spacer()
                 }
+                // A separator starts under a row's first text, here the centred button: start it at the row's edge.
+                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
             }
             if s.to == nil {
                 let shown = s.shownDepartures
