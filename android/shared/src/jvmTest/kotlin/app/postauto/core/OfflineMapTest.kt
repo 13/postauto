@@ -175,4 +175,18 @@ class OfflineMapTest {
         // An update holds the old and the new region at once.
         assertEquals(OfflineMapError.STORAGE, offlineMapSpaceError(300_000_000, e, true))
     }
+
+    @Test
+    fun resumeNeedsOnlyRemainingBytes() {
+        val remaining = OfflineMapArea.estimatedBytes - 60_000_000
+        assertNull(offlineMapSpaceError(250_000_000, remaining, false))
+        assertEquals(OfflineMapError.STORAGE, offlineMapSpaceError(250_000_000, OfflineMapArea.estimatedBytes, false))
+    }
+
+    @Test
+    fun neededSpaceIncludesReserveAndUpdateDoubling() {
+        assertEquals(310_000_000L, offlineMapSpaceNeeded(110_000_000, false))
+        assertEquals(420_000_000L, offlineMapSpaceNeeded(110_000_000, true))
+        assertEquals(200_000_000L, offlineMapSpaceNeeded(0, true))
+    }
 }

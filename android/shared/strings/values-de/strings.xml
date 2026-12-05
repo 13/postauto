@@ -304,7 +304,7 @@
     <string name="offline_map_paused">Pausiert</string>
     <string name="offline_map_error_connection">Keine Verbindung zum Kartenserver.</string>
     <string name="offline_map_error_server">Der Kartenserver antwortet nicht richtig.</string>
-    <string name="offline_map_error_storage">Nicht genug freier Speicher.</string>
+    <string name="offline_map_error_storage">Nicht genug freier Speicher. Es müssen etwa %1$d MB frei sein.</string>
     <string name="offline_map_error_other">Der Download ist fehlgeschlagen.</string>
     <string name="offline_map_error_retrying">%1$s Neuer Versuch…</string>
     <string name="offline_map_channel">Download der Offline-Karte</string>

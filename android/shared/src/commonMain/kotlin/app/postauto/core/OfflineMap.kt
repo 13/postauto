@@ -215,6 +215,8 @@ data class OfflineMapState(
     val pending: OfflineMapProgress? = null,
     val run: OfflineMapRun = OfflineMapRun.IDLE,
     val error: OfflineMapError? = null,
+    /** With a [OfflineMapError.STORAGE] error: the free space the download needs (null: not known, estimate it). */
+    val neededBytes: Long? = null,
 ) {
     val phase: OfflineMapPhase
         get() = when {
@@ -228,12 +230,12 @@ data class OfflineMapState(
     /** A job can be started (Download, Resume, Update); otherwise one is queued or running. */
     val canStart: Boolean get() = run == OfflineMapRun.IDLE
 
-    fun started(): OfflineMapState = copy(run = OfflineMapRun.RUNNING, error = null, pending = pending ?: OfflineMapProgress(0, 0, 0))
+    fun started(): OfflineMapState = copy(run = OfflineMapRun.RUNNING, error = null, neededBytes = null, pending = pending ?: OfflineMapProgress(0, 0, 0))
 
     fun progress(p: OfflineMapProgress): OfflineMapState = copy(pending = p, run = OfflineMapRun.RUNNING)
 
     /** A resource failed: MapLibre keeps retrying; shown until the next progress. */
-    fun failed(e: OfflineMapError): OfflineMapState = copy(error = e)
+    fun failed(e: OfflineMapError, neededBytes: Long? = null): OfflineMapState = copy(error = e, neededBytes = neededBytes)
 
     fun completed(r: OfflineMapReady): OfflineMapState = OfflineMapState(ready = r)
 
@@ -245,7 +247,7 @@ data class OfflineMapState(
         if (run == OfflineMapRun.RUNNING) this else copy(run = if (wifi) OfflineMapRun.WAITING_WIFI else OfflineMapRun.WAITING_NETWORK)
 
     /** The unfinished download is dropped (Cancel); a map in use stays. */
-    fun cancelled(): OfflineMapState = copy(pending = null, run = OfflineMapRun.IDLE, error = null)
+    fun cancelled(): OfflineMapState = copy(pending = null, run = OfflineMapRun.IDLE, error = null, neededBytes = null)
 
     fun deleted(): OfflineMapState = OfflineMapState()
 }
@@ -254,12 +256,19 @@ data class OfflineMapState(
 private const val OFFLINE_MAP_RESERVE_BYTES = 200_000_000L
 
 /**
- * [OfflineMapError.STORAGE] when [usableBytes] cannot hold the download plus a reserve, else null. An [updating] map
- * (a region exists and a newer one is fetched) needs twice the estimate: the old region stays until the new one is
- * complete. Without this check MapLibre fills the disk to 0 and the failure looks like a server error.
+ * The free space a download of [estimateBytes] still needs: the estimate plus a reserve. An [updating] map (a region
+ * exists and a newer one is fetched) needs twice the estimate: the old region stays until the new one is complete.
+ * For a resume pass only the bytes still missing. The Settings message shows this number, so it is one formula.
+ */
+fun offlineMapSpaceNeeded(estimateBytes: Long, updating: Boolean): Long =
+    estimateBytes * (if (updating) 2 else 1) + OFFLINE_MAP_RESERVE_BYTES
+
+/**
+ * [OfflineMapError.STORAGE] when [usableBytes] is below [offlineMapSpaceNeeded], else null. Without this check
+ * MapLibre fills the disk to 0 and the failure looks like a server error.
  */
 fun offlineMapSpaceError(usableBytes: Long, estimateBytes: Long, updating: Boolean): OfflineMapError? =
-    if (usableBytes < estimateBytes * (if (updating) 2 else 1) + OFFLINE_MAP_RESERVE_BYTES) OfflineMapError.STORAGE else null
+    if (usableBytes < offlineMapSpaceNeeded(estimateBytes, updating)) OfflineMapError.STORAGE else null
 
 /** A MapLibre error reason ("REASON_CONNECTION", …) as shown to the user; [message] helps to spot a full disk. */
 fun offlineMapError(reason: String, message: String?): OfflineMapError = when {

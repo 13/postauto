@@ -307,7 +307,7 @@
     <string name="offline_map_paused">In pausa</string>
     <string name="offline_map_error_connection">Nessuna connessione al server della mappa.</string>
     <string name="offline_map_error_server">Il server della mappa non risponde correttamente.</string>
-    <string name="offline_map_error_storage">Spazio libero insufficiente.</string>
+    <string name="offline_map_error_storage">Spazio libero insufficiente. Servono circa %1$d MB liberi.</string>
     <string name="offline_map_error_other">Il download non è riuscito.</string>
     <string name="offline_map_error_retrying">%1$s Nuovo tentativo…</string>
     <string name="offline_map_channel">Download della mappa offline</string>

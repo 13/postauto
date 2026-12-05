@@ -3248,19 +3248,19 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nicht genug freier Speicher."
+            "value" : "Nicht genug freier Speicher. Es müssen etwa %1$lld MB frei sein."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Not enough free storage."
+            "value" : "Not enough free storage. About %1$lld MB must be free."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Spazio libero insufficiente."
+            "value" : "Spazio libero insufficiente. Servono circa %1$lld MB liberi."
           }
         }
       }

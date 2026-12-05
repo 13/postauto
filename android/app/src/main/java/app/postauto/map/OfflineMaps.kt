@@ -16,6 +16,7 @@ import app.postauto.core.PinnedStyle
 import app.postauto.core.fetchPinnedStyle
 import app.postauto.core.offlineMapError
 import app.postauto.core.offlineMapSpaceError
+import app.postauto.core.offlineMapSpaceNeeded
 import app.postauto.core.sharedHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -88,8 +89,14 @@ object OfflineMaps {
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
-    /** The last job failed with [e] (shown until the next start). */
-    fun failed(e: OfflineMapError) = _state.update { it.failed(e) }
+    /** The last job failed with [e] (shown until the next start); [neededBytes]: the free space it lacked. */
+    fun failed(e: OfflineMapError, neededBytes: Long? = null) = _state.update { it.failed(e, neededBytes) }
+
+    private fun checkSpace(context: Context, missingBytes: Long, updating: Boolean) {
+        if (offlineMapSpaceError(context.filesDir.usableSpace, missingBytes, updating) != null) {
+            throw NotEnoughSpaceException(offlineMapSpaceNeeded(missingBytes, updating))
+        }
+    }
 
     /** Reads the regions from MapLibre's database (Settings opens). */
     suspend fun load(context: Context) = withContext(Dispatchers.Main) {
@@ -117,16 +124,16 @@ object OfflineMaps {
                 val mgr = manager(context)
                 val ours = ours(mgr)
                 var pending = ours.firstOrNull { it.second.completedAt == null }
-                // Check the disk before MapLibre starts writing: it would fill it up to 0 (an update holds two regions).
-                updating = ours.any { it.second.completedAt != null }
-                if (offlineMapSpaceError(context.filesDir.usableSpace, OfflineMapArea.estimatedBytes, updating) != null) {
-                    throw NotEnoughSpaceException()
-                }
                 // Tiles of an older build than the style names now: start again.
                 if (pending != null && pending.second.version != pinned.version) {
                     pending.first.remove()
                     pending = null
                 }
+                // Check the disk before MapLibre starts writing: it would fill it up to 0 (an update holds two
+                // regions). A resume needs only what is still missing. After the stale region is gone: its space is free.
+                updating = ours.any { it.second.completedAt != null }
+                val missing = (OfflineMapArea.estimatedBytes - (pending?.first?.status()?.completedResourceSize ?: 0L)).coerceAtLeast(0L)
+                checkSpace(context, missing, updating)
                 // An offline download takes any row already in the database as done, however old. Put the fresh
                 // style and TileJSON there first, so the region gets exactly the tiles the pinned style names.
                 mgr.putFresh(pinned)
@@ -304,11 +311,9 @@ object OfflineMaps {
             while (true) {
                 delay(30_000)
                 if (System.currentTimeMillis() - lastChange > STALL_MS) {
-                    throw if (offlineMapSpaceError(context.filesDir.usableSpace, OfflineMapArea.estimatedBytes, updating) != null) {
-                        NotEnoughSpaceException()
-                    } else {
-                        StalledException()
-                    }
+                    val missing = (OfflineMapArea.estimatedBytes - status().completedResourceSize).coerceAtLeast(0L)
+                    checkSpace(context, missing, updating)
+                    throw StalledException()
                 }
             }
         }
@@ -346,7 +351,7 @@ object OfflineMaps {
 }
 
 /** Too little free storage for the download (or the disk filled up while it ran): retrying cannot help. */
-class NotEnoughSpaceException : IOException("not enough free storage for the offline map")
+class NotEnoughSpaceException(val neededBytes: Long) : IOException("not enough free storage for the offline map: $neededBytes bytes needed")
 
 /** No progress for minutes although the network is up: the server or MapLibre is stuck; try again later. */
 class StalledException : IOException("offline map download stalled")

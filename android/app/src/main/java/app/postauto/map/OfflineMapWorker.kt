@@ -56,7 +56,7 @@ class OfflineMapWorker(context: Context, params: WorkerParameters) : CoroutineWo
             throw e
         } catch (e: NotEnoughSpaceException) {
             // Retrying would only fill the disk again; Settings says "storage" until the user frees space.
-            OfflineMaps.failed(OfflineMapError.STORAGE)
+            OfflineMaps.failed(OfflineMapError.STORAGE, e.neededBytes)
             Log.w("offlinemap", "download refused: ${e.message}")
             Result.failure()
         } catch (e: IOException) {

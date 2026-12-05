@@ -38,6 +38,7 @@ import app.postauto.R
 import app.postauto.core.Log
 import app.postauto.core.OfflineMapArea
 import app.postauto.core.OfflineMapError
+import app.postauto.core.offlineMapSpaceNeeded
 import app.postauto.core.OfflineMapPhase
 import app.postauto.core.OfflineMapProgress
 import app.postauto.core.OfflineMapRun
@@ -109,7 +110,7 @@ internal fun OfflineMapCard() {
     }
     state.error?.let {
         Spacer(Modifier.height(8.dp))
-        Text(errorText(it, retrying = state.run != OfflineMapRun.IDLE), color = StatusColors.late(), style = MaterialTheme.typography.bodySmall)
+        Text(errorText(it, state, retrying = state.run != OfflineMapRun.IDLE), color = StatusColors.late(), style = MaterialTheme.typography.bodySmall)
     }
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -228,12 +229,15 @@ private fun progressText(s: OfflineMapState): String {
 }
 
 @Composable
-private fun errorText(e: OfflineMapError, retrying: Boolean): String {
-    val reason = stringResource(
+private fun errorText(e: OfflineMapError, state: OfflineMapState, retrying: Boolean): String {
+    val needed = state.neededBytes ?: offlineMapSpaceNeeded(OfflineMapArea.estimatedBytes, state.ready != null)
+    val reason = if (e == OfflineMapError.STORAGE) {
+        stringResource(R.string.offline_map_error_storage, megabytes(needed))
+    } else stringResource(
         when (e) {
             OfflineMapError.CONNECTION -> R.string.offline_map_error_connection
             OfflineMapError.SERVER -> R.string.offline_map_error_server
-            OfflineMapError.STORAGE -> R.string.offline_map_error_storage
+            OfflineMapError.STORAGE -> R.string.offline_map_error_storage // handled above
             OfflineMapError.OTHER -> R.string.offline_map_error_other
         },
     )
