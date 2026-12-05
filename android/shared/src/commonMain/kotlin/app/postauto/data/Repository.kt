@@ -446,6 +446,45 @@ class Repository(
         }
     }
 
+    /**
+     * The whole timetable run of each ride leg of [legs] (by index; walks and legs whose trip the timetable does not
+     * know are left out), with the ride's live times carried over ([withLiveTimes]) and the run's street geometry
+     * (GTFS shape): for the map's way offline, and the estimated position of a bus without GPS. [departure]: the
+     * departure the details are of (its trip as the stop list found it). Never throws; empty without a timetable.
+     */
+    suspend fun rideRuns(legs: List<Pair<Leg, List<StopTime>>>, departure: Departure?): Map<Int, app.postauto.presentation.RideRun> = try {
+        withContext(IO) {
+            store.read { tt ->
+                legs.withIndex().filter { it.value.first.mode != Mode.WALK }.mapNotNull { (i, ls) ->
+                    val (leg, stops) = ls
+                    val ref = if (i == 0 && departure != null) {
+                        departure.offlineRef ?: tt.findTrip(departure.stationId, departure.line, departure.mode, departure.planned)
+                    } else {
+                        leg.offlineRef ?: run {
+                            val id = leg.from.stationId ?: return@mapNotNull null
+                            val at = leg.from.depPlanned ?: return@mapNotNull null
+                            tt.findTrip(id, leg.line.orEmpty(), leg.mode, at, strict = true)
+                        }
+                    } ?: return@mapNotNull null
+                    val whole = ref.copy(fromSeq = 0, toSeq = null)
+                    val runStops = tt.tripStops(whole)
+                    if (runStops.size < 2) return@mapNotNull null
+                    val live = stops.ifEmpty { listOf(leg.from, leg.to) }
+                    i to app.postauto.presentation.RideRun(
+                        app.postauto.presentation.withLiveTimes(runStops, live),
+                        tt.tripShape(whole).orEmpty(),
+                        tt.tripGid(whole),
+                    )
+                }.toMap()
+            }.orEmpty()
+        }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w("map", "ride runs failed: ${e::class.simpleName}: ${e.message}")
+        emptyMap()
+    }
+
     suspend fun stopsOf(leg: Leg): List<StopTime> = withContext(IO) {
         if (leg.stops.isNotEmpty() || leg.mode == Mode.WALK) return@withContext leg.stops
         val ref = leg.offlineRef ?: return@withContext emptyList()

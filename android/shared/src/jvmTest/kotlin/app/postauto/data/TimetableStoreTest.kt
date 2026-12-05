@@ -192,6 +192,23 @@ class TimetableStoreTest {
         assertFalse(s.needsRealtimeIds)
     }
 
+    /** Simulates a database from before shapes were kept (no shape table, no meta "shapes"). */
+    @Test fun oldTimetableWithoutShapesStaysInUseAndIsReimported() = runBlocking {
+        store().update(force = true)
+        openSql((dir.path.toPath() / "data" / TimetableStore.DB_NAME).toString()).use {
+            it.execute("DELETE FROM meta WHERE key='shapes'")
+            it.execute("DROP TABLE shape")
+        }
+        val s = store().also { it.open() }
+        assertTrue(s.needsShapes)
+        assertTrue(s.isStale(), "re-imported at the next update")
+        assertEquals(listOf("221"), s.lines()?.take(1), "still in use meanwhile")
+        requests.clear()
+        s.update(force = false)
+        assertTrue(HttpMethod.Get in requests, "downloads although the feed size is unchanged")
+        assertFalse(s.needsShapes)
+    }
+
     /** Simulates a database from before wheelchair and bike info was kept (no trip.access column). */
     private suspend fun storeWithoutAccess(importedLongAgo: Boolean = false): TimetableStore {
         store().update(force = true)

@@ -132,6 +132,8 @@ data class UiState(
  * What the details sheet shows. [vehicles]: where the vehicle of a ride leg is now, by index into [legs]. [paths]: a
  * ride leg's way along the streets fetched for the map ([MainViewModel.mapOpened]), by the same index.
  * [lineVehicles]: every vehicle now on the ride's lines, only while the map is open and online (else null).
+ * [runs]: each ride leg's whole timetable run with its live times and street geometry (see [RideRun]), by the same
+ * index: the map's way when EFA has none (offline).
  */
 data class Details(
     val title: Leg?,
@@ -145,6 +147,7 @@ data class Details(
     val polledAt: LocalDateTime? = null,
     /** Heading of each vehicle's last move between polls, by vehicle key (see [HeadingTracker]). */
     val moved: Map<String, Double> = emptyMap(),
+    val runs: Map<Int, RideRun> = emptyMap(),
 )
 
 class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewModel() {
@@ -841,6 +844,9 @@ class MainViewModel(graph: AppGraph, private val actions: AppActions) : ViewMode
                 // Positions for the map; a failure there still shows the stops.
                 val legs = quietly("stops") { stops() }?.let { quietly("stop positions") { repo.withCoords(it) } ?: it }
                 _details.update { if (legs == null) it?.copy(loading = false) else it?.copy(legs = legs, loading = false) }
+                // The whole runs (street geometry for the map, also offline).
+                val runs = repo.rideRuns(legs ?: return@launch, initial.departure)
+                if (runs.isNotEmpty()) _details.update { it?.copy(runs = runs) }
             }
             if (!poll) return@launch
             // The ride's lines as GTFS routes, looked up the first time the map is open (stops loaded by then).

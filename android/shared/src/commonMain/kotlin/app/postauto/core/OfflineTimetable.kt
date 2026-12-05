@@ -21,6 +21,12 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
      */
     val hasTripAccess: Boolean = sql.query("PRAGMA table_info(trip)") { it.str(1) }.contains("access")
 
+    /**
+     * False for databases imported before trips' street geometry was kept (no `shape` table): the map then draws
+     * straight lines offline, and the store re-imports (see `TimetableStore.needsShapes`).
+     */
+    val hasShapes: Boolean = meta["shapes"] == GtfsImporter.SHAPES_VERSION
+
     /** The `trip t` column with the packed [TripAccess], or NULL where the database has none. */
     private val accessColumn = if (hasTripAccess) "t.access" else "NULL"
 
@@ -326,6 +332,22 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
                WHERE st.station = $station AND st.dep = ${dep - shiftSeconds} AND t.route = $route AND t.id != ${ref.trip}
                  AND t.service IN (${inList(svc)})""",
         ) { it.str(0) }.filterNotNull()
+    }
+
+    /** The street geometry of a trip's whole run as [lat, lon] pairs (GTFS shape, simplified); null when it has none. */
+    fun tripShape(ref: OfflineTripRef): List<Pair<Double, Double>>? = tripShape(ref.trip)
+
+    private fun tripShape(trip: Int): List<Pair<Double, Double>>? {
+        if (!hasShapes) return null
+        val blob = sql.query("SELECT s.pts FROM trip t JOIN shape s ON s.id = t.shape WHERE t.id = $trip") { it.blob(0) }.firstOrNull() ?: return null
+        return ShapeCodec.decode(blob).takeIf { it.size >= 2 }
+    }
+
+    /** The trip with GTFS trip_id [gid] run on service day [day] (the whole trip); null when unknown. */
+    fun tripByGid(gid: String, day: LocalDate): OfflineTripRef? {
+        if (!hasRealtimeIds) return null
+        val trip = sql.query("SELECT id FROM trip WHERE gid = ?", listOf(gid)) { it.int(0) }.firstOrNull() ?: return null
+        return OfflineTripRef(trip, day, 0, null)
     }
 
     /** Planned start of the trip at its first stop (departure, else arrival); null when the trip has no stops. */

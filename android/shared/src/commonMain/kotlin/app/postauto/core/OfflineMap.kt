@@ -30,6 +30,14 @@ import kotlin.math.tan
 /** OpenFreeMap's "liberty" style, the ride map's style. */
 const val MAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty"
 
+/**
+ * The ride map's last resort when [MAP_STYLE_URL] cannot load (no network and no offline map, or the server fails):
+ * a plain land-coloured background without tiles or fonts, so the ride's way, stops and buses still show (without
+ * text: the stop cards name them).
+ */
+const val PLAIN_MAP_STYLE = """{"version":8,"name":"plain","sources":{},""" +
+    """"layers":[{"id":"background","type":"background","paint":{"background-color":"#F2EFE9"}}]}"""
+
 /** The vector source of [MAP_STYLE_URL] whose tiles are versioned (a new planet build about every week). */
 const val MAP_VECTOR_SOURCE = "openmaptiles"
 

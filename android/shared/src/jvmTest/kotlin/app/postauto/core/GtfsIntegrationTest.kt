@@ -2,6 +2,7 @@ package app.postauto.core
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
+import kotlin.test.assertNotNull
 import org.junit.jupiter.api.Assumptions.assumeTrue
 import org.junit.jupiter.api.Test
 import java.io.File
@@ -23,9 +24,36 @@ class GtfsIntegrationTest {
         val db = File.createTempFile("sta", ".sqlite").apply { deleteOnExit() }
         val sql = openSql(db.path)
         val t0 = System.nanoTime()
-        GtfsImporter(sql).import(ZipArchive.open(FileSystem.SYSTEM, path.toPath()), "test", "now")
-        println("import: ${(System.nanoTime() - t0) / 1_000_000} ms, db ${db.length() / 1_000_000} MB")
+        // Peak heap while importing (sampled), and when the shapes phase (progress 0.5 to 0.85) starts and ends.
+        val rt = Runtime.getRuntime()
+        System.gc()
+        val base = rt.totalMemory() - rt.freeMemory()
+        val peakHeap = java.util.concurrent.atomic.AtomicLong()
+        val running = java.util.concurrent.atomic.AtomicBoolean(true)
+        val sampler = Thread {
+            while (running.get()) {
+                peakHeap.accumulateAndGet(rt.totalMemory() - rt.freeMemory(), ::maxOf)
+                Thread.sleep(5)
+            }
+        }.apply { isDaemon = true; start() }
+        var shapesFrom = 0L
+        var shapesTo = 0L
+        GtfsImporter(sql) { p ->
+            if (p >= 0.5f && shapesFrom == 0L) shapesFrom = System.nanoTime()
+            if (p >= 0.86f && shapesTo == 0L) shapesTo = System.nanoTime()
+        }.import(ZipArchive.open(FileSystem.SYSTEM, path.toPath()), "test", "now")
+        running.set(false)
+        sampler.join()
+        val peak = peakHeap.get()
+        println("import: ${(System.nanoTime() - t0) / 1_000_000} ms (shapes ${(shapesTo - shapesFrom) / 1_000_000} ms), db ${db.length() / 1_000_000} MB")
+        println("heap: ${base / 1_000_000} MB before, peak ${peak / 1_000_000} MB (max ${rt.maxMemory() / 1_000_000} MB)")
+        val shapeBytes = sql.query("SELECT count(*), sum(length(pts)) FROM shape") { it.long(0) to it.long(1) }.single()
+        val withShape = sql.query("SELECT count(*) FROM trip WHERE shape IS NOT NULL") { it.long(0) }.single()
+        val points = sql.query("SELECT pts FROM shape") { ShapeCodec.decodeE5(it.blob(0)!!).third.toLong() }.sum()
+        println("shapes: ${shapeBytes.first} geometries, $points points, ${shapeBytes.second / 1000} kB; $withShape trips with one")
+        assertTrue(shapeBytes.first in 1000..9469)
         OfflineTimetable(sql).use { tt ->
+            assertTrue(tt.hasShapes)
             val names = StationIndex(StationIndex.readTsv(File("bundled/stations.tsv").source().buffer()))
             tt.displayName = { names[it]?.name }
             // Tuesday 1 Dec 2026, 11:00 at Dorf Tirol, Busbahnhof: line 221 every 30 min from 11:17
@@ -34,6 +62,14 @@ class GtfsIntegrationTest {
             assertEquals("11:17", d[0].planned.toLocalTime().toString())
             assertEquals("221", d[0].line)
             assertEquals("Meran, Bahnhof Meran", d[0].destination)
+            // Its way along the streets: every stop of the trip within a few metres of it.
+            val ref = d[0].offlineRef!!
+            val shape = assertNotNull(tt.tripShape(ref)).map { (la, lo) -> app.postauto.presentation.GeoPoint(la, lo) }
+            val measure = app.postauto.presentation.PathMeasure(shape)
+            val stops = tt.tripStations(ref)
+            println("221 shape: ${shape.size} points, ${measure.length.toInt()} m, stops off by up to " +
+                stops.maxOf { measure.project(app.postauto.presentation.GeoPoint(it.lat!!, it.lon!!)).off }.toInt() + " m")
+            assertTrue(stops.all { measure.project(app.postauto.presentation.GeoPoint(it.lat!!, it.lon!!)).off < 60 })
             // Direct trip Dorf Tirol → Meran Bahnhof
             val c = tt.connections("it:22021:2401", "it:22021:210", LocalDateTime(2026, 12, 1, 11, 0), 3)
             c.forEach { println("${it.departure.planned} → ${it.arrival.planned} ${it.legs[0].line}") }

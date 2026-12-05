@@ -82,6 +82,8 @@ tasks.named<Test>("jvmTest") {
     useJUnitPlatform()
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     systemProperty("gtfs.zip", System.getProperty("gtfs.zip") ?: "")
+    // e.g. -Dtest.xmx=48m: how little heap the real-feed import needs (GtfsIntegrationTest).
+    System.getProperty("test.xmx")?.let { maxHeapSize = it }
     systemProperty("efa.live", System.getProperty("efa.live") ?: "")
     systemProperty("gtfsrt.live", System.getProperty("gtfsrt.live") ?: "")
 }

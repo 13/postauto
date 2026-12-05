@@ -155,10 +155,13 @@ fun rideMap(d: Details, now: LocalDateTime = nowLocal()): RideMap? {
         val color = lineColorArgb(leg.line, leg.mode)
         val points = shown.map { it.point() }
         val known = points.filterNotNull()
-        // Along the streets where the run's way is known (fetched for the map, or with the journey), cut to the ride;
-        // else straight from stop to stop.
+        // Along the streets where the run's way is known, cut to the ride: EFA's (fetched for the map, or with the
+        // journey) when online, else the timetable's (GTFS shape, also offline); else straight from stop to stop.
         val way = (d.paths[li] ?: leg.path).points()
-        val line = ridePath(way, known, toEnd = d.departure != null) ?: known.takeIf { it.size >= 2 }
+        val run = d.runs[li]
+        val line = ridePath(way, known, toEnd = d.departure != null)
+            ?: run?.let { ridePath(it.shape.points(), known, toEnd = d.departure != null) }
+            ?: known.takeIf { it.size >= 2 }
         line?.let { lines += MapLine(it, color, walk = false) }
         shown.forEachIndexed { i, st ->
             val p = points[i] ?: return@forEachIndexed
