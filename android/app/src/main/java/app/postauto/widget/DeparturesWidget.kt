@@ -66,8 +66,6 @@ import app.postauto.core.minusMinutes
 import app.postauto.core.nowLocal
 import app.postauto.core.plusMinutes
 import app.postauto.ui.lineColor
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
@@ -135,8 +133,13 @@ internal object WidgetState {
         p[WidgetKeys.LOADING_SINCE] = System.currentTimeMillis()
     }
 
-    fun setResult(p: MutablePreferences, data: WidgetData?) {
+    /**
+     * Stores a finished load. [current] is what the widget shows now: rows loaded for another filter are dropped
+     * (the old rows stay, loading ends), so a slow load that was overtaken never replaces the current one.
+     */
+    fun setResult(p: MutablePreferences, data: WidgetData?, current: WidgetTarget?) {
         p.remove(WidgetKeys.LOADING_SINCE)
+        if (data != null && data.targetKey != current?.dataKey) return
         if (data != null) {
             p[WidgetKeys.DATA] = data.encode()
             p.remove(WidgetKeys.FAILED)
@@ -262,23 +265,19 @@ class DeparturesWidget : GlanceAppWidget() {
          * Loads fresh data (once per distinct target) for these widgets. They show a spinner meanwhile; if nothing
          * can be loaded they keep their old rows and say the update failed.
          */
-        suspend fun refresh(context: Context, ids: Collection<GlanceId>) {
-            if (ids.isEmpty()) return
-            val targets = ids.associateWith {
-                WidgetState.resolve(context, getAppWidgetState(context, PreferencesGlanceStateDefinition, it))
-            }
-            ids.forEach { id -> if (targets[id] != null) edit(context, id, WidgetState::setLoading) }
-            val loaded = coroutineScope {
-                targets.values.filterNotNull().distinctBy { it.dataKey }
-                    .map { t -> async { t.dataKey to load(context, t) } }
-                    .awaitAll().toMap()
-            }
-            ids.forEach { id ->
-                val t = targets[id] ?: return@forEach
-                edit(context, id) { WidgetState.setResult(it, loaded[t.dataKey]) }
-            }
-            WidgetTicker.schedule(context)
-        }
+        suspend fun refresh(context: Context, ids: Collection<GlanceId>) = refresher(context).refresh(ids)
+
+        private var refresher: WidgetRefresher<GlanceId>? = null
+
+        /** One per process, so all refreshes (taps, worker, ticker) take turns. */
+        @Synchronized
+        private fun refresher(context: Context): WidgetRefresher<GlanceId> = refresher ?: context.applicationContext.let { context -> WidgetRefresher<GlanceId>(
+            state = { getAppWidgetState(context, PreferencesGlanceStateDefinition, it) },
+            resolve = { WidgetState.resolve(context, it) },
+            load = { load(context, it) },
+            edit = { id, block -> edit(context, id, block) },
+            done = { WidgetTicker.schedule(context) },
+        ) }.also { refresher = it }
 
         /** Redraws every widget without loading (departed buses drop off); fetches more for those running low. */
         suspend fun redrawAll(context: Context) {
