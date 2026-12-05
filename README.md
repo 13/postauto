@@ -1,64 +1,85 @@
-# South Tyrol timetables (STA / südtirolmobil) — offline + API
+<div align="center">
 
-`sta.py` is a single stdlib-only Python script (≥3.9, no pip installs).
+# postauto
 
-## Data sources (official, CC0)
+**Every bus, train and cable car in South Tyrol, live when online and from the on-device timetable when not.**
 
-| What | URL | Notes |
-|---|---|---|
-| Static timetable, GTFS zip (~155 MB) | https://gtfs.api.opendatahub.com/v1/dataset/sta-time-tables/raw | All STA lines: bus, train, cable car. Regenerated daily, covers ~1 year ahead. Stop names are **Italian only**. |
-| Realtime GTFS-RT (JSON) | https://gtfs.api.opendatahub.com/v1/realtime/sta-time-tables/{trip-updates,vehicle-positions,service-alerts} | Delays, positions, disruptions |
-| Live EFA API (backend of suedtirolmobil.info) | `https://efa.sta.bz.it/apb/XML_DM_REQUEST?outputFormat=rapidJSON&type_dm=any&name_dm=it:22021:210&mode=direct&useRealtime=1&language=de` | German/Italian names, realtime, trip planner (`XML_TRIP_REQUEST`), stop search (`XML_STOPFINDER_REQUEST`) |
+[![Release](https://img.shields.io/github/v/release/13/postauto?label=Android&color=0b7a5c)](https://github.com/13/postauto/releases/latest)
+![Kotlin Multiplatform](https://img.shields.io/badge/Kotlin-Multiplatform-7f52ff)
+![Python](https://img.shields.io/badge/sta.py-Python%203.9%2B-3776ab)
+[![License: MIT](https://img.shields.io/badge/license-MIT-lightgrey)](LICENSE)
 
-Station IDs are shared by GTFS and EFA. `it:22021:210` is Meran Bahnhof, and its stop points are `it:22021:210:<area>:<platform>`.
+<img src="docs/screenshots/departures.png" width="260" alt="Departure board with live delays">&nbsp;
+<img src="docs/screenshots/trip.png" width="260" alt="A trip's stops with the bus's current position">&nbsp;
+<img src="docs/screenshots/widget.png" width="260" alt="Home-screen widget">
 
-## Offline
+</div>
+
+## Features
+
+- 🚌 **Departures and connections**: next departures from any stop, or From → To with changes and short walks
+- 📡 **Live, then offline**: live delays, cancellations and platform changes, with an instant fallback to the timetable on the device
+- 🗺️ **Where's my bus**: the vehicle on the line, plus an optional offline map of South Tyrol
+- 📱 **Widgets**: as many as you like, each with its own stop or route, refreshed without draining the battery
+- ⏰ **Reminders** before departure that follow delays, and ⚠ **service notices** for strikes and diversions
+- 🌍 German, Italian and English · ⭐ favourites · 📍 stops near you · 🖼️ share a trip as an image
+
+## Install
+
+Download `postauto-x.y.z.apk` from the [latest release](https://github.com/13/postauto/releases/latest) and install it.
+After that, the app updates itself from About → Updates; each download is checked against the release's
+`SHA256SUMS` and the signing key. On first start it downloads the timetable on Wi-Fi (about 155 MB).
+
+The iOS app (SwiftUI) is written but not yet built. See [`android/iosApp`](android/iosApp/README.md).
+
+## `sta.py`: the timetable on the command line
+
+One stdlib-only Python file (3.9+), no installs needed.
 
 ```sh
-./sta.py update                 # download GTFS → data/sta-gtfs.zip + data/sta.sqlite (~110 MB, a few seconds)
-./sta.py update --shapes        # also import route geometry (+~270 MB raw)
-
-./sta.py stops merano stazione  # Italian names offline; German names resolve via EFA when online
-./sta.py dep "Bozen Bahnhof"                       # next departures (scheduled)
-./sta.py dep it:22021:210 -d 2026-12-24 -t 18:00 -n 30
-./sta.py dep it:22021:210 --live                   # realtime with delays (online)
-./sta.py lines                                     # all lines
-./sta.py line 211 -d tomorrow --stop it:22021:210  # every trip of line 211 that day, time at that stop
-./sta.py trip 167.T1.1-211-26a-1.1.H               # full stop list of a trip
-./sta.py --json dep it:22021:210                   # any command as JSON
+./sta.py update                       # download the timetable → data/sta.sqlite
+./sta.py dep "Bozen Bahnhof"          # next departures
+./sta.py dep it:22021:210 --live      # with live delays
+./sta.py line 211 -d tomorrow         # every trip of a line
+./sta.py --json dep it:22021:210      # any command as JSON
+./sta.py serve --port 8077            # JSON HTTP API on 127.0.0.1
 ```
 
-`data/sta.sqlite` is a plain SQLite DB with these tables: `stops`, `routes`, `trips`, `stop_times` (times in seconds since service-day midnight and may be ≥ 24h), `calendar`, `calendar_dates`, `shapes`, `meta`. You can query it directly. The raw GTFS zip also works with any GTFS tool (OpenTripPlanner, MOTIS, gtfs-kit, …).
-
-## HTTP API
-
-```sh
-./sta.py serve --port 8077      # binds to 127.0.0.1; use --host 0.0.0.0 for LAN
-./sta.py serve --offline-only   # no EFA name fallback (stop search stays local)
-```
+<details>
+<summary><b>HTTP API endpoints</b></summary>
 
 | Endpoint | |
 |---|---|
-| `GET /` | dataset validity + endpoint list |
 | `GET /stops?q=bressanone` | station search |
-| `GET /departures?stop=it:22021:468&date=2026-12-24&time=18:00&limit=20` | scheduled departures (offline) |
-| `GET /live/departures?stop=it:22021:468` | realtime departures via EFA |
-| `GET /lines?q=2` | lines |
-| `GET /lines/211?date=2026-12-20&stop=it:22021:210` | all trips of a line on a date |
-| `GET /trips/<trip_id>` | stop list with times + coordinates |
-| `GET /services?date=…` | active service_ids |
-| `GET /realtime/{trip-updates,vehicle-positions,service-alerts}` | GTFS-RT passthrough; only these three feeds, anything else is 404 |
+| `GET /departures?stop=…&date=…&time=…&limit=…` | scheduled departures |
+| `GET /live/departures?stop=…` | live departures |
+| `GET /lines?q=2` · `GET /lines/211?date=…&stop=…` | lines, and all trips of one |
+| `GET /trips/<trip_id>` | stop list with times and coordinates |
+| `GET /services?date=…` | active service IDs |
+| `GET /realtime/{trip-updates,vehicle-positions,service-alerts}` | GTFS-RT passthrough |
 
-`stop` accepts a station ID, a stop ID or a name. `date` accepts `YYYY-MM-DD`, `today` or `tomorrow`.
+`stop` takes a station ID, a stop ID or a name. `date` takes `YYYY-MM-DD`, `today` or `tomorrow`.
+`--offline-only` disables the online name lookup.
 
-## Keeping it fresh
+</details>
 
-The feed changes, for example with the yearly timetable change in mid-December and holiday exceptions. Re-run `./sta.py update` weekly, e.g. from cron:
+`data/sta.sqlite` is plain SQLite (`stops`, `routes`, `trips`, `stop_times`, `calendar`, …). Run `update` weekly
+(e.g. from cron). From 10 days before the timetable's last day every command warns; run it daily then.
 
-```
-0 4 * * 1  $HOME/repo/postauto/sta.py update
-```
+## Data
 
-Every command warns on stderr from 10 days before the timetable's last day: then run `update` daily, as the next timetable may be published late (in December 2026 the feed lost the next year a week before the change).
+| | Source |
+|---|---|
+| Timetable | [STA GTFS](https://gtfs.api.opendatahub.com/v1/dataset/sta-time-tables/raw) via Open Data Hub (CC0) |
+| Realtime | GTFS-RT trip updates, vehicle positions and alerts (CC0) |
+| Live departures | EFA API, the backend of südtirolmobil.info |
+| Map | [OpenFreeMap](https://openfreemap.org) · © OpenMapTiles · © OpenStreetMap contributors |
 
-A second `update` started while one runs exits with code 75, and a rejected feed exits with code 1 and keeps the old database.
+## Development
+
+Kotlin Multiplatform: shared data layer, timetable, planner and view model; Jetpack Compose on Android, SwiftUI on iOS.
+Building, testing and releasing are covered in [`android/README.md`](android/README.md).
+
+---
+
+<sub>MIT licensed. Not affiliated with STA or südtirolmobil.</sub>
