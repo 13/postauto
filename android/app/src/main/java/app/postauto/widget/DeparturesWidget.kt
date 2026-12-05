@@ -66,6 +66,7 @@ import app.postauto.core.hm
 import app.postauto.core.minusMinutes
 import app.postauto.core.nowLocal
 import app.postauto.core.plusMinutes
+import app.postauto.data.WIDGET_LOAD_TIMEOUT_MS
 import app.postauto.ui.lineColor
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -77,7 +78,7 @@ import kotlinx.datetime.LocalDateTime
  * and whether a load is running or the last one failed. Departed buses are dropped when the widget is drawn,
  * and [WidgetTicker] redraws it whenever the next one leaves, so it never shows a bus that has gone.
  */
-private object WidgetKeys {
+internal object WidgetKeys {
     val FROM_ID = stringPreferencesKey("from_id")
     val FROM_NAME = stringPreferencesKey("from_name")
     val TO_ID = stringPreferencesKey("to_id")
@@ -319,7 +320,7 @@ class DeparturesWidget : GlanceAppWidget() {
             val repo = (context.applicationContext as PostautoApp).repository
             repo.awaitReady()
             return try {
-                withTimeout(20_000) {
+                withTimeout(WIDGET_LOAD_TIMEOUT_MS) {
                     if (t.toId == null) {
                         val b = repo.departures(t.fromId, null, limit = t.fetchLimit)
                         WidgetData(t.dataKey, departureRows(t, b.items), b.source, b.fetchedAt, b.delaysAt)

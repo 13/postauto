@@ -64,6 +64,14 @@ data class VehicleView(val state: VehicleState, val stopsAway: Int, val fromTime
  */
 val MAP_VEHICLE_CACHE: Duration = 8.seconds
 
+/**
+ * How long a widget (Android and iOS) waits for one board. A slow link can spend the live step's whole deadline
+ * ([Repository.LIVE_DEADLINE_MS], 10 s) and then the offline fallback's trip-updates download
+ * ([Repository.TRIP_UPDATES_DEADLINE_MS], 12 s) before the board exists; a shorter budget turned that offline board into
+ * "failed". It stays well below the Android widget's 60 s limit after which a load counts as dead with its process.
+ */
+const val WIDGET_LOAD_TIMEOUT_MS = 30_000L
+
 /** Why nothing could be shown. */
 sealed class NoDataException(msg: String) : Exception(msg) {
     class Offline : NoDataException("offline without timetable")
@@ -399,7 +407,7 @@ class Repository(
         return leg.copy(wheelchair = leg.wheelchair ?: a.wheelchair, bikes = leg.bikes ?: a.bikes)
     }
 
-    private companion object {
+    internal companion object {
         const val REBUILD_RETRY_MS = 60_000L
         const val LIVE_DEADLINE_MS = 10_000L
         const val PLACES_DEADLINE_MS = 4_000L
