@@ -187,7 +187,7 @@ class Repository(
             val now = nowLocal()
             val t = at ?: now
             val result = store.read { tt ->
-                if (!tt.covers(t.toLocalDate())) throw NoDataException.OutOfRange()
+                if (!tt.covers(t)) throw NoDataException.OutOfRange()
                 query(tt, t)
             } ?: throw NoDataException.Offline()
             Board(result, Source.OFFLINE, now)

@@ -132,12 +132,15 @@ class RealtimeRepositoryTest {
         val path = req.url.encodedPath
         val key = listOf("service-alerts", "trip-updates", "vehicle-positions", "XML_DM_REQUEST", "XML_TRIP_REQUEST2", "XML_STOPSEQCOORD_REQUEST")
             .firstOrNull { path.endsWith(it) }
-            ?: return respond(gtfs, HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, gtfs.size.toString()))
+            ?: return (nightGtfs ?: gtfs).let { respond(it, HttpStatusCode.OK, headersOf(HttpHeaders.ContentLength, it.size.toString())) }
         requests.getOrPut(key) { AtomicInteger() }.incrementAndGet()
         lastParams[key] = req.url.parameters.entries().associate { (k, v) -> k to v.first() }
         val body = bodies[key] ?: return respond("boom", HttpStatusCode.InternalServerError)
         return respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
     }
+
+    /** When set, served instead of [gtfs] by the next timetable download. */
+    private var nightGtfs: ByteArray? = null
 
     private val http = HttpClient(MockEngine { answer(it) })
     private lateinit var platform: TestPlatform
@@ -245,6 +248,41 @@ class RealtimeRepositoryTest {
         val c = repo.offlineConnections("it:1:3", "it:1:4", at)
         assertEquals(listOf("Haltestelle C verlegt", "Umleitung 221"), c.notices.map { it.title })
         assertEquals(listOf("221"), c.notices[0].lines)
+    }
+
+    /** A timetable whose only service ends 2026-12-12 and whose only trip leaves A at 24:05 (00:05 of the 13th). */
+    private fun importNightFeed() = runBlocking {
+        val files = mapOf(
+            "stops.txt" to "stop_id,stop_name,stop_lat,stop_lon\nit:1:1:0:1,A,46.1,11.1\nit:1:2:0:1,B,46.2,11.2",
+            "routes.txt" to "route_id,route_short_name,route_type\nr,221,3",
+            "calendar.txt" to "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\n" +
+                "D,1,1,1,1,1,1,1,20261201,20261212",
+            "trips.txt" to "route_id,service_id,trip_id,trip_headsign\nr,D,t1,B" + (2..6).joinToString("") { "\nr,D,t$it,B" },
+            "stop_times.txt" to "trip_id,arrival_time,departure_time,stop_id,stop_sequence\n" +
+                "t1,24:05:00,24:05:00,it:1:1:0:1,1\nt1,24:20:00,24:20:00,it:1:2:0:1,2" +
+                // Daytime trips only to keep the import above the shrink guard's half-size floor.
+                (2..6).joinToString("") { "\nt$it,0$it:00:00,0$it:00:00,it:1:1:0:1,1\nt$it,0$it:10:00,0$it:10:00,it:1:2:0:1,2" },
+        )
+        nightGtfs = ByteArrayOutputStream().also { bo ->
+            ZipOutputStream(bo).use { z -> files.forEach { (n, b) -> z.putNextEntry(ZipEntry(n)); z.write((b + "\n").toByteArray()); z.closeEntry() } }
+        }.toByteArray()
+        graph.store.update(force = true)
+        assertEquals(LocalDate(2026, 12, 12), graph.store.read { it.validTo })
+    }
+
+    @Test fun offlineBoardAfterMidnightOfLastDay() = runBlocking {
+        importNightFeed()
+        val b = repo.offlineDepartures("it:1:1", LocalDateTime(2026, 12, 13, 0, 0))
+        assertEquals(listOf(LocalDateTime(2026, 12, 13, 0, 5)), b.items.map { it.planned })
+    }
+
+    @Test fun offlineBoardLaterThatDayIsOutOfRange() = runBlocking {
+        importNightFeed()
+        try {
+            repo.offlineDepartures("it:1:1", LocalDateTime(2026, 12, 13, 8, 0))
+            fail("expected OutOfRange")
+        } catch (e: NoDataException.OutOfRange) {
+        }
     }
 
     /** One EFA departure monitor stop event of a bus [line] leaving at [planned]. */
