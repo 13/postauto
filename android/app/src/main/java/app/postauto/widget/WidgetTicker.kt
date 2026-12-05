@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.datetime.toInstant
 
 /**
- * Redraws the widgets when they would next look different (a bus leaves, live data turns stale), without
+ * Redraws the widgets when they would next look different (a bus leaves, live data turns stale, a spinner runs out), without
  * loading anything. The alarm does not wake the phone: if the screen is off it fires when the phone next wakes,
  * which is when someone could look at the widget anyway.
  */
@@ -30,17 +30,21 @@ object WidgetTicker {
 
     suspend fun schedule(context: Context) {
         val now = nowLocal()
-        val next = GlanceAppWidgetManager(context).getGlanceIds(DeparturesWidget::class.java).mapNotNull { id ->
+        val nowMs = System.currentTimeMillis()
+        val next = GlanceAppWidgetManager(context).getGlanceIds(DeparturesWidget::class.java).flatMap { id ->
             val p = getAppWidgetState(context, PreferencesGlanceStateDefinition, id)
-            WidgetState.data(p, WidgetState.resolve(context, p))?.nextChange(now)
-        }.minOrNull()
+            listOf(
+                WidgetState.data(p, WidgetState.resolve(context, p))?.nextChange(now)?.toInstant(ZONE)?.toEpochMilliseconds(),
+                loadingEndsAt(p[WidgetKeys.LOADING_SINCE], nowMs),
+            )
+        }.filterNotNull().minOrNull()
         val am = context.getSystemService(AlarmManager::class.java) ?: return
         val pi = intent(context)
         if (next == null) {
             am.cancel(pi)
             return
         }
-        val ms = next.toInstant(ZONE).toEpochMilliseconds()
+        val ms = next
         if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) {
             am.setExact(AlarmManager.RTC, ms, pi)
         } else {

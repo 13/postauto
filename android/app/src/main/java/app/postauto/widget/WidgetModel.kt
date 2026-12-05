@@ -188,3 +188,11 @@ internal fun shouldFetchLive(interactive: Boolean, lastFetchAgeMin: Long?): Bool
 internal fun needsLoad(data: WidgetData?, target: WidgetTarget?, loading: Boolean, interactive: Boolean, now: LocalDateTime): Boolean =
     target != null && !loading && (data == null ||
         (data.runningLow(now) && shouldFetchLive(interactive, between(data.fetchedAt, now).inWholeMinutes)))
+
+/**
+ * When a widget's spinner runs out ([WidgetKeys.LOADING_TIMEOUT_MS] after [loadingSinceMs]), so the ticker redraws it
+ * then: the expiry is only seen when the widget is drawn, and a load that never stores a result (lost or dead with its
+ * process) would otherwise spin until the next bus leaves, at a quiet stop all night. Null if no spinner will expire.
+ */
+internal fun loadingEndsAt(loadingSinceMs: Long?, nowMs: Long): Long? =
+    loadingSinceMs?.plus(WidgetKeys.LOADING_TIMEOUT_MS)?.takeIf { it > nowMs }

@@ -75,10 +75,12 @@ class WidgetUpdateWorker(context: Context, params: WorkerParameters) : Coroutine
         fun refreshNow(context: Context, ids: Collection<GlanceId>) {
             if (ids.isEmpty()) return
             val manager = GlanceAppWidgetManager(context)
-            // One refresh per widget at a time: taps while it runs are ignored (KEEP).
+            // One refresh per widget at a time; a request while one runs follows it. Not ignored (KEEP): the running
+            // one may have stored its result already (it still refreshes the alerts), and the spinner the request put up
+            // would stay. No backlog: while a widget loads, its spinner replaces the refresh button.
             ids.map(manager::getAppWidgetId).forEach { id ->
                 val one = OneTimeWorkRequestBuilder<WidgetUpdateWorker>().setInputData(workDataOf(KEY_IDS to intArrayOf(id))).build()
-                WorkManager.getInstance(context).enqueueUniqueWork("widget-now-$id", ExistingWorkPolicy.KEEP, one)
+                WorkManager.getInstance(context).enqueueUniqueWork("widget-now-$id", ExistingWorkPolicy.APPEND_OR_REPLACE, one)
             }
         }
     }

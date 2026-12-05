@@ -176,4 +176,18 @@ class WidgetModelTest {
         assertNull(automaticTarget(listOf(Favorite(address, b)), Favorite(address, a)))
         assertNull(automaticTarget(emptyList(), null))
     }
+
+    @Test
+    fun aRunningLoadAsksForARedrawWhenItsSpinnerExpires() {
+        val since = 1_000_000L
+        assertEquals(since + WidgetKeys.LOADING_TIMEOUT_MS, loadingEndsAt(since, since + 5_000))
+    }
+
+    @Test
+    fun anExpiredOrMissingLoadAsksForNoRedraw() {
+        val since = 1_000_000L
+        // In the past it would fire at once, redraw, and schedule itself again: a busy loop.
+        assertNull(loadingEndsAt(since, since + WidgetKeys.LOADING_TIMEOUT_MS))
+        assertNull(loadingEndsAt(null, since))
+    }
 }

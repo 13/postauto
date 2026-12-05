@@ -25,6 +25,8 @@ internal class WidgetRefresher<I : Any>(
     private val load: suspend (WidgetTarget) -> WidgetData?,
     private val edit: suspend (I, (MutablePreferences) -> Unit) -> Unit,
     private val done: suspend () -> Unit,
+    /** The spinners are on: schedules the redraw that takes them away should this load never store a result. */
+    private val loadingShown: suspend () -> Unit,
 ) {
     private val mutex = Mutex()
     private val lock = Any()
@@ -53,6 +55,7 @@ internal class WidgetRefresher<I : Any>(
     private suspend fun run(ids: List<I>) {
         val targets = ids.associateWith { resolve(state(it)) }
         ids.forEach { id -> if (targets[id] != null) edit(id, WidgetState::setLoading) }
+        loadingShown()
         val loaded = coroutineScope {
             targets.values.filterNotNull().distinctBy { it.dataKey }
                 .map { t -> async { t.dataKey to load(t) } }

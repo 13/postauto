@@ -282,6 +282,7 @@ class DeparturesWidget : GlanceAppWidget() {
                 load = { load(app, it) },
                 edit = { id, block -> edit(app, id, block) },
                 done = { WidgetTicker.schedule(app) },
+                loadingShown = { WidgetTicker.schedule(app) },
             ).also { sharedRefresher = it }
         }
 
@@ -299,7 +300,8 @@ class DeparturesWidget : GlanceAppWidget() {
                 // Loading is set before update() so provideGlance does not start a second refresh.
                 edit(context, id) { if (needsLoad) WidgetState.setLoading(it) }
             }
-            if (low.isEmpty()) WidgetTicker.schedule(context) else WidgetUpdateWorker.refreshNow(context, low)
+            WidgetTicker.schedule(context) // also when loading: the spinners are taken away should the loads never end
+            WidgetUpdateWorker.refreshNow(context, low)
         }
 
         /** Sets what one widget shows (null = automatic); the data is loaded in the background. */
@@ -308,6 +310,7 @@ class DeparturesWidget : GlanceAppWidget() {
                 WidgetState.setTarget(p, target)
                 WidgetState.setLoading(p)
             }
+            WidgetTicker.schedule(context)
             WidgetUpdateWorker.refreshNow(context, listOf(id))
         }
 
@@ -357,6 +360,7 @@ class RefreshWidgetAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
         // Show the spinner at once; the load itself runs in WorkManager, which outlives this callback.
         DeparturesWidget.edit(context, glanceId, WidgetState::setLoading)
+        WidgetTicker.schedule(context)
         WidgetUpdateWorker.refreshNow(context, listOf(glanceId))
     }
 }

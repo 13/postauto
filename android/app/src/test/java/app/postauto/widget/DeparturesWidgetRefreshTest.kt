@@ -21,6 +21,8 @@ class DeparturesWidgetRefreshTest {
     private class Fixture(var current: WidgetTarget, val gates: Map<String, CompletableDeferred<Unit>> = emptyMap()) {
         val prefs: MutablePreferences = mutablePreferencesOf()
         val loads = mutableListOf<String>()
+        /** Whether the spinner was on when the refresher asked for its expiry redraw. */
+        val loadingShownWhileLoading = mutableListOf<Boolean>()
         val refresher = WidgetRefresher<Int>(
             state = { prefs },
             resolve = { current },
@@ -31,7 +33,20 @@ class DeparturesWidgetRefreshTest {
             },
             edit = { _, block -> block(prefs) },
             done = {},
+            loadingShown = { loadingShownWhileLoading += WidgetState.loading(prefs) },
         )
+    }
+
+    @Test
+    fun aLoadAsksForTheSpinnerExpiryRedrawBeforeItRuns() = runBlocking {
+        // A load that dies with its process stores no result; only the redraw set up front takes its spinner away.
+        val gate = CompletableDeferred<Unit>()
+        val f = Fixture(a, mapOf(a.dataKey to gate))
+        val job = async { f.refresher.refresh(listOf(1)) }
+        while (f.loads.isEmpty()) kotlinx.coroutines.yield()
+        assertEquals(listOf(true), f.loadingShownWhileLoading)
+        gate.complete(Unit)
+        job.await()
     }
 
     @Test
@@ -105,6 +120,7 @@ class DeparturesWidgetRefreshTest {
             },
             edit = { _, block -> block(prefs) },
             done = {},
+            loadingShown = {},
         )
         assertFailsWith<IllegalStateException> { r.refresh(listOf(1)) }
         fail = false
