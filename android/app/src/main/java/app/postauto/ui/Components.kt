@@ -50,6 +50,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
@@ -572,16 +574,43 @@ fun NoticeBadges(notice: Boolean, strike: StrikeStatus?, onClick: (() -> Unit)?,
         }
         return
     }
-    Row(
-        modifier
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClickLabel = stringResource(R.string.show_notice), role = Role.Button, onClick = onClick),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (notice) NoticeMark(Modifier.padding(start = if (strike == null) 0.dp else 2.dp))
-        strike?.let { StrikeChip(it) }
+    // The badges keep their own small size so the row's line height and alignment stay as without a button; an
+    // invisible 48 dp touch target is laid over them, overflowing the badges without taking layout space.
+    val desc = listOfNotNull(
+        if (notice) stringResource(R.string.notice) else null,
+        strike?.let { strikeDescription(it) },
+    ).joinToString(", ")
+    Box(modifier) {
+        Row(
+            Modifier.clearAndSetSemantics {},
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (notice) NoticeMark()
+            strike?.let { StrikeChip(it) }
+        }
+        Box(
+            Modifier
+                .matchParentSize()
+                .overflowingTouchTarget()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClickLabel = stringResource(R.string.show_notice), role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = desc },
+        )
+    }
+}
+
+/**
+ * At least 48 × 48 dp to touch, centred on the element, while the layout keeps the element's own size: the extra
+ * area overflows into the surroundings (Compose delivers touches outside a parent's bounds to such children).
+ */
+private fun Modifier.overflowingTouchTarget(): Modifier = layout { measurable, constraints ->
+    val min = 48.dp.roundToPx()
+    val w = maxOf(constraints.maxWidth, min)
+    val h = maxOf(constraints.maxHeight, min)
+    val placeable = measurable.measure(Constraints.fixed(w, h))
+    layout(constraints.maxWidth, constraints.maxHeight) {
+        placeable.place((constraints.maxWidth - w) / 2, (constraints.maxHeight - h) / 2)
     }
 }
 
