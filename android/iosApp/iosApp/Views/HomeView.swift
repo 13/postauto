@@ -11,6 +11,9 @@ struct HomeView: View {
     @State private var hiddenNotices: [Notice]?
     /// Counts hides, so an older hide's timer does not take down a newer Undo.
     @State private var hideCount = 0
+    /// Taps on the star and the line chips: each gives a tick of haptic feedback.
+    @State private var favoriteTaps = 0
+    @State private var chipTaps = 0
 
     var body: some View {
         let s = model.state
@@ -52,7 +55,10 @@ struct HomeView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 if s.from != nil && s.canFavorite { // the current location cannot be saved
-                    Button { model.vm.toggleFavorite() } label: {
+                    Button {
+                        model.vm.toggleFavorite()
+                        favoriteTaps += 1
+                    } label: {
                         Image(systemName: model.isFavorite ? "star.fill" : "star")
                     }
                     .accessibilityLabel(L(model.isFavorite ? "unsave" : "save"))
@@ -63,6 +69,8 @@ struct HomeView: View {
                     .accessibilityLabel(L("settings"))
             }
         }
+        .sensoryFeedback(.selection, trigger: favoriteTaps)
+        .sensoryFeedback(.selection, trigger: chipTaps)
         .refreshable { await refresh() }
         .task {
             // Live refresh every 30 s while the screen is visible (the task ends when it disappears).
@@ -264,9 +272,8 @@ struct HomeView: View {
             }
             // Walking From → To when it is short: always the first row, above "Earlier" (it is not a timed row).
             if s.to != nil, let w = s.walk {
-                WalkRow(w: w, arriveBy: s.arriveBy && s.time != nil)
-                    .onTapGesture { model.vm.showWalk() }
-                    .accessibilityAction { model.vm.showWalk() }
+                Button { model.vm.showWalk() } label: { WalkRow(w: w, arriveBy: s.arriveBy && s.time != nil) }
+                    .foregroundStyle(.primary)
             }
             if !(s.departures.isEmpty && s.connections.isEmpty) && s.canLoadEarlier {
                 // Earlier rows are inserted below this one: the list keeps its place, they appear under the button.
@@ -280,35 +287,41 @@ struct HomeView: View {
             }
             if s.to == nil {
                 let shown = s.shownDepartures
-                ForEach(Array(shown.enumerated()), id: \.offset) { i, d in
-                    if let day = Bridge.shared.departureDayHeader(s: s, index: Int32(i)) {
+                ForEach(Keyed.rows(shown, key: rowKey)) { row in
+                    let d = row.item
+                    if let day = Bridge.shared.departureDayHeader(s: s, index: Int32(row.index)) {
                         DayHeader(label: Texts.dayHeader(day, today: model.now.date))
                     }
-                    // Not a Button: the ⚠/strike button inside the row must get its own taps.
-                    DepartureRow(
-                        d: d, now: model.now, live: model.live, timeChosen: s.time != nil, notice: s.departureNotice(d: d),
-                        onNotices: { showNotices(Bridge.shared.departureNotices(s: s, d: d)) }
-                    )
-                    .onTapGesture { model.vm.showDetails(d: d) }
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityAction { model.vm.showDetails(d: d) }
+                    // A Button for the list's tap highlight; the ⚠/strike button inside (borderless) keeps its own taps.
+                    let notices = { showNotices(Bridge.shared.departureNotices(s: s, d: d)) }
+                    Button { model.vm.showDetails(d: d) } label: {
+                        DepartureRow(
+                            d: d, now: model.now, live: model.live, timeChosen: s.time != nil, notice: s.departureNotice(d: d),
+                            onNotices: notices
+                        )
+                    }
+                    .foregroundStyle(.primary)
+                    .accessibilityActions { if s.departureNotice(d: d) || d.strike != nil { Button(L("show_notice"), action: notices) } }
                 }
                 if !s.departures.isEmpty && shown.isEmpty {
                     // Rows are loaded, just none of the chosen lines: "Later" below fetches more.
                     Text(L("filter_no_match")).foregroundStyle(.secondary)
                 }
             } else {
-                ForEach(Array(s.shownConnections.enumerated()), id: \.offset) { i, c in
-                    if let day = Bridge.shared.connectionDayHeader(s: s, index: Int32(i)) {
+                ForEach(Keyed.rows(s.shownConnections, key: rowKey)) { row in
+                    let c = row.item
+                    if let day = Bridge.shared.connectionDayHeader(s: s, index: Int32(row.index)) {
                         DayHeader(label: Texts.dayHeader(day, today: model.now.date))
                     }
-                    ConnectionRow(
-                        c: c, now: model.now, live: model.live, timeChosen: s.time != nil, notice: s.connectionNotice(c: c),
-                        onNotices: { showNotices(Bridge.shared.connectionNotices(s: s, c: c)) }
-                    )
-                    .onTapGesture { model.vm.showDetails(c: c) }
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityAction { model.vm.showDetails(c: c) }
+                    let notices = { showNotices(Bridge.shared.connectionNotices(s: s, c: c)) }
+                    Button { model.vm.showDetails(c: c) } label: {
+                        ConnectionRow(
+                            c: c, now: model.now, live: model.live, timeChosen: s.time != nil, notice: s.connectionNotice(c: c),
+                            onNotices: notices
+                        )
+                    }
+                    .foregroundStyle(.primary)
+                    .accessibilityActions { if s.connectionNotice(c: c) || c.strike != nil { Button(L("show_notice"), action: notices) } }
                 }
             }
             let empty = s.departures.isEmpty && s.connections.isEmpty
@@ -362,9 +375,9 @@ struct HomeView: View {
     private func lineChipsRow(_ chips: [LineChip], allSelected: Bool) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ChipButton(selected: allSelected) { model.vm.clearLines() } label: { Text(L("all_lines")) }
+                ChipButton(selected: allSelected) { model.vm.clearLines(); chipTaps += 1 } label: { Text(L("all_lines")) }
                 ForEach(chips, id: \.key) { c in
-                    ChipButton(selected: c.selected) { model.vm.toggleLine(key: c.key) } label: {
+                    ChipButton(selected: c.selected) { model.vm.toggleLine(key: c.key); chipTaps += 1 } label: {
                         HStack(spacing: 6) {
                             LineBadge(line: c.line, mode: c.mode)
                             Text(c.destination).lineLimit(1)

@@ -5,7 +5,7 @@ enum AppGroup {
     /// The App Group of both App IDs (Entitlements/*.entitlements; the README's first-build checklist).
     static let id = "group.app.postauto"
 
-    /// The widget's data: JSON from Kotlin's `WidgetSnapshot.json()`, written by the app, read by the widget.
+    /// The widgets' data: JSON from Kotlin's `WidgetBundle.json()`, written by the app, read by the widget.
     static var snapshotURL: URL? {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id)?
             .appendingPathComponent("widget.json")

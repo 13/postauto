@@ -10,6 +10,7 @@ import platform.Foundation.NSBundle
 import platform.UserNotifications.UNAuthorizationStatusAuthorized
 import platform.UserNotifications.UNAuthorizationStatusProvisional
 import platform.UserNotifications.UNMutableNotificationContent
+import platform.UserNotifications.UNNotificationInterruptionLevel
 import platform.UserNotifications.UNNotificationRequest
 import platform.UserNotifications.UNNotificationSound
 import platform.UserNotifications.UNTimeIntervalNotificationTrigger
@@ -77,6 +78,10 @@ class IosReminderAlarms : ReminderAlarms {
             setTitle("${r.line} → ${r.destination}")
             setBody(text)
             setSound(UNNotificationSound.defaultSound)
+            // Breaks through a Focus (the app has the Time Sensitive entitlement): the bus will not wait.
+            setInterruptionLevel(UNNotificationInterruptionLevel.UNNotificationInterruptionLevelTimeSensitive)
+            // Tapping it opens this stop's board (Swift: ForegroundNotifications, as Android's reminder intent).
+            setUserInfo(mapOf<Any?, Any?>(NOTIFICATION_FROM to r.stationId))
         }
         // Same identifier = replaces an earlier request for this trip. One posted now ([notify]) has its own.
         val seconds = at?.let { secondsUntil(Clock.System.now(), it) } ?: 0L
@@ -85,3 +90,7 @@ class IosReminderAlarms : ReminderAlarms {
         center.addNotificationRequest(UNNotificationRequest.requestWithIdentifier(id, content, trigger), withCompletionHandler = null)
     }
 }
+
+/** userInfo keys of a notification that opens a board when tapped (read in Swift: PostautoApp.swift). */
+const val NOTIFICATION_FROM = "from"
+const val NOTIFICATION_TO = "to"

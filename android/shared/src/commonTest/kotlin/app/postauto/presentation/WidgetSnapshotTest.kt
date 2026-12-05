@@ -83,6 +83,8 @@ class WidgetSnapshotTest {
         val o = Json.parseToJsonElement(s.json(rome)).jsonObject
         assertEquals(WidgetSnapshot.VERSION, o["version"]!!.jsonPrimitive.int)
         assertEquals("Dorf Tirol", o["title"]!!.jsonPrimitive.content)
+        assertEquals(tirol.id, o["fromId"]!!.jsonPrimitive.content, "tapping the widget opens this board")
+        assertEquals(JsonNull, o["toId"])
         assertEquals(true, o["live"]!!.jsonPrimitive.boolean)
         assertEquals(epoch(now), o["fetchedAt"]!!.jsonPrimitive.long)
         assertEquals(epoch(now.plusMinutes(-1)), o["delaysAt"]!!.jsonPrimitive.long)
@@ -107,6 +109,22 @@ class WidgetSnapshotTest {
         assertEquals(0, o["rows"]!!.jsonArray.size)
     }
 
+    @Test fun bundleHasTheAutomaticChoiceTheChosenFavouritesAndTheChoices() {
+        val stop = Favorite(tirol, null)
+        val route = Favorite(tirol, meran)
+        val auto = widgetSnapshot(stop, listOf(dep(5)), emptyList(), Source.LIVE, now, null, now)
+        val chosen = widgetSnapshot(route, emptyList(), emptyList(), Source.OFFLINE, now, null, now)
+        val o = Json.parseToJsonElement(WidgetBundle(auto, mapOf(route.key to chosen), listOf(stop, Favorite(place, meran), route)).json(rome)).jsonObject
+        assertEquals(WidgetSnapshot.VERSION, o["version"]!!.jsonPrimitive.int)
+        assertEquals("Dorf Tirol", o["auto"]!!.jsonObject["title"]!!.jsonPrimitive.content)
+        val snapshot = o["snapshots"]!!.jsonObject[route.key]!!.jsonObject
+        assertEquals("Dorf Tirol → Meran", snapshot["title"]!!.jsonPrimitive.content)
+        assertEquals(meran.id, snapshot["toId"]!!.jsonPrimitive.content)
+        val choices = o["favorites"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf(stop.key, route.key), choices.map { it["key"]!!.jsonPrimitive.content }, "a place cannot be shown: not offered")
+        assertEquals("Dorf Tirol → Meran", choices[1]["title"]!!.jsonPrimitive.content)
+    }
+
     // ---------------------------------------------------------------- Live Activities
 
     private val reminder = Reminder(tirol.id, "Dorf Tirol", "221", Mode.BUS, "Meran", now.plusMinutes(20))
@@ -122,6 +140,7 @@ class WidgetSnapshotTest {
         assertEquals(epoch(now.plusMinutes(5)).toDouble(), rides[0].planned)
         assertTrue(rides[1].cancelled)
         assertEquals("Dorf Tirol", rides[1].stop)
+        assertEquals(tirol.id, rides[1].stationId, "tapping the activity opens this stop's board")
         assertEquals(1, rideActivities(listOf(late), emptySet(), now.plusMinutes(8), rome).size, "still shown in the minute it leaves")
         assertEquals(0, rideActivities(listOf(late), emptySet(), now.plusMinutes(9), rome).size)
     }

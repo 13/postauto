@@ -1451,6 +1451,52 @@
         }
       }
     },
+    "ios_widget_description" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nächste Abfahrten eines Favoriten. Automatisch: dein erster Favorit oder die letzte Suche"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next departures of a favorite. Automatic: your first favorite, or the last search"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prossime partenze di un preferito. Automatico: il tuo primo preferito o l’ultima ricerca"
+          }
+        }
+      }
+    },
+    "ios_widget_favorite" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favorit"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favorite"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Preferito"
+          }
+        }
+      }
+    },
     "ios_widget_open_app" : {
       "extractionState" : "manual",
       "localizations" : {

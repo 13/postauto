@@ -15,7 +15,7 @@ journey planner, favourites and reminder planning all live there. Swift only dra
 | `iosApp/Views/*` | Home, stop picker, details sheet, settings, time picker, rows |
 | `iosApp/Model/HomeWidgets.swift` | Writes the widget's JSON (built in Kotlin) to the App Group; starts/updates/ends Live Activities |
 | `Widgets/*` | Widget extension (does **not** link the Kotlin framework): departures widget, Live Activity views |
-| `Common/*` | In both targets: App Group id, `RideAttributes` (the Live Activity's data) |
+| `Common/*` | In both targets: App Group id, `RideAttributes` (the Live Activity's data), `BoardLink` (`postauto://board?from=…&to=…`, the widget's and Live Activity's taps), `WidgetChoice` (the widget's favourite setting) |
 | `Entitlements/*` | App Group `group.app.postauto` for the app and the widget extension |
 | `iosApp/Localizable.xcstrings`, `InfoPlist.xcstrings` | **Generated** from `../shared/strings` by `./gradlew :shared:generateIosStrings` — edit the XML there (a buildSrc test fails when they are out of date) |
 | `iosApp/Assets.xcassets` | App icon and About logo, **rendered** from the Android launcher icon by `python3 iosApp/Icon/make_icon.py` (run from `android/` after changing `ic_launcher_foreground.xml`) |
@@ -49,6 +49,7 @@ journey planner, favourites and reminder planning all live there. Swift only dra
   for location once (the prompt in the phone's language), then lists stops with distances ("1,4 km" in
   German/Italian). After a refusal, tapping it opens postauto's Settings page; coming back with location allowed
   shows the stops. Swiping back from the edge returns home; the picker keeps its content while it slides away.
+- **Notification tap**: tapping a reminder opens its stop's board; a disruption alert, its favourite's.
 - **Details**: tapping a departure opens a half-height sheet (drag up for full height) with the stops and a line in
   the line's colour; "Remind me 5 min before" asks for notification permission, then shows "Reminder set".
   A reminder also shows as a banner while postauto is open.
@@ -63,18 +64,27 @@ journey planner, favourites and reminder planning all live there. Swift only dra
   chosen moment to check live data, so the notification moves with a delay only when the app learns of it: the
   departure board on screen, or a background refresh (best effort, see below). Android re-checks live data shortly
   before every reminder.
-- **Timetable updates** run when the app starts or comes back to the foreground (if missing or older than 6 days)
-  and from Settings → "Update now".
-  There is no background download, so there is no Wi-Fi-only switch.
+- **Timetable updates** run when the app starts, comes back to the foreground or Wi-Fi returns (if missing or older
+  than 6 days), and from Settings → "Update now" / Home → "Download now". The automatic ones wait for Wi-Fi (not
+  on mobile data, a hotspot or in Low Data Mode), as Android's default; the buttons use any network. A download
+  runs in a background task (about 30 s more after leaving the app); if iOS stops it, the next one resumes it.
+  There is no Wi-Fi-only switch.
 - **Background App Refresh** (`BackgroundRefresh.swift`) checks live times of reminders due within 90 minutes
-  (asked for 20 minutes before the first one rings) and **disruption alerts** (Settings; about hourly). iOS
+  (asked for 20 minutes before the first one rings), **disruption alerts** (Settings; about hourly) and, while a
+  widget is on a screen, the **widgets' rows** (about every half hour). iOS
   decides when, and never after the app was swiped away or with Background App Refresh off. Android uses exact
   alarms and WorkManager. Debug a run in Xcode: pause, then `e -l objc -- (void)[[BGTaskScheduler sharedScheduler]
   _simulateLaunchForTaskWithIdentifier:@"app.postauto.refresh"]`.
-- **Home-screen widget**: shows the first favourite (or the last search), like Android's automatic choice, but is
-  not configurable and does not fetch by itself: the app writes its data (launch, return to the foreground,
-  favourites change, and whenever the board on screen is that favourite). Between, it counts down from what it has
-  and asks to open the app when the rows ran out or the data is over 6 hours old.
+- **Widget** (home screen: small, medium; Lock Screen: rectangular, inline, circular): shows a favourite chosen in
+  its settings (long-press → Edit Widget), or "Automatic": the first favourite, else the last search, like
+  Android's automatic choice. It does not fetch by itself: the app writes its data (launch, return to the
+  foreground, favourites or widgets change, a background refresh, and whenever the board on screen is a widget's
+  favourite). Between, it counts down from what it has and asks to open the app when the rows ran out or the
+  data is over 6 hours old. A newly chosen favourite shows "open postauto" until the app has loaded it.
+- **Taps**: the widget and a Live Activity open their board (`postauto://board?…`), a reminder or disruption
+  notification the board of its stop or favourite, as on Android.
+- **Reminders are Time Sensitive** (they break through a Focus): the app's entitlement, so a paid account; the
+  free project (`make_free_project.py`) leaves it out with the App Group, and reminders arrive as usual there.
 - **Live Activity** (iOS only): a ride with a departure reminder shows on the lock screen and in the Dynamic Island.
   Its time follows live data only while the app is open (no push server).
 
@@ -94,7 +104,8 @@ opens the board, the Live Activity on the lock screen and in the Dynamic Island.
    and in `Common/AppGroup.swift`.
 4. Push Notifications are **not** needed: Live Activities are started and updated by the app only.
 5. Widget: run the app once (it writes the snapshot), set a favourite, then add the *postauto* widget (small and
-   medium) on the home screen. Check: rows drop off as buses leave, minutes count down, the footer says
+   medium) on the home screen, and on the Lock Screen. Edit Widget → Favorite: pick another favourite; back in the
+   app and out again, the widget shows it. Tapping the widget opens that board. Check: rows drop off as buses leave, minutes count down, the footer says
    "Live · hh:mm" or "Offline timetable", and with no favourite it says to search a stop. Debug the extension with
    the *PostautoWidgets* scheme (Xcode asks which app hosts it: choose the home screen).
 6. Live Activity: open a departure at least 6 minutes away, tap "Remind me" → the activity appears on the lock
