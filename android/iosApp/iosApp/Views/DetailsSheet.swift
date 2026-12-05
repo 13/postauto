@@ -267,7 +267,11 @@ struct DetailsSheet: View {
                 .help(label)
             }
             Menu {
-                ShareLink(item: Bridge.shared.shareText(d: d, words: words)) {
+                // The ride as an image, with its text as the caption.
+                Button {
+                    let card = Bridge.shared.rideCard(d: d, live: model.live, notices: model.state.notices, words: ShareWords.current)
+                    Sharing.share(card: card, text: Bridge.shared.shareText(d: d, words: words))
+                } label: {
                     Label(L("share"), systemImage: "square.and.arrow.up")
                 }
                 Button {

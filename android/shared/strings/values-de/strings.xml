@@ -310,4 +310,10 @@
     <!-- Estimated bus position (no GPS: placed by its live times) -->
     <string name="estimated_position">geschätzte Position</string>
     <string name="estimated_position_body">Kein GPS: nach den Echtzeit-Zeiten platziert</string>
+    <!-- Share as an image -->
+    <plurals name="share_stops_between">
+        <item quantity="one">%1$d Haltestelle</item>
+        <item quantity="other">%1$d Haltestellen</item>
+    </plurals>
+    <string name="share_failed">Das Bild konnte nicht erstellt werden.</string>
 </resources>

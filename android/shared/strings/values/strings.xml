@@ -317,4 +317,10 @@
     <!-- Estimated bus position (no GPS: placed by its live times) -->
     <string name="estimated_position">estimated position</string>
     <string name="estimated_position_body">No GPS: placed by its live times</string>
+    <!-- Share as an image -->
+    <plurals name="share_stops_between">
+        <item quantity="one">%1$d stop</item>
+        <item quantity="other">%1$d stops</item>
+    </plurals>
+    <string name="share_failed">Could not create the image.</string>
 </resources>

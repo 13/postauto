@@ -313,4 +313,11 @@
     <!-- Estimated bus position (no GPS: placed by its live times) -->
     <string name="estimated_position">posizione stimata</string>
     <string name="estimated_position_body">Senza GPS: posizionato in base agli orari in tempo reale</string>
+    <!-- Share as an image -->
+    <plurals name="share_stops_between">
+        <item quantity="one">%1$d fermata</item>
+        <item quantity="many">%1$d fermate</item>
+        <item quantity="other">%1$d fermate</item>
+    </plurals>
+    <string name="share_failed">Impossibile creare l’immagine.</string>
 </resources>

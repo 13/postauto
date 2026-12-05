@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -159,6 +160,9 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
     val scroll = TopAppBarDefaults.enterAlwaysScrollBehavior()
     val live = s.source == Source.LIVE
     val validTo = (dataStatus as? TimetableStore.Status.Ready)?.validTo?.shortDate()
+    val share = rememberImageSharer()
+    val shareWords = shareWords()
+    val source = s.source?.let { sourceText(it, s.fetchedAt, validTo, s.liveLoading, s.stale, s.delaysAt) }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scroll.nestedScrollConnection),
@@ -200,6 +204,12 @@ fun HomeScreen(vm: MainViewModel, updater: Updater?) {
                         onClearTo = vm::clearTo,
                         onTime = { showTime = true },
                         onFavorite = vm::toggleFavorite,
+                        // What is on screen as an image, with the same rows as text.
+                        onShare = if (s.canShareBoard) {
+                            { val t = nowLocal(); share(boardCard(s, t, source, shareWords), boardShareText(s, t, shareWords)) }
+                        } else {
+                            null
+                        },
                     )
                 }
                 if (favorites.isNotEmpty()) {
@@ -440,6 +450,8 @@ private fun SearchCard(
     onClearTo: () -> Unit,
     onTime: () -> Unit,
     onFavorite: () -> Unit,
+    /** Shares the board or connections on screen; null: nothing to share (no button). */
+    onShare: (() -> Unit)?,
 ) {
     ElevatedCard(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -483,6 +495,11 @@ private fun SearchCard(
                 leadingIcon = { Icon(AppIcons.Schedule, null, Modifier.size(AssistChipDefaults.IconSize)) },
             )
             Spacer(Modifier.weight(1f))
+            if (onShare != null) {
+                IconButton(onClick = onShare) {
+                    Icon(Icons.Default.Share, stringResource(R.string.share), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             IconButton(onClick = onFavorite, enabled = canFavorite) {
                 Icon(
                     if (isFavorite) Icons.Default.Star else AppIcons.StarBorder,
