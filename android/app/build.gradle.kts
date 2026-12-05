@@ -47,8 +47,8 @@ android {
         minSdk = 26
         targetSdk = 37
         // -Ppostauto.versionCode/-Ppostauto.versionName: a newer build to test the in-app update with.
-        versionCode = providers.gradleProperty("postauto.versionCode").orNull?.toInt() ?: 14
-        versionName = providers.gradleProperty("postauto.versionName").orNull ?: "0.5.9"
+        versionCode = providers.gradleProperty("postauto.versionCode").orNull?.toInt() ?: 15
+        versionName = providers.gradleProperty("postauto.versionName").orNull ?: "0.5.10"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "BUILD_DATE", "\"$buildDate\"")
         buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
