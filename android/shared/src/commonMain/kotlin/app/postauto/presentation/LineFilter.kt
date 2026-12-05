@@ -2,6 +2,7 @@ package app.postauto.presentation
 
 import app.postauto.core.Departure
 import app.postauto.core.Mode
+import app.postauto.core.fold
 
 /*
  * Filtering a departure board by line and direction. The key is the line and the destination as displayed: simple,
@@ -18,9 +19,32 @@ fun lineKey(d: Departure): String = lineKey(d.line, d.destination)
 /** The line of a filter key made by [lineKey]. */
 fun lineOfKey(key: String): String = key.substringBefore(SEP)
 
-/** The departures matching [lines]; an empty set means all lines. */
-fun filterDepartures(departures: List<Departure>, lines: Set<String>): List<Departure> =
-    if (lines.isEmpty()) departures else departures.filter { lineKey(it) in lines }
+/**
+ * The departures matching [lines]; an empty set means all lines. A departure matches on its exact key, or on the same
+ * line with a destination that [destinationMatches]: live (EFA) and offline (GTFS) boards spell a destination
+ * differently, so a key chosen on one would otherwise show nothing on the other.
+ */
+fun filterDepartures(departures: List<Departure>, lines: Set<String>): List<Departure> {
+    if (lines.isEmpty()) return departures
+    // Word sets of the stored keys, computed once rather than per departure and key.
+    val stored = lines.map { lineOfKey(it) to words(it.substringAfter(SEP, "")) }
+    return departures.filter { d ->
+        lineKey(d) in lines || stored.any { (line, w) -> line == d.line && wordsMatch(w, words(d.destination)) }
+    }
+}
+
+/**
+ * Whether two destination spellings name the same direction: the folded word sets of one contain those of the other
+ * (either way round) and the smaller is not empty. "Bahnhof Untermais" matches "Meran, Bahnhof Meran Untermais", but
+ * "Bozen, Bahnhof" does not match "Bozen, Waltherplatz": a shared first word is not enough.
+ */
+internal fun destinationMatches(stored: String, shown: String): Boolean = wordsMatch(words(stored), words(shown))
+
+private fun wordsMatch(a: Set<String>, b: Set<String>): Boolean =
+    a.isNotEmpty() && b.isNotEmpty() && (b.containsAll(a) || a.containsAll(b))
+
+private fun words(s: String): Set<String> =
+    fold(s).split(Regex("[^\\p{L}\\p{N}]+")).filterTo(HashSet()) { it.isNotEmpty() }
 
 /** One chip above a departure board. [mode] is a guess (bus) for a selected line not on the loaded board. */
 data class LineChip(val key: String, val line: String, val destination: String, val mode: Mode, val selected: Boolean)

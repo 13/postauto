@@ -24,6 +24,27 @@ class LineFilterTest {
         assertEquals(listOf(0, 15, 20), shown.map { it.planned.minute })
     }
 
+    @Test fun liveFilterKeyMatchesOfflineDeparture() {
+        val d = dep(0, "201", "Meran, Bahnhof Meran Untermais")
+        assertEquals(1, filterDepartures(listOf(d), setOf(lineKey("201", "Bahnhof Untermais"))).size)
+    }
+
+    @Test fun offlineFilterKeyMatchesLiveDeparture() {
+        val d = dep(0, "201", "Bahnhof Untermais")
+        assertEquals(1, filterDepartures(listOf(d), setOf(lineKey("201", "Meran, Bahnhof Meran Untermais"))).size)
+    }
+
+    @Test fun fallbackMatchIsTokenSubsetNotPrefix() {
+        val deps = listOf(dep(0, "10A", "Bozen, Waltherplatz"), dep(5, "10A", "Bahnhof Bozen"))
+        val shown = filterDepartures(deps, setOf(lineKey("10A", "Bozen, Bahnhof")))
+        assertEquals(listOf(5), shown.map { it.planned.minute })
+    }
+
+    @Test fun otherLineSameDestinationNotMatched() {
+        val d = dep(0, "211", "Bahnhof Untermais")
+        assertEquals(0, filterDepartures(listOf(d), setOf(lineKey("201", "Bahnhof Untermais"))).size)
+    }
+
     @Test fun chipsOnePerLineAndDirectionSortedByLine() {
         val chips = lineChips(board, setOf(lineKey("201", "Bozen")))
         assertEquals(
