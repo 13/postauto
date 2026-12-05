@@ -103,7 +103,7 @@ struct HomeView: View {
         repeat {
             try? await Task.sleep(for: .milliseconds(100))
             waited += 1
-        } while ((model.vm.state.value as? UiState)?.loading ?? false) && waited < 150
+        } while ((model.vm.state.value_ as? UiState)?.loading ?? false) && waited < 150
     }
 
     // MARK: sections
@@ -195,7 +195,7 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(L("offline_missing_title")).font(.headline)
                 if let p = model.dataProgress {
-                    Text(L(p.phase == TimetableStorePhase.downloading ? "offline_downloading" : "offline_importing"))
+                    Text(L(p.phase == TimetableStore.Phase.downloading ? "offline_downloading" : "offline_importing"))
                         .font(.subheadline)
                     if let f = p.fraction { ProgressView(value: f.floatValue) } else { ProgressView() }
                 } else {

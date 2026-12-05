@@ -24,9 +24,13 @@ targets:
       - target: PostautoWidgets # embedded in the app (PlugIns)
     entitlements:
       path: Entitlements/postauto.entitlements # App Group shared with the widget
+      properties: # xcodegen writes the file from these
+        com.apple.security.application-groups: [group.app.postauto]
     info:
       path: iosApp/Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION) # 0.5.8, as Android's versionName
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION) # as Android's versionCode
         CFBundleDisplayName: postauto
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [en, de, it]
@@ -50,6 +54,11 @@ targets:
         basedOnDependencyAnalysis: false
         script: |
           cd "$SRCROOT/.."
+          # Xcode's PATH has no JDK: use JAVA_HOME, a registered JDK 25, or Homebrew's openjdk@25.
+          if [ -z "$JAVA_HOME" ]; then
+            JAVA_HOME=$(/usr/libexec/java_home -v 25 2>/dev/null) || JAVA_HOME=/opt/homebrew/opt/openjdk@25
+            export JAVA_HOME
+          fi
           ./gradlew :shared:embedAndSignAppleFrameworkForXcode
     postBuildScripts:
       - name: Build info
@@ -75,6 +84,8 @@ targets:
     info:
       path: Widgets/Info.plist
       properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION) # 0.5.8, as Android's versionName
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION) # as Android's versionCode
         CFBundleDisplayName: postauto
         CFBundleDevelopmentRegion: en
         CFBundleLocalizations: [en, de, it]
@@ -82,6 +93,8 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
       path: Entitlements/PostautoWidgets.entitlements
+      properties: # xcodegen writes the file from these
+        com.apple.security.application-groups: [group.app.postauto]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: app.postauto.widgets

@@ -24,10 +24,10 @@ final class AppModel {
     var dismissedNotices: [String: Kotlinx_datetimeLocalDateTime] = [:]
     var reminders: Set<String> = []
     var dataStatus: TimetableStoreStatus = TimetableStoreStatusMissing.shared
-    var dataProgress: TimetableStoreProgress? = nil
+    var dataProgress: TimetableStore.Progress? = nil
     var dataError: String? = nil
     var theme: ThemeMode = .system
-    var stopNames: StopNames = .auto
+    var stopNames: StopNames = .auto_
     var reminderLead: Int = 5
     var disruptionAlerts: Bool = false
 
@@ -35,9 +35,9 @@ final class AppModel {
 
     init() {
         // Current values right away; the watchers (main thread) keep them up to date.
-        state = vm.state.value as! UiState
-        screen = vm.screen.value as! Screen
-        now = vm.now.value as! Kotlinx_datetimeLocalDateTime
+        state = vm.state.value_ as! UiState
+        screen = vm.screen.value_ as! Screen
+        now = vm.now.value_ as! Kotlinx_datetimeLocalDateTime
         watchers = [
             vm.watchState { [weak self] v in self?.onMain { $0.state = v } },
             vm.watchScreen { [weak self] v in self?.onMain { $0.screen = v } },

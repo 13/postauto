@@ -55,16 +55,20 @@ $body
         assertEquals("%1\$lld transfers", c.at("strings", "transfers", "localizations", "en", "variations", "plural", "other", "stringUnit", "value"))
     }
 
-    @Test fun untranslatableOnlyInSource() {
-        val c = catalog("en" to """<string name="app_name" translatable="false">postauto</string>""", "de" to "")
+    /** iOS shows the key ("app_name") when the phone's language lacks it, so every language gets the source text. */
+    @Test fun untranslatableInEveryLanguage() {
+        val c = catalog(
+            "en" to """<string name="app_name" translatable="false">postauto</string>""",
+            "de" to """<string name="app_name">ignored</string>""",
+        )
         assertEquals(false, c.at("strings", "app_name", "shouldTranslate"))
         assertEquals("postauto", c.value("app_name", "en"))
-        assertNull(c.at("strings", "app_name", "localizations", "de"))
+        assertEquals("postauto", c.value("app_name", "de"))
     }
 
-    @Test fun missingTranslationIsLeftOut() {
+    @Test fun missingTranslationFallsBackToSource() {
         val c = catalog("en" to """<string name="a">A</string>""", "de" to "")
-        assertNull(c.at("strings", "a", "localizations", "de"))
+        assertEquals("A", c.value("a", "de"))
         assertFalse((c.at("strings", "a") as Map<*, *>).containsKey("shouldTranslate"))
     }
 
