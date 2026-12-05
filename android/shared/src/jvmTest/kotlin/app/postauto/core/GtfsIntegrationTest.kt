@@ -24,7 +24,7 @@ class GtfsIntegrationTest {
         val db = File.createTempFile("sta", ".sqlite").apply { deleteOnExit() }
         val sql = openSql(db.path)
         val t0 = System.nanoTime()
-        // Peak heap while importing (sampled), and when the shapes phase (progress 0.5 to 0.85) starts and ends.
+        // Peak heap while importing (sampled), and when reading stop_times and shapes starts and ends.
         val rt = Runtime.getRuntime()
         System.gc()
         val base = rt.totalMemory() - rt.freeMemory()
@@ -36,16 +36,19 @@ class GtfsIntegrationTest {
                 Thread.sleep(5)
             }
         }.apply { isDaemon = true; start() }
-        var shapesFrom = 0L
-        var shapesTo = 0L
-        GtfsImporter(sql) { p ->
-            if (p >= 0.5f && shapesFrom == 0L) shapesFrom = System.nanoTime()
-            if (p >= 0.86f && shapesTo == 0L) shapesTo = System.nanoTime()
-        }.import(ZipArchive.open(FileSystem.SYSTEM, path.toPath()), "test", "now")
+        var readFrom = 0L
+        var readTo = 0L
+        // stop_times and shapes are read at the same time (progress 0.08 to 0.85), then the rest is written and indexed.
+        kotlinx.coroutines.runBlocking {
+            GtfsImporter(sql) { p ->
+                if (p >= 0.08f && readFrom == 0L) readFrom = System.nanoTime()
+                if (p >= 0.85f && readTo == 0L) readTo = System.nanoTime()
+            }.import(ZipArchive.open(FileSystem.SYSTEM, path.toPath()), "test", "now")
+        }
         running.set(false)
         sampler.join()
         val peak = peakHeap.get()
-        println("import: ${(System.nanoTime() - t0) / 1_000_000} ms (shapes ${(shapesTo - shapesFrom) / 1_000_000} ms), db ${db.length() / 1_000_000} MB")
+        println("import: ${(System.nanoTime() - t0) / 1_000_000} ms (stop_times and shapes ${(readTo - readFrom) / 1_000_000} ms), db ${db.length() / 1_000_000} MB")
         println("heap: ${base / 1_000_000} MB before, peak ${peak / 1_000_000} MB (max ${rt.maxMemory() / 1_000_000} MB)")
         val shapeBytes = sql.query("SELECT count(*), sum(length(pts)) FROM shape") { it.long(0) to it.long(1) }.single()
         val withShape = sql.query("SELECT count(*) FROM trip WHERE shape IS NOT NULL") { it.long(0) }.single()

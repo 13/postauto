@@ -212,9 +212,13 @@ class ShapeCollector(private val wanted: Set<String>, private val toleranceMeter
     private var seq = IntArray(4096)
     private var n = 0
 
+    /** The id of the rows being read (wanted or not), as bytes: compared without making a String per row. */
+    private var lastId = ByteArray(64)
+    private var lastIdLen = -1
+
     /** Reads all of [input] (shapes.txt, with its header); [onRows] gets the number of rows read every 50,000 rows. */
     fun read(input: BufferedSource, onRows: (Long) -> Unit = {}) {
-        val header = parseCsvLine(input.readLineCapped()?.removePrefix("﻿") ?: return).map { it.trim() }
+        val header = parseCsvLine(input.readLineCapped()?.removePrefix("\uFEFF") ?: return).map { it.trim() }
         val cId = header.indexOf("shape_id")
         val cLat = header.indexOf("shape_pt_lat")
         val cLon = header.indexOf("shape_pt_lon")
@@ -225,18 +229,22 @@ class ShapeCollector(private val wanted: Set<String>, private val toleranceMeter
         val end = IntArray(cols + 1)
         var rows = 0L
         val fallback = ArrayList<String>()
-        while (true) {
-            val line = input.readLineCapped() ?: break
-            if (line.isEmpty()) continue
+        val lines = ByteLines(input)
+        while (lines.next()) {
+            val b = lines.bytes
+            if (lines.start == lines.end) continue
             if (++rows % 50_000 == 0L) onRows(rows)
-            if (!split(line, start, end, cols)) {
-                // Quotes inside a field: the general parser, then the same steps.
-                val f = parseCsvLine(line, fallback)
-                row(f.at(cId), f.at(cLat), 0, f.at(cLat).length, f.at(cLon), 0, f.at(cLon).length, f.at(cSeq), 0, f.at(cSeq).length)
+            if (!split(b, lines.start, lines.end, start, end, cols)) {
+                // Quotes inside a field: the general parser, then the same steps on its fields.
+                val f = parseCsvLine(b.decodeToString(lines.start, lines.end), fallback)
+                val parts = listOf(f.at(cId), f.at(cLat), f.at(cLon), f.at(cSeq)).map { it.encodeToByteArray() }
+                val joined = ByteArray(parts.sumOf { it.size })
+                val at = IntArray(5)
+                parts.forEachIndexed { i, p -> p.copyInto(joined, at[i]); at[i + 1] = at[i] + p.size }
+                row(joined, at[0], at[1], at[1], at[2], at[2], at[3], at[3], at[4])
                 continue
             }
-            val id = line.substring(start[cId], end[cId])
-            row(id, line, start[cLat], end[cLat], line, start[cLon], end[cLon], line, start[cSeq], end[cSeq])
+            row(b, start[cId], end[cId], start[cLat], end[cLat], start[cLon], end[cLon], start[cSeq], end[cSeq])
         }
         finishShape()
         // Ids whose runs never made a line on their own: put each together once, ordered by sequence.
@@ -247,26 +255,35 @@ class ShapeCollector(private val wanted: Set<String>, private val toleranceMeter
         pending.clear()
     }
 
-    private fun row(id: String, la: String, la0: Int, la1: Int, lo: String, lo0: Int, lo1: Int, sq: String, sq0: Int, sq1: Int) {
-        if (id != cur) {
+    /** One point: the shape id and its three numbers as ranges of [b]. */
+    private fun row(b: ByteArray, id0: Int, id1: Int, la0: Int, la1: Int, lo0: Int, lo1: Int, sq0: Int, sq1: Int) {
+        val len = id1 - id0
+        if (len != lastIdLen || !sameBytes(b, id0, lastId, len)) {
             finishShape()
-            cur = id.takeIf { it in wanted }
-            if (cur == null) return
+            if (lastId.size < len) lastId = ByteArray(len * 2)
+            b.copyInto(lastId, 0, id0, id1)
+            lastIdLen = len
+            cur = b.decodeToString(id0, id1).takeIf { it in wanted }
         }
         if (cur == null) return
-        val a = parseE5(la, la0, la1) ?: return
-        val b = parseE5(lo, lo0, lo1) ?: return
-        val s = parseIntOrNull(sq, sq0, sq1) ?: return
+        val a = parseE5(b, la0, la1) ?: return
+        val c = parseE5(b, lo0, lo1) ?: return
+        val s = parseIntOrNull(b, sq0, sq1) ?: return
         if (n == lat.size) {
             lat = lat.copyOf(n * 2)
             lon = lon.copyOf(n * 2)
             seq = seq.copyOf(n * 2)
         }
         lat[n] = a
-        lon[n] = b
+        lon[n] = c
         seq[n] = s
         n++
         pointsRead++
+    }
+
+    private fun sameBytes(a: ByteArray, from: Int, b: ByteArray, len: Int): Boolean {
+        for (i in 0 until len) if (a[from + i] != b[i]) return false
+        return true
     }
 
     private fun finishShape() {
@@ -348,69 +365,81 @@ class ShapeCollector(private val wanted: Set<String>, private val toleranceMeter
     }
 
     /**
-     * Splits a CSV line into [cols] fields ([start]/[end] exclusive, quotes stripped). False when a quoted field
-     * contains a quote or comma of its own (then the caller uses the general parser).
+     * Splits the line [from] until [to] of [b] into [cols] fields ([start]/[end] exclusive, quotes stripped). False when
+     * a quoted field contains a quote or comma of its own (then the caller uses the general parser).
      */
-    private fun split(line: String, start: IntArray, end: IntArray, cols: Int): Boolean {
-        var i = 0
-        val len = line.length
+    private fun split(b: ByteArray, from: Int, to: Int, start: IntArray, end: IntArray, cols: Int): Boolean {
+        var i = from
         var f = 0
         while (f < cols) {
-            if (i < len && line[i] == '"') {
-                val close = line.indexOf('"', i + 1)
-                if (close < 0) return false
+            if (i < to && b[i] == QUOTE) {
+                var close = i + 1
+                while (close < to && b[close] != QUOTE) close++
+                if (close >= to) return false
                 start[f] = i + 1
                 end[f] = close
                 i = close + 1
-                if (i < len && line[i] != ',') return false
+                if (i < to && b[i] != COMMA) return false
             } else {
                 var j = i
-                while (j < len && line[j] != ',') j++
+                while (j < to && b[j] != COMMA) j++
                 start[f] = i
                 end[f] = j
                 i = j
             }
             f++
-            if (i >= len) break
+            if (i >= to) break
             i++ // the comma
         }
         for (k in f until cols) {
-            start[k] = 0
-            end[k] = 0
+            start[k] = from
+            end[k] = from
         }
         return true
+    }
+
+    private companion object {
+        const val QUOTE = '"'.code.toByte()
+        const val COMMA = ','.code.toByte()
     }
 }
 
 /** No latitude or longitude is beyond this many degrees; anything larger is a bad value, not a point. */
 private const val MAX_COORD = 180.0
 
-/** A decimal number ("46.49747354", "-11.3") in 1e-5 units, rounded; null when it is not a finite number within ±180. */
-internal fun parseE5(s: String, from: Int, to: Int): Int? {
+/**
+ * A decimal number ("46.49747354", "-11.3") in bytes [from] until [to] of [s], in 1e-5 units, rounded; null when it is
+ * not a finite number within ±180.
+ */
+internal fun parseE5(s: ByteArray, from: Int, to: Int): Int? {
     var i = from
     var end = to
-    while (i < end && s[i] == ' ') i++
-    while (end > i && s[end - 1] == ' ') end--
+    while (i < end && s[i] == SPACE) i++
+    while (end > i && s[end - 1] == SPACE) end--
     if (i >= end) return null
     var neg = false
-    if (s[i] == '-' || s[i] == '+') {
-        neg = s[i] == '-'
+    if (s[i] == MINUS || s[i] == PLUS) {
+        neg = s[i] == MINUS
         i++
     }
     var whole = 0L
     var digits = 0
-    while (i < end && s[i] in '0'..'9') {
-        whole = whole * 10 + (s[i] - '0')
+    while (i < end) {
+        val d = s[i] - ZERO
+        if (d !in 0..9) break
+        whole = whole * 10 + d
         if (++digits > 9) return null
         i++
     }
     var frac = 0L
     var scale = 1L
-    if (i < end && s[i] == '.') {
+    if (i < end && s[i] == DOT) {
         i++
-        while (i < end && s[i] in '0'..'9') {
+        while (i < end) {
+            val d = s[i] - ZERO
+            if (d !in 0..9) break
             if (scale < 10_000_000_000L) {
-                frac = frac * 10 + (s[i] - '0')
+                frac = frac * 10 + d
                 scale *= 10
             }
             i++
@@ -418,24 +447,30 @@ internal fun parseE5(s: String, from: Int, to: Int): Int? {
     }
     // Not a plain decimal ("1e-3", "NaN", "Infinity"): the general parser, but only finite coordinates count.
     if (i != end) {
-        val d = s.substring(from, to).trim().toDoubleOrNull() ?: return null
+        val d = s.decodeToString(from, to).trim().toDoubleOrNull() ?: return null
         return if (d.isFinite() && abs(d) <= MAX_COORD) (d * ShapeCodec.SCALE).roundToInt() else null
     }
     val v = whole * 100_000 + (frac * 100_000 * 2 + scale) / (2 * scale)
     return if (v <= MAX_COORD * ShapeCodec.SCALE) (if (neg) -v else v).toInt() else null
 }
 
-private fun parseIntOrNull(s: String, from: Int, to: Int): Int? {
+private fun parseIntOrNull(s: ByteArray, from: Int, to: Int): Int? {
     var i = from
     var end = to
-    while (i < end && s[i] == ' ') i++
-    while (end > i && s[end - 1] == ' ') end--
+    while (i < end && s[i] == SPACE) i++
+    while (end > i && s[end - 1] == SPACE) end--
     if (i >= end || end - i > 9) return null
     var v = 0
     while (i < end) {
-        val c = s[i++]
-        if (c !in '0'..'9') return null
-        v = v * 10 + (c - '0')
+        val d = s[i++] - ZERO
+        if (d !in 0..9) return null
+        v = v * 10 + d
     }
     return v
 }
+
+private const val SPACE = ' '.code.toByte()
+private const val MINUS = '-'.code.toByte()
+private const val PLUS = '+'.code.toByte()
+private const val DOT = '.'.code.toByte()
+private const val ZERO = '0'.code.toByte()

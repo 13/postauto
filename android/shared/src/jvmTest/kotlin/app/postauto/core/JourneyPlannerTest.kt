@@ -1,5 +1,6 @@
 package app.postauto.core
 
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -59,7 +60,7 @@ class JourneyPlannerTest {
             }
         }
         val sql = openSql(":memory:")
-        GtfsImporter(sql).import(ZipArchive.open(FileSystem.SYSTEM, zipFile.path.toPath()), "test", "now")
+        runBlocking { GtfsImporter(sql).import(ZipArchive.open(FileSystem.SYSTEM, zipFile.path.toPath()), "test", "now") }
         return OfflineTimetable(sql)
     }
 

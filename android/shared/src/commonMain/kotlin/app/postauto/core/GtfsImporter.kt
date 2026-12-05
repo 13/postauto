@@ -1,6 +1,11 @@
 package app.postauto.core
 
 import androidx.sqlite.SQLiteException
+import kotlinx.atomicfu.locks.reentrantLock
+import kotlinx.atomicfu.locks.withLock
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import okio.Buffer
 import okio.BufferedSource
 import okio.ForwardingSource
@@ -59,8 +64,11 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
 
     private class StationAcc(val id: Int, var name: String, var lat: Double, var lon: Double, var n: Int)
 
-    /** Throws [FeedRejected] for any problem with the feed's content; other exceptions are local failures. */
-    fun import(zip: ZipArchive, sourceUrl: String, importedAt: String) {
+    /**
+     * Throws [FeedRejected] for any problem with the feed's content; other exceptions are local failures. Blocking work
+     * (call on an I/O dispatcher); shapes.txt is read on [IO] meanwhile.
+     */
+    suspend fun import(zip: ZipArchive, sourceUrl: String, importedAt: String) {
         var file = ""
         try {
             importInto(zip, sourceUrl, importedAt) { file = it }
@@ -72,7 +80,7 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
         }
     }
 
-    private fun importInto(zip: ZipArchive, sourceUrl: String, importedAt: String, inFile: (String) -> Unit) {
+    private suspend fun importInto(zip: ZipArchive, sourceUrl: String, importedAt: String, inFile: (String) -> Unit) = coroutineScope {
         fun open(name: String): BufferedSource? = zip.read(name).also { inFile(name) }
 
         for ((file, columns) in REQUIRED) {
@@ -188,13 +196,35 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
         val lastSeq = IntArray(trips.size + 1) { -1 }
         val lastStation = IntArray(trips.size + 1)
 
+        // stop_times.txt (SQLite inserts) and shapes.txt (inflating and simplifying 600 MB of points) are the bulk and
+        // independent: the shapes are read on another thread meanwhile, so the import takes the longer of the two, not
+        // their sum. Progress is the share of both files read so far.
+        val stTotal = (zip.size("stop_times.txt") ?: error("GTFS without stop_times.txt")).coerceAtLeast(1)
+        val shapesSize = zip.size("shapes.txt")
+        val reader = SharedProgress(stTotal + (shapesSize ?: 0)) { progress(0.08f + 0.77f * it) }
+        val shapesJob = async(IO) {
+            val shapes = ShapeCollector(tripShape.filter { it.isNotEmpty() }.toSet())
+            if (shapesSize != null) {
+                val counting = CountingSource(zip.read("shapes.txt")!!)
+                var counted = 0L
+                counting.buffer().use { input ->
+                    shapes.read(input) {
+                        ensureActive()
+                        reader.add(counting.count - counted)
+                        counted = counting.count
+                    }
+                }
+            }
+            shapes
+        }
+
         // ---- stop_times (the bulk)
         var stRows = 0L
         inFile("stop_times.txt")
         sql.transaction {
             sql.prepare("INSERT INTO st VALUES(?,?,?,?,?,?)").use { ins ->
-                val total = (zip.size("stop_times.txt") ?: error("GTFS without stop_times.txt")).coerceAtLeast(1)
                 val counting = CountingSource(zip.read("stop_times.txt")!!)
+                var counted = 0L
                 counting.buffer().use { input ->
                     val r = CsvReader(input)
                     val cTrip = r.col("trip_id")
@@ -220,22 +250,20 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
                             lastStation[trip] = station
                         }
                         stRows++
-                        if (++n % 20000 == 0) progress(0.08f + 0.42f * counting.count / total)
+                        if (++n % 20000 == 0) {
+                            ensureActive() // the shapes failed: stop here too
+                            reader.add(counting.count - counted)
+                            counted = counting.count
+                        }
                     }
                 }
             }
+        }
+        inFile("shapes.txt")
+        val shapes = shapesJob.await()
+        progress(0.85f)
 
-            // ---- shapes (optional): read as they stream by, one shape in memory at a time
-            progress(0.5f)
-            val shapes = ShapeCollector(tripShape.filter { it.isNotEmpty() }.toSet())
-            val shapesSize = zip.size("shapes.txt")
-            if (shapesSize != null) {
-                inFile("shapes.txt")
-                val counting = CountingSource(zip.read("shapes.txt")!!)
-                counting.buffer().use { input ->
-                    shapes.read(input) { progress(0.5f + 0.35f * counting.count / shapesSize.coerceAtLeast(1)) }
-                }
-            }
+        sql.transaction {
             // Only geometries some trip uses, numbered from 1.
             val shapeIds = HashMap<Int, Int>()
             sql.prepare("INSERT INTO shape VALUES(?,?)").use { ins ->
@@ -287,6 +315,17 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
         }
         sql.execute("ANALYZE")
         progress(1f)
+    }
+}
+
+/** Sums bytes read by several threads into one rising fraction of [total]. */
+private class SharedProgress(private val total: Long, private val report: (Float) -> Unit) {
+    private val lock = reentrantLock()
+    private var done = 0L
+
+    fun add(bytes: Long) = lock.withLock {
+        done += bytes
+        report((done.toFloat() / total.coerceAtLeast(1)).coerceAtMost(1f))
     }
 }
 

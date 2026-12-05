@@ -13,6 +13,65 @@ fun BufferedSource.readLineCapped(): String? {
     return readUtf8() // final line without a newline
 }
 
+/**
+ * The lines of [source] as byte ranges ([start] until [end] of [bytes], a reused buffer) without their terminator (`\n`
+ * or `\r\n`): no String per line, for files with millions of rows. A line longer than [MAX_LINE] is an error, as in
+ * [readLineCapped].
+ */
+class ByteLines(private val source: BufferedSource) {
+    /** Room for a whole line after the unread rest is moved to the front: the rest is at most [MAX_LINE] bytes. */
+    val bytes = ByteArray(2 * MAX_LINE.toInt() + 2)
+    var start = 0
+        private set
+    var end = 0
+        private set
+    private var pos = 0 // first byte not yet returned
+    private var limit = 0 // end of the bytes read so far
+    private var eof = false
+
+    /** Moves to the next line; false at the end. */
+    fun next(): Boolean {
+        var scan = pos
+        while (true) {
+            val b = bytes
+            var i = scan
+            while (i < limit && b[i] != NL) i++
+            if (i < limit) {
+                if (i - pos > MAX_LINE) throw IOException("line longer than $MAX_LINE bytes")
+                line(pos, i)
+                pos = i + 1
+                return true
+            }
+            if (eof) {
+                if (pos >= limit) return false
+                if (limit - pos > MAX_LINE) throw IOException("line longer than $MAX_LINE bytes")
+                line(pos, limit) // the last line, without a newline
+                pos = limit
+                return true
+            }
+            if (limit - pos > MAX_LINE) throw IOException("line longer than $MAX_LINE bytes")
+            if (pos > 0) {
+                b.copyInto(b, 0, pos, limit)
+                limit -= pos
+                pos = 0
+            }
+            scan = limit
+            val r = source.read(b, limit, b.size - limit)
+            if (r < 0) eof = true else limit += r
+        }
+    }
+
+    private fun line(from: Int, to: Int) {
+        start = from
+        end = if (to > from && bytes[to - 1] == CR) to - 1 else to
+    }
+
+    private companion object {
+        const val NL = '\n'.code.toByte()
+        const val CR = '\r'.code.toByte()
+    }
+}
+
 /** Parses one CSV line (RFC 4180 quoting, no embedded newlines — fine for GTFS). */
 fun parseCsvLine(line: String, out: ArrayList<String> = ArrayList()): ArrayList<String> {
     out.clear()

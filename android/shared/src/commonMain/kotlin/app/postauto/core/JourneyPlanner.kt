@@ -23,6 +23,8 @@ internal class JourneyPlanner(
     private val nameOf: (Int) -> String,
     /** SQL for the `trip t` column with the packed [TripAccess] ("NULL" in databases without it). */
     private val accessColumn: String = "NULL",
+    /** Earliest and latest departure in the timetable (GTFS seconds of a service day); see [load]. */
+    private val depBounds: () -> IntRange = { Int.MIN_VALUE..Int.MAX_VALUE },
 ) {
     // ------------------------------------------------------------------ walking between nearby stops
 
@@ -166,25 +168,43 @@ internal class JourneyPlanner(
             val svc = calendar.active(d)
             if (svc.isEmpty()) continue
             val off = (gtfsBaseEpochSecond(d) - base).toInt()
+            val depFrom = lo - off - 3600
+            val depUntil = hi - off
+            // The day before has rows here only with night buses running this late, the day after only when the
+            // window passes midnight: a day whose range misses every departure is not read at all.
+            val bounds = depBounds()
+            if (bounds.isEmpty() || depUntil < bounds.first || depFrom > bounds.last) continue
             // GtfsImporter stores `dep ?: arr` (GtfsImporter.kt, `ins.exec(trip, seq, station, arr ?: dep, dep ?: arr, ...)`),
-            // so st.dep is NULL only when both times are; a plain `st.dep BETWEEN` loses nothing. It is no faster for
-            // an index: none leads with dep (st(station, dep) needs a station), so this is a filter on scanned rows.
-            // The planner's speed-up comes from the primitive sort of hops below, not from this query.
+            // so st.dep is NULL only when both times are; a plain `st.dep BETWEEN` loses nothing. The query plan is
+            // chosen here (CROSS JOIN keeps the left table the outer loop), by how many rows the range holds:
+            // - the query's own day, most of its service: trip by trip, only the day's running trips (about a
+            //   quarter of all), each through st(trip, seq), already in order. Driven by `st` as SQLite would plan
+            //   it, every row of the table is visited and its trip looked up: 3× slower (real feed, 2026-12).
+            // - the day before or after: only the tail of its service day (night buses, the first early trips), few
+            //   rows: each station's range through st(station, dep), then sorted. Trip by trip costs ~13 ms even
+            //   when nothing is in range; this ~2 ms.
             // Rows of one trip inside a time range are contiguous (times only increase along a trip), so pairs of
             // consecutive returned rows are real hops even where the window cuts a trip.
+            val services = svc.joinToString(",")
+            val query = if (d == day) {
+                """SELECT st.trip, st.seq, st.station, st.arr, st.dep, st.flags
+                   FROM trip t CROSS JOIN st ON st.trip = t.id
+                   WHERE t.service IN ($services) AND st.dep BETWEEN $depFrom AND $depUntil
+                   ORDER BY t.id, st.seq"""
+            } else {
+                """SELECT st.trip, st.seq, st.station, st.arr, st.dep, st.flags
+                   FROM station s CROSS JOIN st ON st.station = s.id AND st.dep BETWEEN $depFrom AND $depUntil
+                   JOIN trip t ON t.id = st.trip
+                   WHERE t.service IN ($services)
+                   ORDER BY st.trip, st.seq"""
+            }
             var prevTrip = -1
             var prevStation = 0
             var prevTime = 0
             var prevSeq = 0
             var prevNoPickup = false
             var inst = -1
-            sql.query(
-                """SELECT st.trip, st.seq, st.station, st.arr, st.dep, st.flags
-                   FROM st JOIN trip t ON t.id = st.trip
-                   WHERE t.service IN (${svc.joinToString(",")})
-                     AND st.dep BETWEEN ${lo - off - 3600} AND ${hi - off}
-                   ORDER BY st.trip, st.seq""",
-            ) { r ->
+            sql.query(query) { r ->
                 val tr = r.int(0)
                 val seq = r.int(1)
                 val station = r.int(2)

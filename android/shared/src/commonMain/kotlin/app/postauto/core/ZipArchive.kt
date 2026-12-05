@@ -65,7 +65,7 @@ class ZipArchive private constructor(private val handle: FileHandle, private val
     private class CheckedSource(source: Source, val name: String, val expectedCrc: Long, val expectedSize: Long) : ForwardingSource(source) {
         private val tmp = Buffer()
         private val scratch = ByteArray(8192)
-        private var crc = Crc32.INIT
+        private val crc = crc32()
         private var size = 0L
         private var done = false
 
@@ -75,37 +75,20 @@ class ZipArchive private constructor(private val handle: FileHandle, private val
                 if (!done) {
                     done = true
                     if (size != expectedSize) throw IOException("size mismatch: $name")
-                    if (Crc32.finish(crc) != expectedCrc) throw IOException("crc mismatch: $name")
+                    if (crc.value != expectedCrc) throw IOException("crc mismatch: $name")
                 }
                 return -1
             }
             while (true) {
                 val k = tmp.read(scratch)
                 if (k <= 0) break
-                crc = Crc32.update(crc, scratch, k)
+                crc.update(scratch, k)
                 sink.write(scratch, 0, k)
             }
             size += n
             if (size > expectedSize) throw IOException("size mismatch: $name")
             return n
         }
-    }
-
-    private object Crc32 {
-        const val INIT = -1
-        private val table = IntArray(256) { n ->
-            var c = n
-            repeat(8) { c = if (c and 1 != 0) (c ushr 1) xor 0xEDB88320.toInt() else c ushr 1 }
-            c
-        }
-
-        fun update(crc: Int, b: ByteArray, len: Int): Int {
-            var c = crc
-            for (i in 0 until len) c = table[(c xor b[i].toInt()) and 0xff] xor (c ushr 8)
-            return c
-        }
-
-        fun finish(crc: Int): Long = crc.inv().toLong() and 0xffffffffL
     }
 
     companion object {

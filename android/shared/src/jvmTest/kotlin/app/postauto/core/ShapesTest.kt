@@ -1,5 +1,6 @@
 package app.postauto.core
 
+import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.LocalDate
 import okio.Buffer
 import okio.FileSystem
@@ -30,13 +31,13 @@ class ShapesTest {
     }
 
     @Test fun parseDecimalToE5() {
-        assertEquals(4649747, parseE5("46.49747354", 0, 11))
-        assertEquals(4649748, parseE5("46.497475", 0, 9))
-        assertEquals(-1135958, parseE5("-11.35957903", 0, 12))
-        assertEquals(1100000, parseE5(" 11 ", 0, 4))
-        assertEquals(1234, parseE5("1.234e-2", 0, 8))
-        assertNull(parseE5("", 0, 0))
-        assertNull(parseE5("x", 0, 1))
+        assertEquals(4649747, parseE5("46.49747354".encodeToByteArray(), 0, 11))
+        assertEquals(4649748, parseE5("46.497475".encodeToByteArray(), 0, 9))
+        assertEquals(-1135958, parseE5("-11.35957903".encodeToByteArray(), 0, 12))
+        assertEquals(1100000, parseE5(" 11 ".encodeToByteArray(), 0, 4))
+        assertEquals(1234, parseE5("1.234e-2".encodeToByteArray(), 0, 8))
+        assertNull(parseE5("".encodeToByteArray(), 0, 0))
+        assertNull(parseE5("x".encodeToByteArray(), 0, 1))
     }
 
     @Test fun simplifyDropsPointsOnAStraightLine() {
@@ -159,7 +160,7 @@ class ShapesTest {
             }
         }
         val sql = openSql(":memory:")
-        GtfsImporter(sql).import(ZipArchive.open(FileSystem.SYSTEM, zipFile.path.toPath()), "test", "now")
+        runBlocking { GtfsImporter(sql).import(ZipArchive.open(FileSystem.SYSTEM, zipFile.path.toPath()), "test", "now") }
         OfflineTimetable(sql).use { tt ->
             assertTrue(tt.hasShapes)
             val day = LocalDate(2026, 12, 7)

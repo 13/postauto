@@ -109,11 +109,19 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
         validFrom != null && validTo != null && !date.isBefore(validFrom) && !date.isAfter(validTo)
 
     /**
-     * The latest departure of any trip, in GTFS seconds after its service day's midnight (≥ 86 400 for night buses).
-     * Read lazily, once: the importer keeps no such value and `st` has no index on `dep`, so it is a full scan,
-     * and only a board right after the last service day needs it.
+     * The earliest and latest departure of any trip, in GTFS seconds after its service day's midnight (the latest is
+     * ≥ 86 400 with night buses); empty without any. Read lazily, once: the importer keeps no such value and `st` has
+     * no index leading with `dep`, so it takes each station's first and last from `st(station, dep)` (a few ms; a
+     * plain `MIN(dep)` scans the whole table).
      */
-    private val maxGtfsSeconds: Int by lazy { sql.query("SELECT MAX(dep) FROM st") { it.intOrNull(0) }.singleOrNull() ?: 0 }
+    private val depBounds: IntRange by lazy {
+        sql.query(
+            """SELECT MIN((SELECT MIN(dep) FROM st WHERE station = s.id)), MAX((SELECT MAX(dep) FROM st WHERE station = s.id))
+               FROM station s""",
+        ) { r -> if (r.isNull(0) || r.isNull(1)) IntRange.EMPTY else r.int(0)..r.int(1) }.singleOrNull() ?: IntRange.EMPTY
+    }
+
+    private val maxGtfsSeconds: Int get() = depBounds.takeUnless { it.isEmpty() }?.last ?: 0
 
     /**
      * Whether the timetable has data at [t]. Besides the days in range, this includes the small hours after the last
@@ -170,7 +178,7 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
     }
 
     private val planner by lazy {
-        JourneyPlanner(sql, calendar, stationGids.size, { stationGids.getOrElse(it) { "" } }, ::nameOf, accessColumn)
+        JourneyPlanner(sql, calendar, stationGids.size, { stationGids.getOrElse(it) { "" } }, ::nameOf, accessColumn, { depBounds })
     }
 
     /**

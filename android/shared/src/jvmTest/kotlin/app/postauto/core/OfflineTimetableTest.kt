@@ -1,5 +1,6 @@
 package app.postauto.core
 
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -35,7 +36,7 @@ class OfflineTimetableTest {
 
     private fun load(): OfflineTimetable {
         val sql = openSql(":memory:")
-        GtfsImporter(sql).import(ZipArchive.open(FileSystem.SYSTEM, zipFile.path.toPath()), "test", "now")
+        runBlocking { GtfsImporter(sql).import(ZipArchive.open(FileSystem.SYSTEM, zipFile.path.toPath()), "test", "now") }
         return OfflineTimetable(sql)
     }
 
@@ -220,7 +221,7 @@ class OfflineTimetableTest {
     @Test fun oldDatabaseWithoutIds() {
         feed(base)
         val sql = openSql(":memory:")
-        GtfsImporter(sql).import(ZipArchive.open(FileSystem.SYSTEM, zipFile.path.toPath()), "test", "now")
+        runBlocking { GtfsImporter(sql).import(ZipArchive.open(FileSystem.SYSTEM, zipFile.path.toPath()), "test", "now") }
         sql.execute("DELETE FROM meta WHERE key='rt_ids'")
         OfflineTimetable(sql).use { tt ->
             val ref = refOf(tt)
@@ -233,7 +234,7 @@ class OfflineTimetableTest {
 
     private fun stationCoords(): Pair<Double, Double> {
         val sql = openSql(":memory:")
-        GtfsImporter(sql).import(ZipArchive.open(FileSystem.SYSTEM, zipFile.path.toPath()), "test", "now")
+        runBlocking { GtfsImporter(sql).import(ZipArchive.open(FileSystem.SYSTEM, zipFile.path.toPath()), "test", "now") }
         return sql.query("SELECT lat, lon FROM station WHERE gid = 'it:1:10'") { it.double(0) to it.double(1) }.single()
     }
 
@@ -281,7 +282,7 @@ class OfflineTimetableTest {
     @Test fun importerStoresTripAccess() {
         feed(withAccess)
         val sql = openSql(":memory:")
-        GtfsImporter(sql).import(ZipArchive.open(FileSystem.SYSTEM, zipFile.path.toPath()), "test", "now")
+        runBlocking { GtfsImporter(sql).import(ZipArchive.open(FileSystem.SYSTEM, zipFile.path.toPath()), "test", "now") }
         val stored = sql.query("SELECT gid, access FROM trip ORDER BY gid") { it.str(0) to it.int(1) }
         assertEquals(listOf("night" to (0 or (2 shl 2)), "t1" to (1 or (1 shl 2)), "t2" to 2), stored)
         sql.close()
@@ -321,7 +322,7 @@ class OfflineTimetableTest {
     @Test fun oldDatabaseWithoutAccessColumn() {
         feed(withAccess)
         val sql = openSql(":memory:")
-        GtfsImporter(sql).import(ZipArchive.open(FileSystem.SYSTEM, zipFile.path.toPath()), "test", "now")
+        runBlocking { GtfsImporter(sql).import(ZipArchive.open(FileSystem.SYSTEM, zipFile.path.toPath()), "test", "now") }
         sql.execute("ALTER TABLE trip DROP COLUMN access")
         OfflineTimetable(sql).use { tt ->
             assertFalse(tt.hasTripAccess)
