@@ -307,4 +307,7 @@
     <string name="offline_map_error_retrying">%1$s Neuer Versuch…</string>
     <string name="offline_map_channel">Download der Offline-Karte</string>
     <string name="offline_map_notification">Offline-Karte wird geladen…</string>
+    <!-- Estimated bus position (no GPS: placed by its live times) -->
+    <string name="estimated_position">geschätzte Position</string>
+    <string name="estimated_position_body">Kein GPS: nach den Echtzeit-Zeiten platziert</string>
 </resources>

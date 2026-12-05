@@ -76,6 +76,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.postauto.R
 import app.postauto.core.MAP_STYLE_URL
+import app.postauto.core.PLAIN_MAP_STYLE
 import app.postauto.map.OfflineMaps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -101,7 +102,8 @@ import org.maplibre.geojson.Point
 /**
  * OpenFreeMap's vector style ([MAP_STYLE_URL]): no key; its sources carry the OpenStreetMap attribution MapLibre
  * shows. Without network and with the offline map installed, the same style pinned to the downloaded tiles
- * ([OfflineMaps.offlineStyle]).
+ * ([OfflineMaps.offlineStyle]); without network and without it, or when the style fails to load, a plain background
+ * ([PLAIN_MAP_STYLE]) so the ride still shows.
  */
 private const val STYLE_URL = MAP_STYLE_URL
 
@@ -249,6 +251,8 @@ private data class Marker(
     val opacity: Float,
     val label: String?,
     val selected: Boolean,
+    /** Placed by live times, no GPS: drawn hollow. */
+    val hollow: Boolean = false,
 )
 
 /** Markers glide to their new place over this long (a jump farther than [JUMP_METERS] is not animated). */
@@ -304,6 +308,7 @@ private fun RideMapView(
     }
     LaunchedEffect(mapView) {
         val offlineStyle = withContext(Dispatchers.IO) { OfflineMaps.offlineStyle(context) }
+        val online = OfflineMaps.isOnline(context)
         mapView.getMapAsync { m ->
             m.uiSettings.isRotateGesturesEnabled = false
             m.uiSettings.isTiltGesturesEnabled = false
@@ -327,11 +332,26 @@ private fun RideMapView(
                 tap(chooseHit(hits, r))
                 true
             }
-            val builder = offlineStyle?.let { Style.Builder().fromJson(it) } ?: Style.Builder().fromUri(STYLE_URL)
-            m.setStyle(builder) { s ->
-                addLayers(s)
+            val builder = when {
+                offlineStyle != null -> Style.Builder().fromJson(offlineStyle)
+                !online -> Style.Builder().fromJson(PLAIN_MAP_STYLE)
+                else -> Style.Builder().fromUri(STYLE_URL)
+            }
+            // The plain style has no fonts: its layers go without text (a label waiting for a font that cannot load
+            // would hold back the stops drawn with it).
+            var plain = offlineStyle == null && !online
+            val loaded = Style.OnStyleLoaded { s ->
+                addLayers(s, text = !plain)
                 style = s
             }
+            // The style did not load (server down, network gone meanwhile): the plain one, once.
+            mapView.addOnDidFailLoadingMapListener {
+                if (!plain) {
+                    plain = true
+                    m.setStyle(Style.Builder().fromJson(PLAIN_MAP_STYLE), loaded)
+                }
+            }
+            m.setStyle(builder, loaded)
             // First view: the whole ride, before the style has even loaded.
             mapView.doOnLayout {
                 val b = map.bounds
@@ -353,12 +373,18 @@ private fun RideMapView(
     val ownLabel = stringResource(R.string.map_your_bus)
     val ownOther = stringResource(R.string.map_your_vehicle)
     val estimated = stringResource(R.string.map_estimated)
+    val estimatedPosition = stringResource(R.string.estimated_position)
     val markers = map.vehicles.map { v ->
         Marker(
             v.key, v.point, v.mode, v.line, v.colorArgb, own = true, v.bearing,
             opacity = if (v.stale) 0.5f else 1f,
-            label = (if (v.mode == Mode.BUS) ownLabel else ownOther) + if (v.estimated) " · $estimated" else "",
+            label = (if (v.mode == Mode.BUS) ownLabel else ownOther) + when {
+                v.fromTimes -> " · $estimatedPosition"
+                v.estimated -> " · $estimated"
+                else -> ""
+            },
             selected = v.key == selected,
+            hollow = v.fromTimes,
         )
     } + others.map { v ->
         Marker(
@@ -368,15 +394,15 @@ private fun RideMapView(
                 v.stale -> 0.35f
                 else -> 0.8f
             },
-            label = null, selected = v.key == selected,
+            label = null, selected = v.key == selected, hollow = v.fromTimes,
         )
     }
     LaunchedEffect(style, markers) {
         val s = style ?: return@LaunchedEffect
         for (mk in markers) {
-            val name = badgeName(mk.mode, mk.line, mk.argb, mk.own)
+            val name = badgeName(mk.mode, mk.line, mk.argb, mk.own, mk.hollow)
             if (name !in badges || s.getImage(name) == null) {
-                val b = drawBadge(density, mk.mode, mk.line, mk.argb, mk.own)
+                val b = drawBadge(density, mk.mode, mk.line, mk.argb, mk.own, mk.hollow)
                 s.addImage(name, b.bitmap)
                 badges[name] = b.size
             }
@@ -435,7 +461,8 @@ private fun hex(argb: Long) = String.format(java.util.Locale.ROOT, "#%06X", argb
 
 private val color: Expression get() = Expression.toColor(Expression.get(COLOR))
 
-private fun addLayers(s: Style) {
+/** The ride's layers on [s]; [text]: with stop names and the own vehicle's label (the style has fonts). */
+private fun addLayers(s: Style, text: Boolean = true) {
     s.addSource(GeoJsonSource(LINES))
     s.addSource(GeoJsonSource(STOPS))
     s.addLayer(
@@ -476,7 +503,7 @@ private fun addLayers(s: Style) {
             PropertyFactory.circleStrokeWidth(3f),
         ),
     )
-    s.addLayer(
+    if (text) s.addLayer(
         SymbolLayer("$STOPS-names", STOPS).withFilter(end).withProperties(
             PropertyFactory.textField(Expression.get(NAME)),
             PropertyFactory.textFont(arrayOf("Noto Sans Regular")),
@@ -492,11 +519,11 @@ private fun addLayers(s: Style) {
     // of the heading just outside them, the rider's own above the others.
     s.addSource(GeoJsonSource(OTHERS))
     s.addSource(GeoJsonSource(VEHICLES))
-    addMarkerLayers(s, OTHERS)
-    addMarkerLayers(s, VEHICLES)
+    addMarkerLayers(s, OTHERS, text)
+    addMarkerLayers(s, VEHICLES, text)
 }
 
-private fun addMarkerLayers(s: Style, source: String) {
+private fun addMarkerLayers(s: Style, source: String, text: Boolean) {
     s.addLayer(
         SymbolLayer("$source-chevron", source).withFilter(Expression.has(BEARING)).withProperties(
             PropertyFactory.iconImage(Expression.get(CHEVRON)),
@@ -509,13 +536,14 @@ private fun addMarkerLayers(s: Style, source: String) {
             PropertyFactory.iconIgnorePlacement(true),
         ),
     )
-    s.addLayer(
-        SymbolLayer("$source-badge", source).withProperties(
-            PropertyFactory.iconImage(Expression.get(IMAGE)),
-            PropertyFactory.iconSize(Expression.switchCase(Expression.eq(Expression.get(SELECTED), true), Expression.literal(1.25f), Expression.literal(1f))),
-            PropertyFactory.iconOpacity(Expression.get(OPACITY)),
-            PropertyFactory.iconAllowOverlap(true),
-            PropertyFactory.iconIgnorePlacement(true),
+    val badge = SymbolLayer("$source-badge", source).withProperties(
+        PropertyFactory.iconImage(Expression.get(IMAGE)),
+        PropertyFactory.iconSize(Expression.switchCase(Expression.eq(Expression.get(SELECTED), true), Expression.literal(1.25f), Expression.literal(1f))),
+        PropertyFactory.iconOpacity(Expression.get(OPACITY)),
+        PropertyFactory.iconAllowOverlap(true),
+        PropertyFactory.iconIgnorePlacement(true),
+    )
+    if (text) badge.setProperties(
             PropertyFactory.textField(Expression.coalesce(Expression.get(LABEL), Expression.literal(""))),
             PropertyFactory.textFont(arrayOf("Noto Sans Bold")),
             PropertyFactory.textSize(12f),
@@ -525,8 +553,8 @@ private fun addMarkerLayers(s: Style, source: String) {
             PropertyFactory.textHaloWidth(1.5f),
             PropertyFactory.textAllowOverlap(true),
             PropertyFactory.textOpacity(Expression.get(OPACITY)),
-        ),
     )
+    s.addLayer(badge)
 }
 
 private fun point(p: app.postauto.presentation.GeoPoint) = Point.fromLngLat(p.lon, p.lat)
@@ -557,7 +585,7 @@ private fun markersOf(placed: List<Pair<Marker, GeoPoint>>, badges: Map<String, 
         Feature.fromGeometry(point(p)).apply {
             addStringProperty(KEY, mk.key)
             addStringProperty(TYPE, "vehicle")
-            val image = badgeName(mk.mode, mk.line, mk.argb, mk.own)
+            val image = badgeName(mk.mode, mk.line, mk.argb, mk.own, mk.hollow)
             addStringProperty(IMAGE, image)
             addStringProperty(CHEVRON, chevronName(mk.argb))
             addNumberProperty(OPACITY, mk.opacity)

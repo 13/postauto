@@ -91,6 +91,8 @@ sealed interface MapCard {
         val delayMinutes: Int?,
         val estimated: Boolean,
         val bearing: Double?,
+        /** No GPS: the place is estimated from live times; the card says so instead of the position's age. */
+        val fromTimes: Boolean = false,
     ) : MapCard {
         val stale: Boolean get() = ageSeconds > STALE_SECONDS
         val ageInMinutes: Boolean get() = ageSeconds >= 60
@@ -118,11 +120,11 @@ private fun vehicleCard(d: Details, map: RideMap, key: String): MapCard.Vehicle?
         val destination = d.departure?.destination ?: leg?.direction?.ifBlank { null }
         return MapCard.Vehicle(
             v.key, v.point, v.line, v.mode, v.colorArgb, destination, own = true, v.ageSeconds, v.towards, v.atStop,
-            delay, v.estimated, v.bearing,
+            delay, v.estimated, v.bearing, v.fromTimes,
         )
     }
     val o = map.others.firstOrNull { it.key == key } ?: return null
-    return MapCard.Vehicle(o.key, o.point, o.line, o.mode, o.colorArgb, o.destination, own = false, o.ageSeconds, o.towards, o.atStop, null, false, o.bearing)
+    return MapCard.Vehicle(o.key, o.point, o.line, o.mode, o.colorArgb, o.destination, own = false, o.ageSeconds, o.towards, o.atStop, null, false, o.bearing, o.fromTimes)
 }
 
 private fun stopCard(d: Details, map: RideMap, key: String, notices: List<Notice>): MapCard.Stop? {

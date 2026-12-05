@@ -41,6 +41,7 @@ class DriverSql(private val conn: SQLiteConnection) : Sql {
                         is Int -> st.bindLong(i + 1, a.toLong())
                         is Long -> st.bindLong(i + 1, a)
                         is Double -> st.bindDouble(i + 1, a)
+                        is ByteArray -> st.bindBlob(i + 1, a)
                         else -> st.bindText(i + 1, a.toString())
                     }
                 }
@@ -69,6 +70,7 @@ class DriverSql(private val conn: SQLiteConnection) : Sql {
         override fun long(i: Int) = st.getLong(i)
         override fun double(i: Int) = st.getDouble(i)
         override fun str(i: Int): String? = if (st.isNull(i)) null else st.getText(i)
+        override fun blob(i: Int): ByteArray? = if (st.isNull(i)) null else st.getBlob(i)
         override fun isNull(i: Int) = st.isNull(i)
     }
 }

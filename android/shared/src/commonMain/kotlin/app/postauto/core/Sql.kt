@@ -20,11 +20,12 @@ interface Row {
     fun long(i: Int): Long
     fun double(i: Int): Double
     fun str(i: Int): String?
+    fun blob(i: Int): ByteArray?
     fun isNull(i: Int): Boolean
 }
 
 interface Stmt : AutoCloseable {
-    /** Supported arg types: String, Int, Long, Double, null. */
+    /** Supported arg types: String, Int, Long, Double, ByteArray (a BLOB), null. */
     fun exec(vararg args: Any?)
 }
 

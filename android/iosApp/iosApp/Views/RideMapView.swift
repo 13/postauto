@@ -84,7 +84,7 @@ struct RideMapView: View {
                     } label: {
                         VehicleBadge(
                             mode: v.mode, line: v.line, color: Color(argb: v.colorArgb), own: false,
-                            bearing: v.bearing.map { $0.doubleValue - heading }, label: nil
+                            bearing: v.bearing.map { $0.doubleValue - heading }, label: nil, hollow: v.fromTimes
                         )
                         .scaleEffect(selectedKey == v.key ? 1.25 : 1)
                         .opacity(selectedKey == v.key ? 1 : (v.stale ? 0.35 : 0.8))
@@ -103,7 +103,9 @@ struct RideMapView: View {
                         VehicleBadge(
                             mode: v.mode, line: v.line, color: Color(argb: v.colorArgb), own: true,
                             bearing: v.bearing.map { $0.doubleValue - heading },
-                            label: L(v.mode == Mode.bus ? "map_your_bus" : "map_your_vehicle") + (v.estimated ? " · " + L("map_estimated") : "")
+                            label: L(v.mode == Mode.bus ? "map_your_bus" : "map_your_vehicle")
+                                + (v.fromTimes ? " · " + L("estimated_position") : v.estimated ? " · " + L("map_estimated") : ""),
+                            hollow: v.fromTimes
                         )
                         .scaleEffect(selectedKey == v.key ? 1.15 : 1)
                         .opacity(v.stale ? 0.5 : 1)
@@ -205,7 +207,7 @@ struct RideMapView: View {
 
     /// "1 → Maria Himmelfahrt · 20 s ago" ("1 · 20 s ago" when its trip is unknown).
     private static func otherText(_ v: MapOtherVehicle) -> String {
-        let age = L(v.ageInMinutes ? "age_minutes" : "age_seconds", v.ageValue)
+        let age = v.fromTimes ? L("estimated_position") : L(v.ageInMinutes ? "age_minutes" : "age_seconds", v.ageValue)
         let head = v.destination.map { "\(v.line) → \($0)" } ?? v.line
         return "\(head) · \(age)"
     }
@@ -225,7 +227,8 @@ struct RideMapView: View {
 
 /// A vehicle on the map: a rounded badge in the line's colour with the mode's symbol and the line number in white (so
 /// it never passes for a round stop dot), the rider's own larger with a ring and a [label] below; a chevron just
-/// outside it points along [bearing] (degrees clockwise from up on screen; nil: unknown, none).
+/// outside it points along [bearing] (degrees clockwise from up on screen; nil: unknown, none). [hollow]: the place is
+/// estimated from live times (no GPS): white with a dashed outline, symbol and number in the line's colour.
 struct VehicleBadge: View {
     let mode: Mode
     let line: String
@@ -233,6 +236,7 @@ struct VehicleBadge: View {
     let own: Bool
     let bearing: Double?
     let label: String?
+    var hollow: Bool = false
 
     var body: some View {
         let h: CGFloat = own ? 30 : 22
@@ -252,11 +256,15 @@ struct VehicleBadge: View {
                     Image(systemName: mode.symbol).font(.system(size: h * 0.5, weight: .semibold))
                     if !line.isEmpty { Text(line).font(.system(size: h * 0.55, weight: .bold)).lineLimit(1).fixedSize() }
                 }
-                .foregroundStyle(.white)
+                .foregroundStyle(hollow ? color : .white)
                 .padding(.horizontal, h * 0.28)
                 .frame(minWidth: h, minHeight: h, maxHeight: h)
-                .background(color, in: Capsule())
-                .overlay(Capsule().stroke(.white, lineWidth: own ? 2.5 : 1.5))
+                .background(hollow ? Color.white : color, in: Capsule())
+                .overlay(
+                    hollow
+                        ? Capsule().strokeBorder(color, style: StrokeStyle(lineWidth: own ? 3 : 2, dash: [4, 2.5]))
+                        : Capsule().strokeBorder(.white, lineWidth: own ? 2.5 : 1.5)
+                )
                 .padding(ring)
                 .background(own ? color.opacity(0.35) : .clear, in: Capsule())
                 .shadow(color: .black.opacity(0.3), radius: 1.5, y: 1)
@@ -426,9 +434,17 @@ private struct MapCardView: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(m > 0 ? Color.late : Color.green)
         }
-        Text(age(c.ageSeconds) + (c.estimated ? " · " + L("map_estimated") : ""))
-            .font(.caption)
-            .foregroundStyle(c.stale ? Color.late : .secondary)
+        if c.fromTimes {
+            // No GPS: where its live times put it.
+            let word = L("estimated_position")
+            Text(word.prefix(1).uppercased() + word.dropFirst() + " · " + L("estimated_position_body"))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        } else {
+            Text(age(c.ageSeconds) + (c.estimated ? " · " + L("map_estimated") : ""))
+                .font(.caption)
+                .foregroundStyle(c.stale ? Color.late : .secondary)
+        }
         HStack(spacing: 8) {
             if c.own {
                 Toggle(L("map_follow"), isOn: $following).toggleStyle(.button).buttonStyle(.bordered)

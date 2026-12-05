@@ -180,8 +180,16 @@ class TimetableStore(
     val needsTripAccess: Boolean
         get() = status.value is Status.Ready && timetable?.hasTripAccess == false
 
+    /**
+     * A timetable imported before the trips' street geometry was kept (format [GtfsImporter.SHAPES_VERSION]). It stays
+     * in use (the ride map draws straight lines offline), but counts as stale, so the next update (on Wi-Fi unless
+     * asked otherwise) downloads and re-imports it even if the feed is unchanged on the server.
+     */
+    val needsShapes: Boolean
+        get() = status.value is Status.Ready && timetable?.hasShapes == false
+
     fun isStale(maxAge: Duration = 6.days): Boolean {
-        if (needsRealtimeIds) return true
+        if (needsRealtimeIds || needsShapes) return true
         val s = status.value as? Status.Ready ?: return true
         if (s.validTo.let { it != null && it < nowLocal().date }) return true
         val last = listOfNotNull(s.importedAt, checkedAt).maxOrNull() ?: return true
@@ -226,7 +234,7 @@ class TimetableStore(
         mutex.withLock {
             // Checked under the lock: a job that waited for a concurrent update must not download again.
             if (!force && !isStale()) return@withLock
-            if (!force && !needsRealtimeIds && !needsTripAccess && unchangedOnServer(url)) {
+            if (!force && !needsRealtimeIds && !needsTripAccess && !needsShapes && unchangedOnServer(url)) {
                 Log.i("timetable", "unchanged on server")
                 sp.putString(KEY_CHECKED_AT, nowSeconds().toString())
                 // Nothing new to fetch, so a partial left by a stopped download is of a feed we have or rejected.

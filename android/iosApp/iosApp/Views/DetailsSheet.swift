@@ -56,11 +56,12 @@ struct DetailsSheet: View {
                             let legLive = model.live || (d.departure?.tracked ?? false) || ls.leg.tracked
                             ForEach(Array(stops.enumerated()), id: \.offset) { j, st in
                                 if !stopped && j == vehicleAt {
-                                    VehicleBetween(mode: ls.leg.mode, color: color, first: j == 0)
+                                    VehicleBetween(mode: ls.leg.mode, color: color, first: j == 0, hollow: vehicle?.fromTimes ?? false)
                                 }
                                 let alarm = j > 0 && model.vm.remindersAvailable ? model.vm.arrivalReminderFor(d: d, leg: Int32(i), stop: st) : nil
                                 StopRow(st: st, mode: ls.leg.mode, first: j == 0, last: j == stops.count - 1, color: color, live: legLive,
                                         vehicleMode: stopped && j == vehicleAt ? ls.leg.mode : nil,
+                                        vehicleHollow: vehicle?.fromTimes ?? false,
                                         alarm: alarm.map { model.reminders.contains($0.key) } ?? false)
                                     .contentShape(Rectangle())
                                     .onTapGesture { if let alarm { alarmChoice = alarm } }
@@ -335,6 +336,8 @@ private struct StopRow: View {
     let color: Color
     let live: Bool
     var vehicleMode: Mode? = nil
+    /// The vehicle's place is estimated from live times (no GPS): its mark is hollow.
+    var vehicleHollow: Bool = false
     /// A get-off alarm is set for this stop.
     var alarm: Bool = false
 
@@ -354,7 +357,7 @@ private struct StopRow: View {
                 }
                 Circle().fill(color).frame(width: endpoint ? 14 : 9)
                 if endpoint { Circle().fill(.white).frame(width: 8) }
-                if let vehicleMode { VehicleMark(mode: vehicleMode, color: color) }
+                if let vehicleMode { VehicleMark(mode: vehicleMode, color: color, hollow: vehicleHollow) }
             }
             .frame(width: 20)
             VStack(alignment: .leading, spacing: 1) {
@@ -373,17 +376,29 @@ private struct StopRow: View {
     }
 }
 
-/// The vehicle marker: a coloured disc with the mode's symbol (also on the ride map).
+/// The vehicle marker: a coloured disc with the mode's symbol (also on the ride map); [hollow]: its place is
+/// estimated from live times (no GPS), a white disc with a ring and the symbol in the line's colour.
 struct VehicleMark: View {
     let mode: Mode
     let color: Color
+    var hollow: Bool = false
 
     var body: some View {
-        Image(systemName: mode.symbol)
-            .font(.system(size: 11))
-            .foregroundStyle(.white)
-            .frame(width: 22, height: 22)
-            .background(color, in: Circle())
+        if hollow {
+            Image(systemName: mode.symbol)
+                .font(.system(size: 11))
+                .foregroundStyle(color)
+                .frame(width: 22, height: 22)
+                .background(Color.white, in: Circle())
+                .overlay(Circle().strokeBorder(color, lineWidth: 2))
+                .accessibilityLabel(L("estimated_position"))
+        } else {
+            Image(systemName: mode.symbol)
+                .font(.system(size: 11))
+                .foregroundStyle(.white)
+                .frame(width: 22, height: 22)
+                .background(color, in: Circle())
+        }
     }
 }
 
@@ -392,6 +407,7 @@ private struct VehicleBetween: View {
     let mode: Mode
     let color: Color
     let first: Bool
+    var hollow: Bool = false
 
     var body: some View {
         HStack(spacing: 10) {
@@ -401,7 +417,7 @@ private struct VehicleBetween: View {
                     Rectangle().fill(first ? .clear : color).frame(width: 4)
                     Rectangle().fill(color).frame(width: 4)
                 }
-                VehicleMark(mode: mode, color: color)
+                VehicleMark(mode: mode, color: color, hollow: hollow)
             }
             .frame(width: 20)
             Spacer()

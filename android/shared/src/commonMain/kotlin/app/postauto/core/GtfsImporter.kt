@@ -12,8 +12,8 @@ import okio.use
 open class FeedRejected(message: String) : Exception(message)
 
 /**
- * Imports a GTFS zip into a compact SQLite schema (integer ids, no shapes).
- * The full STA feed (~750k stop_times) ends up at roughly 35–45 MB.
+ * Imports a GTFS zip into a compact SQLite schema (integer ids). Shapes are kept simplified and deduplicated as
+ * encoded polylines ([ShapeCollector], [ShapeCodec]); the full STA feed ends up at roughly 75 MB.
  */
 class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit = {}) {
 
@@ -25,12 +25,18 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
             "CREATE TABLE station(id INTEGER PRIMARY KEY, gid TEXT NOT NULL, name TEXT, lat REAL, lon REAL)",
             "CREATE TABLE route(id INTEGER PRIMARY KEY, short TEXT, type INTEGER, gid TEXT)",
             // access: wheelchair_accessible and bikes_allowed packed by [TripAccess.encode]; missing in databases from before.
-            "CREATE TABLE trip(id INTEGER PRIMARY KEY, route INTEGER, service INTEGER, headsign TEXT, dest INTEGER, last_seq INTEGER, gid TEXT, access INTEGER)",
+            // shape: id in the shape table (null without one); missing in databases from before (see meta "shapes").
+            "CREATE TABLE trip(id INTEGER PRIMARY KEY, route INTEGER, service INTEGER, headsign TEXT, dest INTEGER, last_seq INTEGER, gid TEXT, access INTEGER, shape INTEGER)",
             "CREATE TABLE service(id INTEGER PRIMARY KEY, days INTEGER, start INTEGER, end_ INTEGER)",
             "CREATE TABLE service_date(service INTEGER, date INTEGER, type INTEGER)",
             // flags: 1 = no pickup, 2 = no drop-off
             "CREATE TABLE st(trip INTEGER, seq INTEGER, station INTEGER, arr INTEGER, dep INTEGER, flags INTEGER)",
+            // pts: the trip's way as a [ShapeCodec] polyline, simplified to SHAPE_TOLERANCE_METERS.
+            "CREATE TABLE shape(id INTEGER PRIMARY KEY, pts BLOB)",
         )
+
+        /** Format of the shape table; a database without this meta value has no shapes and is re-imported (see TimetableStore). */
+        const val SHAPES_VERSION = "1"
         val INDEXES = listOf(
             "CREATE INDEX st_station_dep ON st(station, dep)",
             "CREATE INDEX st_trip_seq ON st(trip, seq)",
@@ -157,6 +163,7 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
         val tripHeadsign = ArrayList<String>()
         val tripGid = ArrayList<String>()
         val tripAccess = ArrayList<Int>()
+        val tripShape = ArrayList<String>()
         open("trips.txt")?.use { input ->
             val r = CsvReader(input)
             val cId = r.col("trip_id")
@@ -165,6 +172,7 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
             val cHead = r.col("trip_headsign")
             val cWheelchair = r.col("wheelchair_accessible")
             val cBikes = r.col("bikes_allowed")
+            val cShape = r.col("shape_id")
             r.forEach { row ->
                 if (trips.put(row.at(cId), trips.size + 1) != null) throw FeedRejected("trips.txt: duplicate trip_id ${row.at(cId)}")
                 tripRoute += routes[row.at(cRoute)] ?: 0
@@ -172,6 +180,7 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
                 tripHeadsign += row.at(cHead)
                 tripGid += row.at(cId)
                 tripAccess += TripAccess.encode(row.at(cWheelchair), row.at(cBikes))
+                tripShape += row.at(cShape)
             }
         }
         progress(0.08f)
@@ -211,14 +220,35 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
                             lastStation[trip] = station
                         }
                         stRows++
-                        if (++n % 20000 == 0) progress(0.08f + 0.77f * counting.count / total)
+                        if (++n % 20000 == 0) progress(0.08f + 0.42f * counting.count / total)
                     }
                 }
             }
 
-            sql.prepare("INSERT INTO trip VALUES(?,?,?,?,?,?,?,?)").use { ins ->
+            // ---- shapes (optional): read as they stream by, one shape in memory at a time
+            progress(0.5f)
+            val shapes = ShapeCollector(tripShape.filter { it.isNotEmpty() }.toSet())
+            val shapesSize = zip.size("shapes.txt")
+            if (shapesSize != null) {
+                inFile("shapes.txt")
+                val counting = CountingSource(zip.read("shapes.txt")!!)
+                counting.buffer().use { input ->
+                    shapes.read(input) { progress(0.5f + 0.35f * counting.count / shapesSize.coerceAtLeast(1)) }
+                }
+            }
+            // Only geometries some trip uses, numbered from 1.
+            val shapeIds = HashMap<Int, Int>()
+            sql.prepare("INSERT INTO shape VALUES(?,?)").use { ins ->
+                shapes.shapeIndex.values.distinct().sorted().forEach { g ->
+                    val id = shapeIds.size + 1
+                    shapeIds[g] = id
+                    ins.exec(id, shapes.geometries[g])
+                }
+            }
+            sql.prepare("INSERT INTO trip VALUES(?,?,?,?,?,?,?,?,?)").use { ins ->
                 for (i in 1..trips.size) {
-                    ins.exec(i, tripRoute[i - 1], tripService[i - 1], tripHeadsign[i - 1], lastStation[i], lastSeq[i], tripGid[i - 1], tripAccess[i - 1])
+                    val shape = shapes.shapeIndex[tripShape[i - 1]]?.let { shapeIds[it] }
+                    ins.exec(i, tripRoute[i - 1], tripService[i - 1], tripHeadsign[i - 1], lastStation[i], lastSeq[i], tripGid[i - 1], tripAccess[i - 1], shape)
                 }
             }
             sql.prepare("INSERT INTO station VALUES(?,?,?,?,?)").use { ins ->
@@ -246,6 +276,8 @@ class GtfsImporter(private val sql: Sql, private val progress: (Float) -> Unit =
                 ins.exec("st_rows", stRows.toString())
                 // GTFS trip/route ids are kept (realtime feeds refer to them); databases without this lack the gid columns.
                 ins.exec("rt_ids", "1")
+                ins.exec("shapes", SHAPES_VERSION)
+                ins.exec("shape_count", shapeIds.size.toString())
             }
         }
         progress(0.86f)

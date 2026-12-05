@@ -52,6 +52,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -677,5 +678,35 @@ class RealtimeRepositoryTest {
         platform.online = false
         assertNull(repo.lineVehicles(lines, emptyList()))
         assertEquals(1, requests["vehicle-positions"]!!.get())
+    }
+
+    @Test fun lineBusWithoutGpsIsEstimatedFromItsTimes() = runBlocking {
+        val now = epoch(nowLocal())
+        val empty = """{"header":{"gtfs_realtime_version":"2.0","timestamp":$now},"entity":[]}"""
+        val lines = listOf(LineRoutes("400", Mode.BUS, setOf("r3")))
+        // t3 left G 5–6 min ago for H (30 min): monitored (trip update) but not in the vehicle feed.
+        bodies["vehicle-positions"] = empty
+        bodies["trip-updates"] = lateUpdate(0)
+        val est = assertNotNull(repo.lineVehicles(lines, emptyList())).single().vehicles.single()
+        assertTrue(est.fromTimes)
+        assertEquals("t:t3", est.key)
+        assertEquals("H", est.destination)
+        assertEquals("H", est.stop?.name)
+        assertTrue(est.lat > 46.71 && est.lat < 46.73, "about a sixth of the way from G to H: ${est.lat}")
+        // 8 min late: it has not left G yet, so there is nothing to place.
+        repo.expireVehicleCache()
+        bodies["trip-updates"] = lateUpdate(480)
+        repo.expireTripUpdatesCache()
+        assertTrue(assertNotNull(repo.lineVehicles(lines, emptyList())).single().vehicles.isEmpty())
+        // GPS wins: with t3 in the vehicle feed only its GPS position is shown.
+        repo.expireVehicleCache()
+        repo.expireTripUpdatesCache()
+        bodies["trip-updates"] = lateUpdate(0)
+        bodies["vehicle-positions"] = """{"header":{"gtfs_realtime_version":"2.0","timestamp":$now},"entity":[
+            {"id":"9","vehicle":{"trip":{"trip_id":"t3","route_id":"r3","start_date":"${lateStart.date.basicIso()}"},"vehicle":{"id":"9"},
+              "position":{"latitude":46.75,"longitude":11.75},"stop_id":"it:1:8:0:1","current_status":"IN_TRANSIT_TO","timestamp":$now}}]}"""
+        val gps = assertNotNull(repo.lineVehicles(lines, emptyList())).single().vehicles.single()
+        assertEquals("v:9", gps.key)
+        assertFalse(gps.fromTimes)
     }
 }

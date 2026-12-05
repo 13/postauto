@@ -58,7 +58,36 @@ private fun pointAt(path: List<GeoPoint>, o: OnPath): GeoPoint {
  */
 fun ridePath(path: List<GeoPoint>, stops: List<GeoPoint>, toEnd: Boolean = false): List<GeoPoint>? {
     if (path.size < 2 || stops.isEmpty()) return null
+    val placed = place(Plane(path.first()), path, stops) ?: return null
+    val start = placed.first()
+    val end = if (toEnd || placed.size < 2) OnPath(path.lastIndex - 1, 1.0, 0.0) else placed.last()
+    if (end <= start) return null
+    val out = ArrayList<GeoPoint>()
+    out += pointAt(path, start)
+    for (i in start.seg + 1..end.seg) out += path[i]
+    out += pointAt(path, end)
+    return simplify(out.filterIndexed { i, p -> i == 0 || p != out[i - 1] })
+}
+
+/**
+ * How far along [path] each of [stops] lies, in metres (as [PathMeasure] measures it), each placed as [ridePath]
+ * places them: in turn, never before the one before. Null as there (fewer than two path points, no stop, or a stop
+ * too far from the path).
+ */
+fun stopsAlong(path: List<GeoPoint>, stops: List<GeoPoint>): DoubleArray? {
+    if (path.size < 2 || stops.isEmpty()) return null
     val plane = Plane(path.first())
+    val placed = place(plane, path, stops) ?: return null
+    val cumulative = DoubleArray(path.size)
+    for (i in 1 until path.size) cumulative[i] = cumulative[i - 1] + distance(plane, path[i - 1], path[i])
+    return DoubleArray(placed.size) { k ->
+        val o = placed[k]
+        cumulative[o.seg] + o.t * (cumulative[o.seg + 1] - cumulative[o.seg])
+    }
+}
+
+/** Each of [stops] on [path] in turn (see [ridePath]); null when one is farther than [MAX_STOP_OFF_PATH_METERS]. */
+private fun place(plane: Plane, path: List<GeoPoint>, stops: List<GeoPoint>): List<OnPath>? {
     val placed = ArrayList<OnPath>(stops.size)
     var from = OnPath(0, 0.0, 0.0)
     for (s in stops) {
@@ -75,14 +104,7 @@ fun ridePath(path: List<GeoPoint>, stops: List<GeoPoint>, toEnd: Boolean = false
         from = candidates.first { it.meters <= best + SAME_PLACE_METERS }
         placed += from
     }
-    val start = placed.first()
-    val end = if (toEnd || placed.size < 2) OnPath(path.lastIndex - 1, 1.0, 0.0) else placed.last()
-    if (end <= start) return null
-    val out = ArrayList<GeoPoint>()
-    out += pointAt(path, start)
-    for (i in start.seg + 1..end.seg) out += path[i]
-    out += pointAt(path, end)
-    return simplify(out.filterIndexed { i, p -> i == 0 || p != out[i - 1] })
+    return placed
 }
 
 private fun distance(plane: Plane, a: GeoPoint, b: GeoPoint): Double {

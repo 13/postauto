@@ -49,21 +49,28 @@ private fun textColorOn(argb: Long): Int {
     return if (lum > 0.75) android.graphics.Color.BLACK else android.graphics.Color.WHITE
 }
 
-/** The image name of a badge: one bitmap per mode, line, colour and own/other (the map caches them by name). */
-fun badgeName(mode: Mode, line: String, argb: Long, own: Boolean) = "badge-${mode.name}-$line-${argb.toString(16)}-$own"
+/** The image name of a badge: one bitmap per mode, line, colour, own/other and hollow (the map caches them by name). */
+fun badgeName(mode: Mode, line: String, argb: Long, own: Boolean, hollow: Boolean = false) =
+    "badge-${mode.name}-$line-${argb.toString(16)}-$own" + if (hollow) "-hollow" else ""
 
 fun chevronName(argb: Long) = "chevron-${argb.toString(16)}"
 
-/** Draws a badge: [line] with the [mode]'s icon on a pill in [argb]; [own]: larger, with a ring in the line's colour. */
-fun drawBadge(density: Float, mode: Mode, line: String, argb: Long, own: Boolean): Badge {
+/**
+ * Draws a badge: [line] with the [mode]'s icon on a pill in [argb]; [own]: larger, with a ring in the line's colour;
+ * [hollow]: an estimated place (no GPS), white with a dashed outline, icon and number in the line's colour.
+ */
+fun drawBadge(density: Float, mode: Mode, line: String, argb: Long, own: Boolean, hollow: Boolean = false): Badge {
     val h = (if (own) OWN_HEIGHT else OTHER_HEIGHT) * density
     val ring = if (own) OWN_RING * density else 0f
     val margin = MARGIN * density
     val pad = h * 0.28f
     val icon = h * 0.62f
     val gap = if (line.isEmpty()) 0f else h * 0.12f
+    val lineColor = (argb or 0xFF000000).toInt()
+    // On white, a very light line colour would vanish: dark grey then.
+    val ink = if (hollow) (if (textColorOn(argb) == android.graphics.Color.BLACK) 0xFF424242.toInt() else lineColor) else textColorOn(argb)
     val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = textColorOn(argb)
+        color = ink
         textSize = h * 0.55f
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
@@ -73,7 +80,6 @@ fun drawBadge(density: Float, mode: Mode, line: String, argb: Long, own: Boolean
     val bh = h + 2 * ring + 2 * margin
     val bitmap = createBitmap(kotlin.math.ceil(bw).toInt(), kotlin.math.ceil(bh).toInt())
     val c = Canvas(bitmap)
-    val lineColor = (argb or 0xFF000000).toInt()
     val pill = RectF(margin + ring, margin + ring, margin + ring + w, margin + ring + h)
     if (own) {
         // The highlight ring: the line's colour, see-through, around a white edge.
@@ -82,16 +88,23 @@ fun drawBadge(density: Float, mode: Mode, line: String, argb: Long, own: Boolean
         c.drawRoundRect(outer, outer.height() / 2, outer.height() / 2, halo)
     }
     val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = lineColor
+        color = if (hollow) android.graphics.Color.WHITE else lineColor
         setShadowLayer(margin * 0.8f, 0f, margin * 0.3f, 0x55000000)
     }
     c.drawRoundRect(pill, h / 2, h / 2, fill)
     val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = (if (own) 2.5f else 1.5f) * density
-        color = android.graphics.Color.WHITE
+        if (hollow) {
+            strokeWidth = (if (own) 3f else 2f) * density
+            color = ink
+            pathEffect = android.graphics.DashPathEffect(floatArrayOf(4f * density, 2.5f * density), 0f)
+        } else {
+            strokeWidth = (if (own) 2.5f else 1.5f) * density
+            color = android.graphics.Color.WHITE
+        }
     }
-    c.drawRoundRect(pill, h / 2, h / 2, edge)
+    val inset = edge.strokeWidth / 2
+    c.drawRoundRect(RectF(pill.left + inset, pill.top + inset, pill.right - inset, pill.bottom - inset), h / 2 - inset, h / 2 - inset, edge)
     // The mode's icon (a 24-unit Material path) scaled into the badge.
     val path: Path = PathParser.createPathFromPathData(modePath(mode))
     val m = Matrix()
@@ -99,7 +112,7 @@ fun drawBadge(density: Float, mode: Mode, line: String, argb: Long, own: Boolean
     m.setScale(icon / 24f, icon / 24f)
     m.postTranslate(left, pill.centerY() - icon / 2)
     path.transform(m)
-    c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = textColorOn(argb) })
+    c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink })
     if (line.isNotEmpty()) {
         val y = pill.centerY() - (text.descent() + text.ascent()) / 2
         c.drawText(line, left + icon + gap, y, text)

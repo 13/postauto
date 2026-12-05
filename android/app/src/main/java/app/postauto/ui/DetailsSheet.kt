@@ -26,6 +26,8 @@ import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.border
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Share
@@ -239,11 +241,12 @@ fun DetailsSheet(
                     val alarm = if (i > 0) arrivalReminderFor?.invoke(li, st) else null
                     var menu by remember { mutableStateOf(false) }
                     Column(if (alarm != null) Modifier.clickable { menu = true } else Modifier) {
-                        if (!stopped && i == vehicleAt) VehicleBetween(leg.mode, color, first = i == 0)
+                        if (!stopped && i == vehicleAt) VehicleBetween(leg.mode, color, first = i == 0, hollow = vehicle?.fromTimes == true)
                         Box {
                             StopRow(
                                 st, leg.mode, first = i == 0, last = i == shown.lastIndex, color = color, live = legLive,
                                 vehicleMode = leg.mode.takeIf { stopped && i == vehicleAt },
+                                vehicleHollow = vehicle?.fromTimes == true,
                                 alarm = alarm != null && alarm.key in activeReminders,
                             )
                             if (alarm != null) {
@@ -477,7 +480,12 @@ private fun VehicleSummary(v: VehicleView, mode: Mode) {
         VehicleLine.AT -> stringResource(R.string.vehicle_at, name, v.state.name)
         VehicleLine.HEADING -> stringResource(R.string.vehicle_heading, name, v.state.name)
     }
-    val text = if (positionIsOld(v.state)) line + " " + stringResource(R.string.position_time, v.state.at.hm()) else line
+    val text = when {
+        // No GPS: placed by its live times, and said so.
+        v.fromTimes -> line + " · " + stringResource(R.string.estimated_position)
+        positionIsOld(v.state) -> line + " " + stringResource(R.string.position_time, v.state.at.hm())
+        else -> line
+    }
     Text(
         text,
         style = MaterialTheme.typography.bodyMedium,
@@ -488,7 +496,7 @@ private fun VehicleSummary(v: VehicleView, mode: Mode) {
 
 /** The vehicle on the line between the previous stop and the one it is heading to. */
 @Composable
-private fun VehicleBetween(mode: Mode, color: Color, first: Boolean) {
+private fun VehicleBetween(mode: Mode, color: Color, first: Boolean, hollow: Boolean = false) {
     Row(Modifier.fillMaxWidth().height(28.dp).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
         Spacer(Modifier.width(48.dp))
         Box(Modifier.width(24.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
@@ -496,13 +504,25 @@ private fun VehicleBetween(mode: Mode, color: Color, first: Boolean) {
                 val cx = size.width / 2
                 drawLine(color, Offset(cx, if (first) size.height / 2 else 0f), Offset(cx, size.height), 4.dp.toPx())
             }
-            VehicleMark(mode, color)
+            VehicleMark(mode, color, hollow)
         }
     }
 }
 
+/** The vehicle on the stop list; [hollow]: its place is estimated from live times (no GPS), as on the map. */
 @Composable
-private fun VehicleMark(mode: Mode, color: Color) {
+private fun VehicleMark(mode: Mode, color: Color, hollow: Boolean = false) {
+    if (hollow) {
+        val label = stringResource(R.string.estimated_position)
+        Box(
+            Modifier.size(22.dp).clip(CircleShape).background(Color.White).border(2.dp, color, CircleShape)
+                .semantics { contentDescription = label },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(mode.icon(), null, tint = color, modifier = Modifier.size(14.dp))
+        }
+        return
+    }
     Box(Modifier.size(22.dp).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
         Icon(mode.icon(), null, tint = Color.White, modifier = Modifier.size(14.dp))
     }
@@ -511,6 +531,7 @@ private fun VehicleMark(mode: Mode, color: Color) {
 @Composable
 private fun StopRow(
     st: StopTime, mode: Mode, first: Boolean, last: Boolean, color: Color, live: Boolean, vehicleMode: Mode? = null, alarm: Boolean = false,
+    vehicleHollow: Boolean = false,
 ) {
     val planned = (if (last) st.arrPlanned ?: st.depPlanned else st.depPlanned ?: st.arrPlanned)
     val est = if (last) st.arrEstimated ?: st.depEstimated else st.depEstimated ?: st.arrEstimated
@@ -531,7 +552,7 @@ private fun StopRow(
                 if (endpoint) drawCircle(Color.White, r - 3.dp.toPx(), Offset(cx, cy))
             }
             // Drawn over the stop dot: the vehicle is standing at this stop.
-            if (vehicleMode != null) VehicleMark(vehicleMode, color)
+            if (vehicleMode != null) VehicleMark(vehicleMode, color, vehicleHollow)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f).padding(vertical = if (endpoint) 10.dp else 6.dp), verticalArrangement = Arrangement.Center) {
