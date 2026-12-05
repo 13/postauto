@@ -30,8 +30,10 @@ fun connectionsArrivingBy(
     search: (from: LocalDateTime) -> List<Connection>,
 ): List<Connection> {
     var found: List<Connection> = emptyList()
+    // Kept across the windows: a wider one can find less (the planner looks 10 h ahead of its start, so from 12 h
+    // before it may see none of the rides the 3 h window found).
+    val seen = LinkedHashMap<List<Any?>, Connection>()
     for (hours in ARRIVE_BY_WINDOWS_HOURS) {
-        val seen = LinkedHashMap<List<Any?>, Connection>()
         var t = by.minusMinutes(hours * 60)
         for (page in 0 until MAX_PAGES) {
             val cs = search(t)

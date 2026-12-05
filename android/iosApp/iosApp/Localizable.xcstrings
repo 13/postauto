@@ -3917,19 +3917,19 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verbindungen von oder zu einer Adresse oder deinem Standort gibt es nur mit Live-Daten. Bitte online erneut versuchen."
+            "value" : "Ohne Internet braucht eine Verbindung von oder zu einer Adresse oder deinem Standort eine Haltestelle im Umkreis von 1 km und den Offline-Fahrplan. Bitte online erneut versuchen."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Connections from or to an address or your location come from live data only. Please try again online."
+            "value" : "Without internet, a connection from or to an address or your location needs a stop within 1 km and the offline timetable. Please try again online."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "I collegamenti da o verso un indirizzo o la tua posizione sono disponibili solo con i dati in tempo reale. Riprova online."
+            "value" : "Senza internet, un collegamento da o verso un indirizzo o la tua posizione richiede una fermata entro 1 km e l'orario offline. Riprova online."
           }
         }
       }

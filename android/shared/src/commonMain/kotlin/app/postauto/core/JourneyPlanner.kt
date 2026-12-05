@@ -36,17 +36,22 @@ internal class JourneyPlanner(
          * Stations other than [i] within [maxM] metres (straight line, local flat approximation) as (station, metres).
          * The grid cells cover 550 m: enough for every radius used here.
          */
-        fun near(i: Int, maxM: Double): List<Pair<Int, Double>> {
-            if (lat[i].isNaN()) return emptyList()
-            val gy = (lat[i] / CELL).toInt()
-            val gx = (lon[i] / CELL).toInt()
-            val mPerDegLon = M_PER_DEG_LAT * cos(toRadians(lat[i]))
+        fun near(i: Int, maxM: Double): List<Pair<Int, Double>> =
+            if (lat[i].isNaN()) emptyList() else near(lat[i], lon[i], maxM, except = i)
+
+        /** Stations within [maxM] metres of a position (at most [POINT_WALK_M]: the grid search covers ±2 cells). */
+        fun near(atLat: Double, atLon: Double, maxM: Double, except: Int = -1): List<Pair<Int, Double>> {
+            val gy = (atLat / CELL).toInt()
+            val gx = (atLon / CELL).toInt()
+            val mPerDegLon = M_PER_DEG_LAT * cos(toRadians(atLat))
+            val ry = if (maxM <= 550.0) 1 else 2
+            val rx = if (maxM <= 550.0) 2 else 3
             val out = ArrayList<Pair<Int, Double>>()
-            for (dy in -1..1) for (dx in -2..2) {
+            for (dy in -ry..ry) for (dx in -rx..rx) {
                 grid[key(gy + dy, gx + dx)]?.forEach { j ->
-                    if (j == i) return@forEach
-                    val dyM = (lat[j] - lat[i]) * M_PER_DEG_LAT
-                    val dxM = (lon[j] - lon[i]) * mPerDegLon
+                    if (j == except) return@forEach
+                    val dyM = (lat[j] - atLat) * M_PER_DEG_LAT
+                    val dxM = (lon[j] - atLon) * mPerDegLon
                     val d = sqrt(dyM * dyM + dxM * dxM)
                     if (d <= maxM) out += j to d
                 }
@@ -55,7 +60,7 @@ internal class JourneyPlanner(
         }
 
         companion object {
-            const val CELL = 0.005 // ≈ 550 m in latitude, ≈ 380 m in longitude here: neighbours are in adjacent cells
+            const val CELL = 0.005 // ≈ 550 m in latitude, ≈ 380 m in longitude here: 550 m is ±1 × ±2 cells, 1 km ±2 × ±3
             const val M_PER_DEG_LAT = 111_195.0
             fun key(a: Int, b: Int) = (a.toLong() shl 32) xor (b.toLong() and 0xffffffffL)
         }
@@ -101,12 +106,24 @@ internal class JourneyPlanner(
      * walk row show it; so Dorf Tirol → Meran Theaterplatz is 221 to Rennweg and a 2 min walk, as EFA and the official
      * app plan it, instead of a change at Meran station.
      */
-    private fun endWalks(end: Int, other: Int): Map<Int, Int> =
-        positions.near(end, END_WALK_M)
-            .filter { it.first != other }
-            .sortedBy { it.second }
-            .take(END_WALK_STOPS)
-            .associate { (j, d) -> j to endWalkSeconds(d) }
+    private fun endWalks(end: End, other: End): Map<Int, Int> {
+        val near = when (end) {
+            is End.Stop -> positions.near(end.index, END_WALK_M).filter { other !is End.Stop || it.first != other.index }
+            // A place is never a stop: walk to the nearest ones, also a bit further (an address can be off the network),
+            // and straight to the other end when that is a stop nearby.
+            is End.Point -> positions.near(end.lat, end.lon, POINT_WALK_M)
+        }
+        return near.sortedBy { it.second }.take(END_WALK_STOPS).associate { (j, d) -> j to endWalkSeconds(d) }
+    }
+
+    /**
+     * One end of a journey: a station (its index), or a place that is not a stop (an address, a point of interest),
+     * reached on foot from the nearest stops. [gid] and [name] are what the journey's walk leg shows for it.
+     */
+    sealed interface End {
+        data class Stop(val index: Int) : End
+        data class Point(val gid: String, val name: String, val lat: Double, val lon: Double) : End
+    }
 
     // ------------------------------------------------------------------ connections of a time window
 
@@ -261,26 +278,35 @@ internal class JourneyPlanner(
 
     private class RawJourney(val legs: List<RawLeg>, val dep: Int, val arr: Int)
 
-    private fun scan(tl: Timeline, src: Int, dst: Int, t: Int): RawJourney? {
+    /** A place end's slot in the scan's arrays: past the stations, origin first. */
+    private fun slot(end: End, origin: Boolean): Int = when (end) {
+        is End.Stop -> end.index
+        is End.Point -> if (origin) stationCount else stationCount + 1
+    }
+
+    private fun scan(tl: Timeline, from: End, to: End, t: Int): RawJourney? {
+        val src = slot(from, origin = true)
+        val dst = slot(to, origin = false)
         val inf = Int.MAX_VALUE
-        val arrival = IntArray(stationCount) { inf }
-        val ready = IntArray(stationCount) { inf } // earliest time one can board here (incl. change time)
-        val enter = IntArray(stationCount) { -1 }
-        val exit = IntArray(stationCount) { -1 }
-        val walkFrom = IntArray(stationCount) { -1 }
+        val slots = stationCount + 2 // the stations, then the places at the ends (only ever reached on foot)
+        val arrival = IntArray(slots) { inf }
+        val ready = IntArray(slots) { inf } // earliest time one can board here (incl. change time)
+        val enter = IntArray(slots) { -1 }
+        val exit = IntArray(slots) { -1 }
+        val walkFrom = IntArray(slots) { -1 }
         val boarded = IntArray(tl.tripId.size) { -1 }
         val w = walks
 
         arrival[src] = t
         ready[src] = t
-        for (k in w.to[src].indices) {
+        if (from is End.Stop) for (k in w.to[src].indices) {
             val n = w.to[src][k]
             arrival[n] = t + w.secs[src][k]
             ready[n] = arrival[n]
             walkFrom[n] = src
         }
         // Access: walking to one of the origin's nearest stops, at the walking estimate (quicker than a change walk).
-        for ((n, secs) in endWalks(src, dst)) {
+        for ((n, secs) in endWalks(from, to)) {
             if (t + secs < arrival[n]) {
                 arrival[n] = t + secs
                 ready[n] = arrival[n]
@@ -289,7 +315,7 @@ internal class JourneyPlanner(
         }
         // Egress: from one of the destination's nearest stops on foot, once a ride gets there.
         val egress = IntArray(stationCount) { -1 }
-        for ((n, secs) in endWalks(dst, src)) egress[n] = secs
+        for ((n, secs) in endWalks(to, from)) egress[n] = secs
 
         var i = tl.firstAtOrAfter(t)
         while (i < tl.size) {
@@ -372,6 +398,12 @@ internal class JourneyPlanner(
      */
     fun journeys(src: Int, dst: Int, from: LocalDateTime, limit: Int): List<Connection> {
         if (src == dst || src !in 0 until stationCount || dst !in 0 until stationCount) return emptyList()
+        return journeys(End.Stop(src), End.Stop(dst), from, limit)
+    }
+
+    /** As [journeys] between stations, with either end a place (see [End.Point]). */
+    fun journeys(src: End, dst: End, from: LocalDateTime, limit: Int): List<Connection> {
+        if (src == dst) return emptyList()
         val day = from.toLocalDate()
         val t0 = gtfsSeconds(day, from)
         val tl = timeline(day, t0)
@@ -390,14 +422,14 @@ internal class JourneyPlanner(
             out += cur
             cur = next ?: break
         }
-        return toConnections(tl, out)
+        return toConnections(tl, out, src, dst)
     }
 
     // ------------------------------------------------------------------ to the app model
 
     private data class TripInfo(val line: String, val mode: Mode, val headsign: String, val dest: Int, val access: TripAccess)
 
-    private fun toConnections(tl: Timeline, js: List<RawJourney>): List<Connection> {
+    private fun toConnections(tl: Timeline, js: List<RawJourney>, src: End, dst: End): List<Connection> {
         val trips = js.flatMap { j -> j.legs.filterIsInstance<RawLeg.Ride>().map { tl.tripId[tl.trip[it.board]] } }.toSet()
         val info = if (trips.isEmpty()) emptyMap() else sql.query(
             """SELECT t.id, r.short, r.type, t.headsign, t.dest, $accessColumn FROM trip t JOIN route r ON r.id = t.route
@@ -407,6 +439,14 @@ internal class JourneyPlanner(
         }.toMap()
 
         fun time(s: Int) = gtfsTime(tl.day, s)
+        // The places at the ends have the slots past the stations (see slot()).
+        fun endAt(i: Int): End.Point? = when (i) {
+            stationCount -> src as? End.Point
+            stationCount + 1 -> dst as? End.Point
+            else -> null
+        }
+        fun gid(i: Int) = endAt(i)?.gid ?: gidOf(i)
+        fun name(i: Int) = endAt(i)?.name ?: nameOf(i)
         return js.map { j ->
             Connection(
                 j.legs.map { l ->
@@ -415,8 +455,8 @@ internal class JourneyPlanner(
                             line = null,
                             mode = Mode.WALK,
                             direction = "",
-                            from = StopTime(gidOf(l.from), nameOf(l.from), null, null, time(l.start), null),
-                            to = StopTime(gidOf(l.to), nameOf(l.to), time(l.end), null, null, null),
+                            from = StopTime(gid(l.from), name(l.from), null, null, time(l.start), null),
+                            to = StopTime(gid(l.to), name(l.to), time(l.end), null, null, null),
                         )
                         is RawLeg.Ride -> {
                             val inst = tl.trip[l.board]
@@ -453,6 +493,9 @@ internal class JourneyPlanner(
 
         /** How far the planner walks from the origin to a stop, or from a stop to the destination (straight line). */
         const val END_WALK_M = 500.0
+
+        /** How far the planner walks between a place (not a stop) and a stop: at most 1 km (the grid search's reach). */
+        const val POINT_WALK_M = 1000.0
 
         /** At most this many stops (the nearest) at each end are walked to or from. */
         const val END_WALK_STOPS = 6

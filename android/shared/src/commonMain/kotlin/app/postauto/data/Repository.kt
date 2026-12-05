@@ -244,6 +244,26 @@ class Repository(
             .let { b -> withContext(IO) { b.withStrike(at ?: b.fetchedAt) } }
 
     /**
+     * Connections with a place (an address, a point of interest) at either end, from the timetable: walked to or from
+     * the nearest stops (see [OfflineTimetable.connections]). Shown at once, then replaced by EFA's. A place without a
+     * position, with no stop within a kilometre, or without a timetable needs live data ([NoDataException.NeedsInternet]).
+     */
+    suspend fun offlinePlaceConnections(from: Station, to: Station, at: LocalDateTime?, arriveBy: Boolean = false): Board<Connection> {
+        val b = try {
+            offline(at) { tt, t ->
+                if (arriveBy && at != null) tt.connectionsArrivingBy(from, to, t, limit = 12) else tt.connections(from, to, t, limit = 12)
+            }
+        } catch (_: NoDataException.Offline) {
+            throw NoDataException.NeedsInternet() // no timetable yet: for a place, live data is the way
+        }
+        if (b.items.isEmpty()) throw NoDataException.NeedsInternet()
+        // Stop alerts for where the rides start: the From stop, or (from a place) the first ride's stop.
+        val stopId = if (!from.isPlace) from.id else b.items.firstNotNullOfOrNull { c -> c.legs.firstOrNull { it.mode != Mode.WALK }?.from?.stationId }
+        val withAlerts = if (stopId == null) b else b.withStoredAlerts(stopId, at) { c -> c.legs.filter { it.mode != Mode.WALK }.map { it.offlineRef to it.line.orEmpty() } }
+        return withContext(IO) { withAlerts.withStrike(at ?: withAlerts.fetchedAt) }
+    }
+
+    /**
      * Stored GTFS-RT alerts active at the board's time that name the station or a route of a shown ride, as notices.
      * A stop-level alert is attached to every shown line; a route alert to its own lines. Never throws.
      */

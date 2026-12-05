@@ -187,6 +187,65 @@ class JourneyPlannerTest {
         }
     }
 
+    private fun place(id: String, lat: Double, lon: Double) =
+        Station(id, "Place $id", kind = PlaceKind.ADDRESS, lat = lat, lon = lon)
+
+    private val busAtoC = """
+        "b1","10:00:00","10:00:00","it:1:1:0:1","1","0","0"
+        "b1","10:20:00","10:20:00","it:1:2:0:1","2","0","0"
+        "b1","10:40:00","10:40:00","it:1:4:0:1","3","0","0"
+    """
+    private val stopA = Station("it:1:1", "A")
+    private val stopC = Station("it:1:4", "C")
+
+    /** An address is not a stop: the timetable rides to the stop nearest to it and walks the rest, also beyond 500 m. */
+    @Test fun walksToAPlaceFromTheNearestStop() {
+        load(listOf("b1" to "bus"), busAtoC).use { tt ->
+            // At G's position: 612 m from C, × 1.3 at 80 m/min = 9.9 → 10 min.
+            val home = place("addr:1", 46.3055, 11.0)
+            val c = tt.connections(stopA, home, at, 5)
+            assertEquals(listOf("10:00-10:50/100+walk"), c.map(::hm))
+            val walk = c[0].legs.last()
+            assertEquals(Mode.WALK, walk.mode)
+            assertEquals("C", walk.from.name)
+            assertEquals("Place addr:1", walk.to.name)
+            assertEquals("addr:1", walk.to.stationId)
+            assertEquals(0, c[0].transfers)
+        }
+    }
+
+    @Test fun walksFromAPlaceToTheNearestStop() {
+        load(listOf("b1" to "bus"), busAtoC).use { tt ->
+            // 467 m south of A (F's position) → 8 min: leave at 9:52 for the 10:00 bus.
+            val c = tt.connections(place("addr:2", 45.9958, 11.0), stopC, at, 5)
+            assertEquals(listOf("09:52-10:40/walk+100"), c.map(::hm))
+            assertEquals("Place addr:2", c[0].legs.first().from.name)
+            assertEquals("addr:2", c[0].legs.first().from.stationId)
+        }
+    }
+
+    @Test fun placeToPlace() {
+        load(listOf("b1" to "bus"), busAtoC).use { tt ->
+            val c = tt.connections(place("addr:2", 45.9958, 11.0), place("addr:1", 46.3055, 11.0), at, 5)
+            assertEquals(listOf("09:52-10:50/walk+100+walk"), c.map(::hm))
+        }
+    }
+
+    /** No stop within a kilometre (or no position): nothing offline, the app then needs live data. */
+    @Test fun noRouteToAPlaceFarFromAnyStop() {
+        load(listOf("b1" to "bus"), busAtoC).use { tt ->
+            assertEquals(emptyList<String>(), tt.connections(stopA, place("addr:3", 46.32, 11.0), at, 5).map(::hm)) // 2.2 km from C
+            assertEquals(emptyList<String>(), tt.connections(stopA, Station("addr:4", "No position", kind = PlaceKind.POI), at, 5).map(::hm))
+        }
+    }
+
+    @Test fun arriveByAtAPlace() {
+        load(listOf("b1" to "bus"), busAtoC).use { tt ->
+            val c = tt.connectionsArrivingBy(stopA, place("addr:1", 46.3055, 11.0), LocalDateTime(2026, 12, 1, 11, 0), 5)
+            assertEquals(listOf("10:00-10:50/100+walk"), c.map(::hm))
+        }
+    }
+
     /** A bus that reaches the destination as early as the walk from its previous stop: stay on the bus. */
     @Test fun ridesOnRatherThanWalkingForTheSameArrival() {
         load(

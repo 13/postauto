@@ -103,7 +103,7 @@
     <string name="places_section">Adressen und Orte</string>
     <string name="choose_destination_hint">Wähle ein Ziel, um Verbindungen zu sehen.</string>
     <string name="problem_internet_title">Internetverbindung nötig</string>
-    <string name="problem_internet_body">Verbindungen von oder zu einer Adresse oder deinem Standort gibt es nur mit Live-Daten. Bitte online erneut versuchen.</string>
+    <string name="problem_internet_body">Ohne Internet braucht eine Verbindung von oder zu einer Adresse oder deinem Standort eine Haltestelle im Umkreis von 1 km und den Offline-Fahrplan. Bitte online erneut versuchen.</string>
     <string name="notice">Hinweis</string>
     <string name="expand">Mehr anzeigen</string>
     <string name="collapse">Weniger anzeigen</string>

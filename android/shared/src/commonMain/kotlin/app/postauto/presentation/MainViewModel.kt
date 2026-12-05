@@ -42,7 +42,7 @@ import kotlinx.datetime.toInstant
 import kotlin.time.Duration.Companion.seconds
 import app.postauto.data.MAP_VEHICLE_CACHE
 
-/** NEEDS_INTERNET: an address, POI or the current location is From or To, and live data could not be had. */
+/** NEEDS_INTERNET: an address, POI or the current location is From or To, live data could not be had, and the timetable has no route (no stop within 1 km of it, or no timetable). */
 enum class Problem { NO_DATA_OFFLINE, OUT_OF_RANGE, FAILED, NEEDS_INTERNET }
 
 /** "Current location" in the stop picker: locating, or why it could not. */
@@ -695,10 +695,11 @@ class MainViewModel(
                 var shownDepartures: List<Departure>? = null
                 var shownConnections: List<Connection>? = null
                 val outcome = if (to != null && s.hasPlace) {
-                    // EFA only: the "timetable phase" fails at once, so offline or a failed request ends in NEEDS_INTERNET.
+                    // The timetable walks to and from the place's nearest stops, shown at once; EFA replaces it. Without
+                    // a stop nearby (or a position) the timetable phase fails, so offline that ends in NEEDS_INTERNET.
                     loadTwoPhase(
                         liveOnScreen, repo.isOnline(),
-                        offline = { throw NoDataException.NeedsInternet() },
+                        offline = { repo.offlinePlaceConnections(from, to, s.time, s.arriveBy) },
                         live = { repo.liveConnections(from.id, to.id, s.time, s.arriveBy) },
                         publish = { shownConnections = publishConnections(it, silent) },
                         liveStarted = { _state.update { it.copy(liveLoading = true) } },

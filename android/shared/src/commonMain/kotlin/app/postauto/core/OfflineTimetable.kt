@@ -204,6 +204,34 @@ class OfflineTimetable(private val sql: Sql) : AutoCloseable {
     fun connectionsArrivingBy(fromGid: String, toGid: String, by: LocalDateTime, limit: Int = 20): List<Connection> =
         connectionsArrivingBy(by, limit, pageSize = ARRIVE_BY_PAGE) { connections(fromGid, toGid, it, ARRIVE_BY_PAGE) }
 
+    /**
+     * Connections between two stops or places: a place (an address, a point of interest; [Station.isPlace]) is
+     * reached on foot from the stops nearest to it, so a route to an address is planned offline too. Between two stops
+     * as [connections]. Empty for a place without a position.
+     */
+    fun connections(from: Station, to: Station, at: LocalDateTime, limit: Int = 20): List<Connection> {
+        if (!from.isPlace && !to.isPlace) return connections(from.id, to.id, at, limit)
+        val a = end(from) ?: return emptyList()
+        val b = end(to) ?: return emptyList()
+        val all = planner.journeys(a, b, at, limit)
+            .filter { it.departure.planned != null && it.arrival.planned != null }
+            .distinctBy(::connectionIdentity)
+        return dropDominated(all)
+            .sortedWith(compareBy({ it.departure.planned }, { it.arrival.planned }))
+            .take(limit)
+    }
+
+    /** As [connectionsArrivingBy] between stops, with either end a place. */
+    fun connectionsArrivingBy(from: Station, to: Station, by: LocalDateTime, limit: Int = 20): List<Connection> =
+        connectionsArrivingBy(by, limit, pageSize = ARRIVE_BY_PAGE) { connections(from, to, it, ARRIVE_BY_PAGE) }
+
+    private fun end(s: Station): JourneyPlanner.End? =
+        if (s.isPlace) {
+            wgs84(s.lat, s.lon)?.let { (la, lo) -> JourneyPlanner.End.Point(s.id, s.name, la, lo) }
+        } else {
+            stationIds[s.id]?.let { JourneyPlanner.End.Stop(it) }
+        }
+
     /** Direct connections (same vehicle) from A to B. */
     private fun directConnections(fromGid: String, toGid: String, from: LocalDateTime, limit: Int): List<Connection> {
         val a = stationIds[fromGid] ?: return emptyList()

@@ -104,7 +104,7 @@
     <string name="places_section">Indirizzi e luoghi</string>
     <string name="choose_destination_hint">Scegli una destinazione per vedere i collegamenti.</string>
     <string name="problem_internet_title">Serve una connessione internet</string>
-    <string name="problem_internet_body">I collegamenti da o verso un indirizzo o la tua posizione sono disponibili solo con i dati in tempo reale. Riprova online.</string>
+    <string name="problem_internet_body">Senza internet, un collegamento da o verso un indirizzo o la tua posizione richiede una fermata entro 1 km e l\'orario offline. Riprova online.</string>
     <string name="notice">avviso</string>
     <string name="expand">Mostra di più</string>
     <string name="collapse">Mostra di meno</string>

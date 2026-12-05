@@ -43,7 +43,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Addresses, places and the current location as From or To: EFA only, no departure board, never saved as a location. */
+/** Addresses, places and the current location as From or To: EFA, else the timetable via the nearest stops; no departure board, never saved as a location. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PlacesViewModelTest {
     @TempDir lateinit var dir: File
