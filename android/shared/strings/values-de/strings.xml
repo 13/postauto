@@ -46,7 +46,6 @@
     <string name="offline_importing">Wird eingerichtet…</string>
     <string name="offline_missing_title">Offline-Fahrplan fehlt</string>
     <string name="offline_missing_body">Er wird automatisch im WLAN geladen (ca. 70 MB). Dann funktioniert postauto auch ohne Netz.</string>
-    <string name="timetable_ends">Der Offline-Fahrplan endet am %1$s. Der nächste ist noch nicht auf dem Gerät; danach braucht es für Abfahrten Internet.</string>
     <string name="timetable_ended">Der Offline-Fahrplan ist am %1$s abgelaufen. Bis der nächste geladen ist, braucht es für Abfahrten Internet.</string>
     <string name="download_now">Jetzt laden</string>
     <string name="problem_offline_title">Keine Verbindung</string>

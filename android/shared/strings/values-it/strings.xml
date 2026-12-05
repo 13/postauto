@@ -47,7 +47,6 @@
     <string name="offline_importing">Preparazione…</string>
     <string name="offline_missing_title">Orario offline mancante</string>
     <string name="offline_missing_body">Viene scaricato automaticamente con il Wi-Fi (circa 70 MB). Poi postauto funziona anche senza connessione.</string>
-    <string name="timetable_ends">L\'orario offline finisce il %1$s. Il prossimo non è ancora sul dispositivo; dopo servirà internet per le partenze.</string>
     <string name="timetable_ended">L\'orario offline è finito il %1$s. Finché non viene scaricato il prossimo, per le partenze serve internet.</string>
     <string name="download_now">Scarica ora</string>
     <string name="problem_offline_title">Nessuna connessione</string>
