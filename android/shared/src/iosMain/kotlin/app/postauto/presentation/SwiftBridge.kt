@@ -120,6 +120,21 @@ object Bridge {
     /** The open ride as plain text for the share sheet. */
     fun shareText(d: Details, words: RideWords): String = app.postauto.presentation.shareText(d, words)
 
+    /** The open ride as an image to draw (ShareCardView), made now; nil while nothing has a time. */
+    fun rideCard(d: Details, live: Boolean, notices: List<Notice>, words: ShareWords): ShareCard? =
+        app.postauto.presentation.rideCard(d, live, notices, app.postauto.core.nowLocal(), words)
+
+    /** The board or connections on screen ([canShareBoard]) as an image; [source] "Live · 15:27" as on screen. */
+    fun boardCard(s: UiState, source: String?, words: ShareWords): ShareCard? =
+        app.postauto.presentation.boardCard(s, app.postauto.core.nowLocal(), source, words)
+
+    /** The same rows as [boardCard] as text (the image's caption). */
+    fun boardShareText(s: UiState, words: ShareWords): String =
+        app.postauto.presentation.boardShareText(s, app.postauto.core.nowLocal(), words)
+
+    /** The home screen has a board or connections to share (the Share button shows). */
+    fun canShareBoard(s: UiState): Boolean = s.canShareBoard
+
     /** The open ride's map (stops, lines, vehicles), or nil when fewer than two stops have a position. */
     fun rideMap(d: Details): RideMap? = app.postauto.presentation.rideMap(d)
 

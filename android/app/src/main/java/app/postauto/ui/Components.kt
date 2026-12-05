@@ -122,15 +122,25 @@ fun SourceBadge(
             Icon(AppIcons.CloudOff, null, tint = color, modifier = Modifier.size(16.dp))
         }
         Spacer(Modifier.width(6.dp))
-        val text = if (live) {
-            stringResource(R.string.live_updated, fetchedAt?.hm() ?: "") + if (stale) " · " + stringResource(R.string.live_stale) else ""
-        } else if (liveLoading) {
-            stringResource(R.string.offline_timetable) + " · " + stringResource(R.string.live_loading)
-        } else {
-            (if (delaysAt != null) stringResource(R.string.offline_with_delays, delaysAt.hm()) else stringResource(R.string.offline_timetable)) + (validTo?.let { " · " + stringResource(R.string.valid_until, it) } ?: "")
-        }
-        Text(text, style = MaterialTheme.typography.labelMedium, color = color)
+        Text(sourceText(source, fetchedAt, validTo, liveLoading, stale, delaysAt), style = MaterialTheme.typography.labelMedium, color = color)
     }
+}
+
+/** Where the times on screen come from: "Live · 15:27", "Offline timetable · until 31.12.26" … (also in share images). */
+@Composable
+fun sourceText(
+    source: Source,
+    fetchedAt: LocalDateTime?,
+    validTo: String?,
+    liveLoading: Boolean = false,
+    stale: Boolean = false,
+    delaysAt: LocalDateTime? = null,
+): String = if (source == Source.LIVE) {
+    stringResource(R.string.live_updated, fetchedAt?.hm() ?: "") + if (stale) " · " + stringResource(R.string.live_stale) else ""
+} else if (liveLoading) {
+    stringResource(R.string.offline_timetable) + " · " + stringResource(R.string.live_loading)
+} else {
+    (if (delaysAt != null) stringResource(R.string.offline_with_delays, delaysAt.hm()) else stringResource(R.string.offline_timetable)) + (validTo?.let { " · " + stringResource(R.string.valid_until, it) } ?: "")
 }
 
 /** Planned time, plus the real time if it differs (struck-through planned time). */

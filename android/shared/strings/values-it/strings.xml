@@ -319,4 +319,11 @@
     <string name="walk_quicker">A piedi fai prima che con qualsiasi bus.</string>
     <string name="walk_approximate">Indicativo: linea d’aria e tempo a piedi stimato</string>
     <string name="walk_exact_desc">%1$d minuti a piedi</string>
+    <!-- Share as an image -->
+    <plurals name="share_stops_between">
+        <item quantity="one">%1$d fermata</item>
+        <item quantity="many">%1$d fermate</item>
+        <item quantity="other">%1$d fermate</item>
+    </plurals>
+    <string name="share_failed">Impossibile creare l’immagine.</string>
 </resources>

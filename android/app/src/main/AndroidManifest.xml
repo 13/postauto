@@ -79,6 +79,17 @@
             android:name=".update.InstallResultReceiver"
             android:exported="false" />
 
+        <!-- Share images (cache/share/) for other apps, read-only and only for the share they were sent with. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.share"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- Redraws widgets when the next bus leaves (no network). -->
         <receiver
             android:name=".widget.WidgetTickReceiver"

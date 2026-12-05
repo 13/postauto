@@ -316,4 +316,10 @@
     <string name="walk_quicker">Zu Fuß bist du schneller als mit jedem Bus.</string>
     <string name="walk_approximate">Ungefähr: Luftlinie und geschätzte Gehzeit</string>
     <string name="walk_exact_desc">%1$d Minuten zu Fuß</string>
+    <!-- Share as an image -->
+    <plurals name="share_stops_between">
+        <item quantity="one">%1$d Haltestelle</item>
+        <item quantity="other">%1$d Haltestellen</item>
+    </plurals>
+    <string name="share_failed">Das Bild konnte nicht erstellt werden.</string>
 </resources>

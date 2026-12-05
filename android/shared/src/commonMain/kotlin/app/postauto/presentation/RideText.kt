@@ -96,9 +96,9 @@ fun departureReminder(d: Details, now: LocalDateTime, lead: Int, stationName: St
 fun reminderTime(r: Reminder): LocalDateTime = (r.estimate ?: r.planned).plusMinutes(-r.leadMinutes.toLong())
 
 /** Where a ride starts and ends: the leg's own ends, else the ends of its stop list (a departure's final stop). */
-private class Ride(val leg: Leg, val from: StopTime, val to: StopTime?)
+internal class Ride(val leg: Leg, val from: StopTime, val to: StopTime?)
 
-private fun Details.rides(): List<Ride> = shownLegs().mapIndexed { i, (leg, stops) ->
+internal fun Details.rides(): List<Ride> = shownLegs().mapIndexed { i, (leg, stops) ->
     var from = if (leg.from.planned != null) leg.from else stops.firstOrNull() ?: leg.from
     // A departure row knows its platform; the leg made from it does not.
     val dep = departure
@@ -108,7 +108,7 @@ private fun Details.rides(): List<Ride> = shownLegs().mapIndexed { i, (leg, stop
 }
 
 /** "Bozen, Bahnhof → Meran, Bahnhof": where the first ride starts and the last one ends (or heads). */
-private fun List<Ride>.header(): String {
+internal fun List<Ride>.header(): String {
     val last = lastOrNull() ?: return ""
     return first().from.name + " → " + (last.to?.name ?: last.leg.direction)
 }
@@ -118,7 +118,7 @@ private fun LocalDateTime.dateText() = "${day.pad()}.${date.monthValue.pad()}.$y
 private fun Int.pad() = toString().padStart(2, '0')
 
 /** "07:05", or "07:05 (+3)" when live data has it later (or earlier). */
-private fun time(planned: LocalDateTime?, estimated: LocalDateTime?): String {
+internal fun timeWithDelay(planned: LocalDateTime?, estimated: LocalDateTime?): String {
     planned ?: return ""
     val delay = estimated?.let { between(planned, it).inWholeMinutes } ?: 0
     return planned.hm() + when {
@@ -129,8 +129,8 @@ private fun time(planned: LocalDateTime?, estimated: LocalDateTime?): String {
 }
 
 private fun stopLine(st: StopTime, mode: Mode, arriving: Boolean, w: RideWords): String {
-    val t = if (arriving) time(st.arrPlanned ?: st.depPlanned, st.arrEstimated ?: st.depEstimated)
-    else time(st.depPlanned ?: st.arrPlanned, st.depEstimated ?: st.arrEstimated)
+    val t = if (arriving) timeWithDelay(st.arrPlanned ?: st.depPlanned, st.arrEstimated ?: st.depEstimated)
+    else timeWithDelay(st.depPlanned ?: st.arrPlanned, st.depEstimated ?: st.arrEstimated)
     val platform = st.platform?.let { fillPlaceholders(if (mode == Mode.TRAIN) w.track else w.platform, it) }
     val stop = if (t.isEmpty()) st.name else "$t ${st.name}"
     return listOfNotNull(stop, platform).joinToString(" · ")

@@ -101,7 +101,8 @@ fun DetailsSheet(
 ) {
     val context = LocalContext.current
     val words = rideWords()
-    val shareTitle = stringResource(R.string.share)
+    val shareWords = shareWords()
+    val share = rememberImageSharer()
     val noCalendar = stringResource(R.string.no_calendar_app)
     var denied by remember { mutableStateOf(false) }
     var asking by remember { mutableStateOf<Reminder?>(null) }
@@ -174,7 +175,8 @@ fun DetailsSheet(
                         reminder = reminder,
                         reminderSet = reminder != null && reminder.key in activeReminders,
                         onReminder = { reminder?.let(toggle) },
-                        onShare = { shareText(context, shareText(d, words), shareTitle) },
+                        // The ride as an image, with its text as the caption.
+                        onShare = { share(rideCard(d, live, notices, nowLocal(), shareWords), shareText(d, words)) },
                         onCalendar = calendarEvent(d, words)?.let { e ->
                             { if (!addToCalendar(context, e)) Toast.makeText(context, noCalendar, Toast.LENGTH_SHORT).show() }
                         },

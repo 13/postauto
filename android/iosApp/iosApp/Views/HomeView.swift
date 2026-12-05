@@ -36,6 +36,20 @@ struct HomeView: View {
         .toolbar {
             ToolbarItem(placement: .principal) { EmptyView() }
             ToolbarItem(placement: .topBarTrailing) {
+                // What is on screen as an image, with the same rows as text.
+                if Bridge.shared.canShareBoard(s: s) {
+                    Button {
+                        let validTo = (model.dataStatus as? TimetableStoreStatusReady)?.validTo
+                        let words = ShareWords.current
+                        let card = Bridge.shared.boardCard(s: s, source: Texts.source(s, validTo: validTo), words: words)
+                        Sharing.share(card: card, text: Bridge.shared.boardShareText(s: s, words: words))
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel(L("share"))
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 if s.from != nil && s.canFavorite { // the current location cannot be saved
                     Button { model.vm.toggleFavorite() } label: {
                         Image(systemName: model.isFavorite ? "star.fill" : "star")
