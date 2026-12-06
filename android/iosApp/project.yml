@@ -9,8 +9,8 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     # Shared by the app and its widget extension (an extension's versions must match the app's).
-    MARKETING_VERSION: "0.5.11"
-    CURRENT_PROJECT_VERSION: "16"
+    MARKETING_VERSION: "0.5.12"
+    CURRENT_PROJECT_VERSION: "17"
 targets:
   postauto:
     type: application
