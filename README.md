@@ -29,7 +29,7 @@ Download `postauto-x.y.z.apk` from the [latest release](https://github.com/13/po
 After that, the app updates itself from About → Updates; each download is checked against the release's
 `SHA256SUMS` and the signing key. On first start it downloads the timetable on Wi-Fi (about 155 MB).
 
-Signing certificate SHA-256: `c37b1907f3383ca3b211cf2e0f8a553c55ac3513ae5cfb1d267fe8738d3f66ae`. To check a download:
+Signing certificate SHA-256: `ef46d303232d7394d83b42f117e2c81f1ca5fe7399a22d0ac0d7dda19a60b8f3`. To check a download:
 `apksigner verify --print-certs postauto-x.y.z.apk` (Android SDK build-tools) must print exactly this
 `certificate SHA-256 digest`.
 
